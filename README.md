@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/images/badges/lang-ar.png" height="28" alt="العربية"> <a href="README_en.md"><img src="https://img.shields.io/static/v1?label=&message=English&color=593BFE&style=for-the-badge&logo=googletranslate&logoColor=white" alt="English"></a>
+<a href="README_ar.md"><img src="docs/images/badges/lang-ar.png" height="28" alt="العربية"></a> <img src="https://img.shields.io/static/v1?label=&message=English&color=593BFE&style=for-the-badge&logo=googletranslate&logoColor=white" alt="English">
 
 </div>
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="مضيف (Mudif): هاتفك هو حاسوبك الكامل" width="100%">
+  <img src="docs/images/hero.png" alt="Mudif (مضيف): your phone is your full computer" width="100%">
 </p>
 
 <p align="center">
@@ -18,111 +18,111 @@
 </p>
 
 <p align="center">
-  <strong>مضيف يحوّل هاتفك إلى حاسوب كامل: نظام دبيان مع واجهة LXQt، بالعربية، وتشغيل برامج ويندوز من المتجر.</strong>
+  <strong>Mudif turns your phone into a full computer: a Debian system with the LXQt desktop, in Arabic, running Windows programs from the store.</strong>
 </p>
 
 <p align="center">
-  مشروع شخصي من تقنية المستقبل | Exploring Tech — بناء taqniamostakbal.
+  A personal project by تقنية المستقبل | Exploring Tech — built by taqniamostakbal.
 </p>
 
 <p align="center">
-  <a href="https://github.com/taqniamostakbal/mudif/releases"><img src="docs/images/badges/nav-releases-ar.png" height="28" alt="الإصدارات"></a>
-  <a href="#start-here"><img src="docs/images/badges/nav-start-ar.png" height="28" alt="ابدأ هنا"></a>
-  <a href="#features"><img src="docs/images/badges/nav-features-ar.png" height="28" alt="الميزات"></a>
-  <a href="#screenshots"><img src="docs/images/badges/nav-screenshots-ar.png" height="28" alt="لقطات الشاشة"></a>
-  <a href="#install"><img src="docs/images/badges/nav-install-ar.png" height="28" alt="التثبيت"></a>
-  <a href="#status"><img src="docs/images/badges/nav-status-ar.png" height="28" alt="حالة المشروع"></a>
-  <a href="#contributing"><img src="docs/images/badges/nav-contributing-ar.png" height="28" alt="المساهمة"></a>
-  <a href="https://www.youtube.com/@taqniaMostakbal"><img src="docs/images/badges/nav-youtube-ar.png" height="28" alt="يوتيوب"></a>
-  <a href="https://x.com/yts5zqp"><img src="docs/images/badges/nav-x-ar.png" height="28" alt="إكس"></a>
+  <a href="https://github.com/taqniamostakbal/mudif/releases"><img src="https://img.shields.io/static/v1?label=&message=Releases&color=593BFE&style=for-the-badge&logo=github&logoColor=white" alt="Releases"></a>
+  <a href="#start-here"><img src="https://img.shields.io/static/v1?label=&message=Start+here&color=593BFE&style=for-the-badge&logo=rocket&logoColor=white" alt="Start here"></a>
+  <a href="#features"><img src="https://img.shields.io/static/v1?label=&message=Features&color=593BFE&style=for-the-badge&logo=zap&logoColor=white" alt="Features"></a>
+  <a href="#screenshots"><img src="https://img.shields.io/static/v1?label=&message=Screenshots&color=593BFE&style=for-the-badge&logo=sharex&logoColor=white" alt="Screenshots"></a>
+  <a href="#install"><img src="https://img.shields.io/static/v1?label=&message=Install&color=593BFE&style=for-the-badge&logo=box&logoColor=white" alt="Install"></a>
+  <a href="#status"><img src="https://img.shields.io/static/v1?label=&message=Project+status&color=593BFE&style=for-the-badge&logo=grafana&logoColor=white" alt="Project status"></a>
+  <a href="#contributing"><img src="https://img.shields.io/static/v1?label=&message=Contributing&color=593BFE&style=for-the-badge&logo=git&logoColor=white" alt="Contributing"></a>
+  <a href="https://www.youtube.com/@taqniaMostakbal"><img src="https://img.shields.io/static/v1?label=&message=YouTube&color=FF0000&style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube"></a>
+  <a href="https://x.com/yts5zqp"><img src="https://img.shields.io/static/v1?label=&message=X&color=000000&style=for-the-badge&logo=x&logoColor=white" alt="X"></a>
 </p>
 
 <a id="start-here"></a>
-## ابدأ هنا
+## Start here
 
-اختر صفا واحدا. الوقت المعروض هو للخطوة الأولى فقط.
+Pick one row. The time shown is for that first step only.
 
-| أنت | افعل هذا أولا | الوقت |
+| You are | Do this first | Time |
 |---|---|---|
-| على أندرويد 9 أو أحدث | ثبّت الـ APK من [الإصدارات](https://github.com/taqniamostakbal/mudif/releases) فوق النسخة القديمة | دقيقتان |
-| تريد تجربة برنامج ويندوز | افتح المتجر وابحث عن `notepad` وثبّت المفكرة | دقيقة واحدة |
-| مطور | ابنِ من المصدر بالأمر في قسم [التثبيت](#install) | 5 دقائق |
+| On Android 9 or newer | Install the APK from [Releases](https://github.com/taqniamostakbal/mudif/releases) over the old version | 2 minutes |
+| Want to try a Windows program | Open the store, search `notepad`, and install Notepad | 1 minute |
+| A developer | Build from source with the command in the [Install](#install) section | 5 minutes |
 
 <a id="about"></a>
-## ما هو مضيف
+## What is Mudif
 
-مضيف تطبيق أندرويد (`com.bolm.mudif`) يشغّل نظام دبيان (trixie) كاملا مع واجهة LXQt على الهاتف. واجهة المستخدم عربية بالكامل، والخطان Cairo وLifta، واللون البنفسجي `#593BFE` هو لون الهوية، والبطريق هو الشعار. يعمل على أندرويد 9 فما فوق.
+Mudif is an Android app (`com.bolm.mudif`) that runs a full Debian (trixie) system with the LXQt desktop on the phone. The interface is entirely in Arabic, the fonts are Cairo and Lifta, the brand color is purple `#593BFE`, and the logo is a penguin. It runs on Android 9 and above.
 
-> الرؤية: يضغط على ما يريد فعله، والنظام يتولى الباقي.
+> Vision: They tap what they want to do, and the system handles the rest.
 
 <a id="features"></a>
-## الميزات
+## Features
 
-### المترجم: من x86-64 إلى ARM64
+### The translator: x86-64 to ARM64
 
-مترجم مبني من الصفر بلغة C (5,086 سطرا) يحوّل برامج x86-64 إلى ARM64. لا يستعمل Winlator ولا Box64 ولا FEX. الترجمة تتم مرة واحدة على جهاز البناء، والبرامج المترجمة تصل جاهزة داخل التطبيق، فيعمل الهاتف كودا أصليا بدون مترجم وقت التشغيل.
+A translator built from scratch in C (5,086 lines) that converts x86-64 programs to ARM64. It uses no Winlator, no Box64, and no FEX. Translation happens once, on the build machine, and the translated programs ship ready inside the app, so the phone runs native code with no translator at runtime.
 
-### طبقة ويندوز
+### The Windows layer
 
-طبقة ويندوز مبنية فوق المترجم تشغّل برامج ويندوز داخل سطح مكتب مضيف. البرنامج المثبت حاليا هو المفكرة (ReactOS Notepad، نسخة مفتوحة المصدر، وليست مفكرة مايكروسوفت)، وقد تحقق من 177 استيرادا، وتفتح نافذتها وتكتب النص وتفتح قائمة ملف (8 عناصر) وتخرج نظيفا.
+A Windows layer built on the translator runs Windows programs inside the Mudif desktop. The program installed today is Notepad (ReactOS Notepad, the open-source version, not Microsoft Notepad): 177 imports resolved, its window opens, it types text, it opens the File menu (8 items), and it exits cleanly.
 
-### المتجر
+### The store
 
-كتالوج فيه 1,228 برنامج (إنترنت، مكتب، وسائط، تطوير، ذكاء اصطناعي، نظام، خطوط، ألعاب)، وكلها برامج مجانية ومفتوحة المصدر. بطاقة (الكل) في المتجر تعرض 1,139، لأن الخطوط (87) وبرامج ويندوز (2) لها بطاقاتها الخاصة. التثبيت بضغطة واحدة من داخل التطبيق، والبرامج المثبتة تظهر في قائمة التطبيقات. القائمة الكاملة للبرامج في الملف `app/src/main/assets/store-catalog.json` في هذا المستودع: الاسم بالعربية والإنجليزية والوصف والتصنيف وطريقة التثبيت لكل برنامج. أغلب البرامج (1,191) حزم Debian تثبت بـ apt، ومصدرها في مستودعات Debian. باقي البرامج: 28 حزمة deb من مشاريعها (رابط التحميل في الكتالوج)، و6 سكربتات تثبيت في هذا المستودع تحت `app/src/main/assets/`، وبرنامجا ويندوز مترجمان بمترجم مضيف نفسه، وخط واحد. كود مضيف نفسه (التطبيق والمترجم وطبقة ويندوز والمتجر) موجود كاملا في هذا المستودع برخصة MIT.
+A catalog of 1,228 programs (internet, office, media, development, AI, system, fonts, games), all free and open source. The store's All tile shows 1,139, because fonts (87) and Windows programs (2) have their own tiles. Install with one tap from inside the app, and installed programs appear in the app list. The full list of programs is in `app/src/main/assets/store-catalog.json` in this repository: the Arabic and English name, description, category, and install method of each program. Most programs (1,191) are Debian packages installed with apt, and their source is in Debian's source repositories. The rest: 28 deb packages from their own projects (the download link is in the catalog), 6 install scripts in this repository under `app/src/main/assets/`, 2 Windows programs translated by Mudif's own translator, and 1 font. Mudif's own code (the app, the translator, the Windows layer, and the store) is all in this repository under the MIT license.
 
-### ميزات الإصدار p128 (ست ميزات جديدة)
+### The p128 release (six new features)
 
-**مؤشر الأداء (HUD):** شريحة صغيرة أعلى الشاشة تعرض FPS والذاكرة والبطارية والحرارة، وتتحدث كل ثانية. الذاكرة الحية مثبتة على جهاز الاختبار (3.2 غيغابايت، وارتفعت إلى 3.7 تحت حمل 500 ميغابايت ثم عادت). رقم FPS الحي وقيم البطارية والحرارة تظهر على هاتف حقيقي.
+**Performance HUD:** a small chip at the top of the screen shows FPS, RAM, battery, and temperature, updating every second. Live RAM is verified on the test device (3.2 GB, rising to 3.7 under a 500 MB load, then back). The live FPS number and the live battery and temperature values show on a real phone.
 
-**مكونات ويندوز لكل برنامج:** المتجر يعرض المكونات التي يحتاجها كل برنامج ويندوز، وبوابة التثبيت ترفض قبل أي تثبيت إن كان المكون غير متوفر. المتوفر في الإصدار الأول: `msvcrt` و`vcruntime140`. DirectX غير متوفر بالتصميم (لا خلفية D3D)، و`msvcp140` و`concrt140` غير متوفرين.
+**Per-program Windows components:** the store shows the components each Windows program needs, and the install gate refuses before anything is installed when a component is missing. Available in the first version: `msvcrt` and `vcruntime140`. DirectX is not available, by design (no D3D backend), and `msvcp140` and `concrt140` are not available.
 
-**تقرير الجهاز:** شاشة مخصصة تعرض 12 سطرا: الجهاز، المعالج، نظام أندرويد، الذاكرة، التخزين، الشاشة، كرت الرسوميات، Vulkan، البطارية، الصحة، الحرارة، الجهد. كل سطر طابق مصدره المستقل على جهاز الاختبار. القيم الحية للبطارية واسم كرت Adreno والمعالج الحقيقي تظهر على هاتف حقيقي.
+**Device report:** a dedicated screen shows 12 rows: device, processor, Android system, RAM, storage, display, graphics card, Vulkan, battery, health, temperature, voltage. Every row matched its independent source on the test device. Live battery values, the real Adreno card name, and the real processor name show on a real phone.
 
-**العرض الخارجي والتحكم عن بعد:** العرض الخارجي ينتقل بالعارض إلى الشاشة الخارجية، ويتبعه الإدخال، ويعود عند الفصل، والجلسة تبقى حية. التحكم عن بعد من المتصفح يعمل على الشبكة المحلية فقط: صفحة دخول، ورمز QR، وكلمة مرور من 8 أحرف تتغير مع كل إعادة تشغيل، وكتابة عربية متصلة من المتصفح. التلفاز الحقيقي وشاشة DisplayPort الحقيقية هما الخطوة التالية.
+**External display and remote control:** the external display moves the viewer to the external screen, input follows it, and it returns on unplug, with the session staying alive. Browser remote control works on the local network only: a login page, a QR code, and an 8-character password that changes on every restart, with joined Arabic typing from the browser. A real TV and a real DisplayPort screen are the next step.
 
-**مشاركة الحافظة:** النسخ واللصق يتزامنان في الاتجاهين بين أندرويد والضيف، والعربية تصل متصلة. سطر في مركز التحكم يعرض الحالة (مفعّلة أو متوقفة). ملاحظة: نسخة وضعت قبل فتح العارض لا تصل حتى تنسخ من جديد.
+**Clipboard sharing:** copy and paste sync both ways between Android and the guest, and Arabic arrives joined. A row in the Control Center shows the state (enabled or stopped). Note: a clip set before the viewer opens does not arrive until it is copied again.
 
-**نقل الملفات:** إرسال ملف من الهاتف إلى الضيف باختيار الملف، مع شريط تقدم ورسالة نجاح تسمي المسار في الضيف. الملف المرسل يفتح في أندرويد بالتطبيق المناسب، وملف 50 ميغابايت أرسل بلا خطأ، وتعارض الأسماء يصير `(2)` بلا كتابة فوق الأصل، واختصار على سطح المكتب يفتح المجلد المشترك.
+**File transfer:** send a file from the phone to the guest by picking the file, with a progress bar and a success message naming the guest path. The sent file opens on Android in the right app, a 50 MB file was sent with no error, a name clash becomes `(2)` without overwriting the original, and a desktop shortcut opens the shared folder.
 
 <a id="screenshots"></a>
-## لقطات الشاشة
+## Screenshots
 
-كل اللقطات من جهاز الاختبار (محاكي Redroid)، وليست صورا مصممة.
+All screenshots are from the test device (Redroid emulator), not designed images.
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="تثبيت برنامج ويندوز من المتجر" width="360">
+  <img src="docs/images/demo.gif" alt="Installing a Windows program from the store" width="360">
 </p>
 
-<p align="center">تثبيت برنامج ويندوز من المتجر: بحث، ثم تأكيد المكونات، ثم تثبيت.</p>
+<p align="center">Installing a Windows program from the store: search, confirm the components, then install.</p>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/screenshots/desktop.png" width="360" alt="سطح المكتب"><br>سطح المكتب: نظام دبيان مع واجهة LXQt على الهاتف</td>
-    <td align="center"><img src="docs/images/screenshots/store.png" width="360" alt="المتجر"><br>المتجر: برامج مجانية تثبت بضغطة واحدة</td>
+    <td align="center"><img src="docs/images/screenshots/desktop.png" width="360" alt="The desktop"><br>The desktop: Debian with LXQt on the phone</td>
+    <td align="center"><img src="docs/images/screenshots/store.png" width="360" alt="The store"><br>The store: free programs, one-tap install</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/screenshots/control-center.png" width="360" alt="مركز التحكم"><br>مركز التحكم: المظهر والواي فاي والبلوتوث والحافظة</td>
-    <td align="center"><img src="docs/images/screenshots/device-report.png" width="360" alt="تقرير الجهاز"><br>تقرير الجهاز: 12 سطرا عن الجهاز والنظام</td>
+    <td align="center"><img src="docs/images/screenshots/control-center.png" width="360" alt="Control Center"><br>Control Center: appearance, Wi-Fi, Bluetooth, clipboard</td>
+    <td align="center"><img src="docs/images/screenshots/device-report.png" width="360" alt="Device report"><br>Device report: 12 rows about the device and the system</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/screenshots/remote-control.png" width="360" alt="التحكم عن بعد"><br>التحكم عن بعد: رمز QR وكلمة مرور تتغير مع كل تشغيل</td>
-    <td align="center"><img src="docs/images/screenshots/hud.png" width="360" alt="مؤشر الأداء"><br>مؤشر الأداء: FPS والذاكرة والبطارية والحرارة فوق سطح المكتب</td>
+    <td align="center"><img src="docs/images/screenshots/remote-control.png" width="360" alt="Remote control"><br>Remote control: QR code and a password that changes on every start</td>
+    <td align="center"><img src="docs/images/screenshots/hud.png" width="360" alt="Performance HUD"><br>Performance HUD: FPS, RAM, battery, and temperature over the desktop</td>
   </tr>
 </table>
 
 <a id="install"></a>
-## التثبيت
+## Install
 
-### من الإصدارات
+### From the releases
 
-نشرات APK الجاهزة في صفحة [الإصدارات](https://github.com/taqniamostakbal/mudif/releases) في هذا المستودع. ثبّت فوق أي نسخة سابقة.
+Ready APK builds are on the [Releases](https://github.com/taqniamostakbal/mudif/releases) page in this repository. Install over any previous version.
 
 > [!TIP]
-> لا تلغ تثبيت التطبيق أبدا. إلغاء التثبيت يمسح نظام دبيان كاملا مع كل ملفاته.
+> Never uninstall the app. Uninstalling wipes the whole Debian system with all its files.
 
-### من المصدر
+### From source
 
-المتطلبات: JDK 17، وAndroid SDK ‏(API 34)‏، وGradle 8.7.
+Requirements: JDK 17, Android SDK (API 34), Gradle 8.7.
 
 ```sh
 git clone https://github.com/taqniamostakbal/mudif.git
@@ -130,31 +130,31 @@ cd mudif
 gradle :app:assembleDebug
 ```
 
-الملف الناتج: `app/build/outputs/apk/debug/app-debug.apk`
+Output file: `app/build/outputs/apk/debug/app-debug.apk`
 
 <a id="status"></a>
-## حالة المشروع
+## Project status
 
-الإصدار الحالي 0.2.2 (البناء p128). هذا ما ثبت فعلا على جهاز الاختبار وعلى هاتف حقيقي، وهذه الخطوات التالية:
+The current version is 0.2.2 (build p128). What is actually verified on the test device and on a real phone, and the next steps:
 
-| الموضوع | الحالة |
+| Subject | Status |
 |---|---|
-| الميزات الست في p128 | مثبتة على جهاز الاختبار (محاكي Redroid ‏x86_64‏) |
-| المترجم v0 وv1 | مثبت، والمخرجات مطابقة بايت بايت |
-| طبقة ويندوز والمفكرة | مثبتة على جهاز الاختبار (النافذة، الكتابة، القائمة، الخروج)، وNotepad تحل على هاتف |
-| التشغيل على هاتف حقيقي (ARM64) | مجرب على هاتف: سطح المكتب خدام، التطبيقات المثبتة كلها باينة، Notepad تحل، وFPS والبطارية والحرارة حيين |
-| FPS الحي والبطارية والحرارة وكرت Adreno | مجربة على هاتف |
-| تلفاز حقيقي وعرض DisplayPort | العرض الخارجي مثبت على شاشة محاكاة، والتلفاز الحقيقي خطوة تالية |
-| البناءات الآلية (CI) | متوقفة حتى 1 ديسمبر (نفاد الدقائق المجانية)، والإصدارات تبنى وتتحقق محليا |
+| The six features in p128 | Verified on the test device (Redroid x86_64 emulator) |
+| Translator v0 and v1 | Verified, output byte-identical |
+| Windows layer and Notepad | Verified on the test device (window, typing, menu, clean exit), and Notepad opens on a phone |
+| Running on a real phone (ARM64) | Tested on a phone: desktop works, all installed apps show, Notepad opens, and FPS, battery and temperature are live |
+| Live FPS, battery, temperature, Adreno card | Tested on a phone |
+| Real TV and DisplayPort display | External display verified on a simulated screen, real TV is the next step |
+| Automated builds (CI) | Paused until 1 December (free minutes used up), releases are built and verified locally |
 
-حدود معروفة:
+Known limits:
 
-- تنسيق `printf` بالنمط `%08x` يسقط صفرا بادئا (عيب في المترجم، والسبب الجذري لم يوجد بعد).
-- الحفظ من داخل المفكرة نفسها ما زال محدودا (نافذة الحفظ تعيد الإلغاء).
-- شارة `!` حمراء تظهر على أيقونات سطح المكتب (موجودة من قبل، وسببها لم يثبت بعد).
+- `printf` with the `%08x` format drops a leading zero (a translator defect, root cause not found yet).
+- Saving from inside Notepad itself is still limited (the save dialog returns cancelled).
+- A red `!` badge appears on desktop icons (pre-existing, cause not established yet).
 
 <a id="layout"></a>
-## بنية المشروع
+## Project layout
 
 ```
 mudif/
@@ -169,12 +169,12 @@ mudif/
 ```
 
 <a id="contributing"></a>
-## المساهمة
+## Contributing
 
-مضيف مشروع شخصي من تقنية المستقبل | Exploring Tech. إن وجدت خطأ، افتح Issue مع لقطة شاشة وخطوات الإعادة، أو أرسل Pull Request صغيرا في نطاق ضيق. لا ترسل تغييرات خارج نطاق المشكلة.
+Mudif is a personal project by تقنية المستقبل | Exploring Tech. If you find a bug, open an Issue with a screenshot and steps to reproduce, or send a small Pull Request in a narrow scope. Do not send changes outside the scope of the problem.
 
 ---
 
 تقنية المستقبل | Exploring Tech
 
-© 2026 تقنية المستقبل | Exploring Tech: جميع الحقوق محفوظة
+Copyright © 2026 تقنية المستقبل | Exploring Tech. All rights reserved.
