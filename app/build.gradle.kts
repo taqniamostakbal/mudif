@@ -11,8 +11,8 @@ android {
         applicationId = "com.bolm.mudif"
         minSdk = 28
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

@@ -1,0 +1,1 @@
+F-Droid/Uptodown preparation: fdroid flavor without Google Cast, native sources in repo (fakelink, mudif-settings), provenance audit, store listings in Arabic and English.
