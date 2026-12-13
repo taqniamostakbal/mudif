@@ -57,3 +57,4 @@ jobs:
         run: |
           gh release view mudif-apk >/dev/null 2>&1 || gh release create mudif-apk --title "Mudif APK" --notes "Rolling debug APK build." --prerelease
           gh release upload mudif-apk app/build/outputs/apk/full/debug/app-full-debug.apk --clobber
+          gh release upload mudif-apk app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk --clobber
