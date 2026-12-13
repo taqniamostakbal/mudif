@@ -44,8 +44,6 @@ android {
                 if (kp != null) keyPassword = kp
             }
         }
-    }
-
 
         create("release") {
             // Release signing for Uptodown/direct distribution. Keystore and
@@ -63,6 +61,9 @@ android {
                     ?: project.findProperty("releaseKeyPassword") as String?
             }
         }
+    }
+
+
 
     flavorDimensions += "distribution"
     productFlavors {
