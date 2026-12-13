@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Phase 2, Google Cast sender: the framework reads the
+             OptionsProvider (Default Media Receiver, no custom app ID)
+             from this meta-data. Full flavor only; the fdroid flavor
+             ships without the proprietary Cast SDK. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.bolm.mudif.engine.CastOptionsProvider" />
+    </application>
+</manifest>

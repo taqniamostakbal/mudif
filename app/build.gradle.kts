@@ -64,6 +64,18 @@ android {
             }
         }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            // Google Cast (proprietary Play Services) included.
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            // F-Droid build: no proprietary Cast SDK; CastManager stub.
+        }
+    }
+
     buildTypes {
         debug {
             // Pinned debug keystore (app/debug.keystore): every CI build signs
@@ -180,7 +192,7 @@ dependencies {
     }
     // Phase 2 — Google Cast sender (live HLS, Default Media Receiver)
     // + route chooser dialog. No Remote Display API (deprecated 2021).
-    implementation(libs.play.services.cast.framework)
+    "fullImplementation"(libs.play.services.cast.framework)
     implementation(libs.androidx.mediarouter)
     // p48: Lottie for the bottom-nav animated icons (Anas ordered a
     // library). The 5 tab animations are LottieFiles JSON in res/raw/,
