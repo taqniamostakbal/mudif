@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=إعدادات نظام مضيف
+Comment=إعدادات نظام مضيف
+Icon=preferences-system
+Exec=/usr/local/bin/mudif-settings
+Terminal=false
+Categories=Settings;System;
+StartupNotify=true

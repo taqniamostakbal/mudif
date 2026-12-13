@@ -46,6 +46,36 @@ android {
         }
     }
 
+
+        create("release") {
+            // Release signing for Uptodown/direct distribution. Keystore and
+            // passwords are NEVER committed: CI/local provide them via env
+            // (RELEASE_KEYSTORE_FILE, RELEASE_KEYSTORE_PASSWORD,
+            // RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD) or -P properties.
+            val ksFile = file(System.getenv("RELEASE_KEYSTORE_FILE") ?: "release.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                    ?: project.findProperty("releaseKeystorePassword") as String?
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: project.findProperty("releaseKeyAlias") as String? ?: "mudif"
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: project.findProperty("releaseKeyPassword") as String?
+            }
+        }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            // Google Cast (proprietary Play Services) included.
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            // F-Droid build: no proprietary Cast SDK; CastManager stub.
+        }
+    }
+
     buildTypes {
         debug {
             // Pinned debug keystore (app/debug.keystore): every CI build signs
@@ -55,6 +85,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -161,7 +192,7 @@ dependencies {
     }
     // Phase 2 — Google Cast sender (live HLS, Default Media Receiver)
     // + route chooser dialog. No Remote Display API (deprecated 2021).
-    implementation(libs.play.services.cast.framework)
+    "fullImplementation"(libs.play.services.cast.framework)
     implementation(libs.androidx.mediarouter)
     // p48: Lottie for the bottom-nav animated icons (Anas ordered a
     // library). The 5 tab animations are LottieFiles JSON in res/raw/,

@@ -1,0 +1,14 @@
+Mudif (مضيف, "the host") turns your phone into a full computer: a real Debian (trixie) system with the LXQt desktop, entirely in Arabic, running on Android 9 and above without root.
+
+Unlike Termux-based setups, Mudif embeds its own engine inside one app: an integrated X server, proot session manager, PulseAudio sound, and a Debian rootfs manager. No external terminal app to install or configure.
+
+Features:
+- Full Arabic interface with Cairo font, right-to-left ready
+- Built-in store with 1,228 programs, including Windows programs
+- LXQt desktop with file manager, settings, and themes
+- Sound, shared files with Android, external display support
+- System backup, snapshots, and in-app updates
+- Open source under the MIT license
+
+A personal project by تقنية المستقبل | Exploring Tech.
+Source: https://github.com/taqniamostakbal/mudif
