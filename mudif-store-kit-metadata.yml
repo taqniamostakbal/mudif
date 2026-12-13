@@ -1,0 +1,13 @@
+Categories:
+  - System
+License: MIT
+AuthorName: taqniamostakbal
+SourceCode: https://github.com/taqniamostakbal/mudif
+IssueTracker: https://github.com/taqniamostakbal/mudif/issues
+Name: Mudif
+Summary: Full Debian LXQt desktop on Android, in Arabic, no root
+Description: |-
+  Mudif turns your phone into a full computer: a real Debian (trixie)
+  system with the LXQt desktop, entirely in Arabic, running on
+  Android 9 and above without root. Built-in store with 1,228 programs,
+  including Windows programs.

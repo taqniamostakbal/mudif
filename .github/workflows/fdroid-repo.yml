@@ -1,0 +1,50 @@
+name: Publish F-Droid repository
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install fdroidserver
+        run: pip install fdroidserver
+      - name: Build repo index
+        env:
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+        run: |
+          mkdir -p fdroid-repo/repo fdroid-repo/metadata
+          curl -sL -o fdroid-repo/repo/com.bolm.mudif_5.apk \
+            https://github.com/taqniamostakbal/mudif/releases/download/mudif-apk/app-fdroid-debug.apk
+          cp mudif-store-kit-metadata.yml fdroid-repo/metadata/com.bolm.mudif.yml || true
+          echo "$FDROID_KEYSTORE_BASE64" | base64 -d > fdroid-repo/keystore.p12
+          cat > fdroid-repo/config.yml <<CFG
+          repo_url: https://taqniamostakbal.github.io/mudif/fdroid/repo
+          repo_name: Mudif F-Droid Repository
+          repo_description: Mudif — full Debian LXQt desktop on Android, in Arabic.
+          archive_older: 0
+          keystore: keystore.p12
+          keystorepass: $FDROID_KEYSTORE_PASS
+          keypass: $FDROID_KEYSTORE_PASS
+          repo_keyalias: mudif-fdroid
+          apksigner: $ANDROID_HOME/build-tools/34.0.0/apksigner
+          CFG
+          cd fdroid-repo && fdroid update
+      - name: Publish to gh-pages
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git fetch origin gh-pages || true
+          git checkout gh-pages || git checkout --orphan gh-pages
+          mkdir -p fdroid
+          rm -rf fdroid/repo
+          cp -r fdroid-repo/repo fdroid/repo
+          git add fdroid
+          git commit -m "Publish Mudif F-Droid repository" || echo "no changes"
+          git push origin gh-pages
