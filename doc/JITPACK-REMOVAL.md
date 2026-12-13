@@ -16,3 +16,14 @@ F-Droid route (recipe, no app-code change):
 Known risk (P17.4): vendored termux-x11/ copy lacks generated Prefs +
 hidden-API stubs; the fork repo is the complete upstream tree, so build
 from the fork, not the vendored copy.
+
+Verified 2026-12-13 by cloning the fork at 1e98c2b: it is a complete
+Gradle project (settings.gradle includes :app, :shell-loader,
+:shell-loader:stub; app/build.gradle applies maven-publish with
+groupId com.github.termux-x11, artifactId termux-x11; jitpack.yml only
+pins openjdk17). So the F-Droid recipe builds it exactly as JitPack did:
+  ./gradlew :app:publishToMavenLocal (JDK 17, NDK for lorie native build)
+then Mudif resolves com.github.termux-x11:termux-x11 from mavenLocal
+instead of jitpack.io. Same pattern for terminal-lib.
+Remaining proof: full Gradle build needs Android SDK/NDK (absent in this
+environment); recipe carries ndk pin once CI/F-Droid build confirms.
