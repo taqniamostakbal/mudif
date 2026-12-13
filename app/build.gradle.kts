@@ -46,6 +46,24 @@ android {
         }
     }
 
+
+        create("release") {
+            // Release signing for Uptodown/direct distribution. Keystore and
+            // passwords are NEVER committed: CI/local provide them via env
+            // (RELEASE_KEYSTORE_FILE, RELEASE_KEYSTORE_PASSWORD,
+            // RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD) or -P properties.
+            val ksFile = file(System.getenv("RELEASE_KEYSTORE_FILE") ?: "release.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                    ?: project.findProperty("releaseKeystorePassword") as String?
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: project.findProperty("releaseKeyAlias") as String? ?: "mudif"
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: project.findProperty("releaseKeyPassword") as String?
+            }
+        }
+
     buildTypes {
         debug {
             // Pinned debug keystore (app/debug.keystore): every CI build signs
@@ -55,6 +73,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
