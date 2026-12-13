@@ -48,6 +48,16 @@ jobs:
           DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
         run: gradle assembleDebug --no-daemon
 
+      - name: Build release APK (Uptodown)
+        env:
+          MUDIF_KEYSTORE_BASE64: ${{ secrets.MUDIF_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MUDIF_KEYSTORE_PASS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.MUDIF_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: mudif
+        run: |
+          echo "$MUDIF_KEYSTORE_BASE64" | base64 -d > release.keystore
+          RELEASE_KEYSTORE_FILE=$PWD/release.keystore gradle assembleFullRelease --no-daemon
+
       - name: Upload APK to release
         # Artifact storage quota (500 MB free plan) blocks actions/upload-artifact
         # once the meter fills; release assets do not count against that quota.
@@ -58,3 +68,4 @@ jobs:
           gh release view mudif-apk >/dev/null 2>&1 || gh release create mudif-apk --title "Mudif APK" --notes "Rolling debug APK build." --prerelease
           gh release upload mudif-apk app/build/outputs/apk/full/debug/app-full-debug.apk --clobber
           gh release upload mudif-apk app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk --clobber
+          gh release upload mudif-apk app/build/outputs/apk/full/release/app-full-release.apk --clobber
