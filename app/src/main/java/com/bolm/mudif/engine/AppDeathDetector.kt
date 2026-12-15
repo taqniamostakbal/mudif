@@ -1,8 +1,10 @@
 package com.bolm.mudif.engine
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Build
 import android.os.Debug
 import android.os.Process
 import android.util.Log
@@ -187,7 +189,7 @@ object AppDeathDetector {
                     // as a death.
                     val prevAlive = prevPid > 0 && isMainProcessAlive(appCtx, prevPid)
                     if (!wasClean && prevSession != sessionId && !prevAlive) {
-                        appendDeathLocked(appCtx, prev)
+                        appendDeathLocked(appCtx, prev, prevPid)
                     }
                 }
                 writeStateLocked(appCtx, force = true)
@@ -335,13 +337,82 @@ object AppDeathDetector {
         writeAtomically(stateFile, buildState(appCtx).toString())
     }
 
-    private fun appendDeathLocked(appCtx: Context, lastState: JSONObject?) {
+    /**
+     * p130: the system's own verdict on why the previous process
+     * exited (API 30+; his phone is API 30, the rig API 34).
+     * Hypothesis under test: the silent deaths are a native crash
+     * in the main process (H4). Falsifier: a death record whose
+     * exitInfo.reason is REASON_CRASH_NATIVE proves H4; a record
+     * with REASON_SIGNALED / REASON_LOW_MEMORY / REASON_OTHER and
+     * no crash trace kills H4 for that death and names the real
+     * killer class. Rig deaths already correlate 6/6 with
+     * Redroid SYSTEM_RESTART (H6, rig-only); this capture is what
+     * decides the question on a real phone, where no death has
+     * ever been recorded. Trace capped at 8 KB (tombstone head).
+     */
+    private fun exitInfoFor(appCtx: Context, prevPid: Int): JSONObject {
+        val out = JSONObject()
+        if (Build.VERSION.SDK_INT < 30) {
+            out.put("unavailable", "api<30")
+            return out
+        }
+        try {
+            val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val reasons = am.getHistoricalProcessExitReasons(appCtx.packageName, 0, 10)
+            val match = reasons.firstOrNull { it.pid == prevPid }
+                ?: reasons.firstOrNull { it.processName == appCtx.packageName }
+            if (match == null) {
+                out.put("unavailable", "no-exit-record")
+                return out
+            }
+            out.put("pid", match.pid)
+            out.put("reason", match.reason)
+            out.put("reasonName", reasonName(match.reason))
+            out.put("status", match.status)
+            out.put("importance", match.importance)
+            out.put("timestamp", match.timestamp)
+            out.put("description", match.description ?: JSONObject.NULL)
+            try {
+                match.traceInputStream?.use { stream ->
+                    val buf = ByteArray(8192)
+                    val n = stream.read(buf)
+                    if (n > 0) out.put("traceHead", String(buf, 0, n, Charsets.UTF_8))
+                }
+            } catch (_: Exception) {
+            }
+        } catch (e: Exception) {
+            out.put("unavailable", e.javaClass.simpleName)
+        }
+        return out
+    }
+
+    private fun reasonName(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_UNKNOWN -> "UNKNOWN"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+        ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+        ApplicationExitInfo.REASON_CRASH -> "CRASH"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+        ApplicationExitInfo.REASON_ANR -> "ANR"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+        ApplicationExitInfo.REASON_OTHER -> "OTHER"
+        ApplicationExitInfo.REASON_FREEZER -> "FREEZER"
+        else -> "REASON_$reason"
+    }
+
+    private fun appendDeathLocked(appCtx: Context, lastState: JSONObject?, prevPid: Int) {
         try {
             val dir = stateDir(appCtx)
             val file = File(dir, DEATHS_FILE)
             val line = JSONObject().apply {
                 put("detectedTs", System.currentTimeMillis())
                 put("lastState", lastState ?: JSONObject().put("raw", "unparseable"))
+                put("exitInfo", exitInfoFor(appCtx, prevPid))
             }.toString()
             synchronized(lock) {
                 file.appendText(line + "\n")
