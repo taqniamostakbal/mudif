@@ -323,11 +323,16 @@ object X11Session {
      * shape). Fail-open: false on timeout, and the caller starts
      * qemu anyway. Call from a background thread only.
      */
-    fun waitForDisplaySize(context: Context, target: String, timeoutMs: Long = 10000): Boolean {
+    fun waitForDisplaySize(
+        context: Context, target: String, timeoutMs: Long = 10000,
+        acceptStable: Boolean = false
+    ): Boolean {
         val parts = target.split("x")
         val wantW = parts.getOrNull(0)?.toIntOrNull() ?: return false
         val wantH = parts.getOrNull(1)?.toIntOrNull() ?: return false
         val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var lastSize: Pair<Int, Int>? = null
+        var stableSince = 0L
         while (SystemClock.uptimeMillis() < deadline) {
             // p131 (perf A): host-side X11 handshake first, no
             // proot one-shot per poll (~1.6-1.8 s each on the
@@ -351,9 +356,27 @@ object X11Session {
                 MudifLog.d(TAG, "display size settled ${size.first}x${size.second}")
                 return true
             }
+            // p133: p132 still burned the full post-viewer 10 s
+            // with no settled line, so the polled size was never
+            // 854/848x480 during the wait (848 passes the check
+            // above by construction; directResolution 848x480 is
+            // computed from the target, not measured). The actual
+            // size was never logged. When the caller allows it, a
+            // non-null size unchanged for 1.5 s is settled enough:
+            // the resize is not coming, and fail-open after 10 s
+            // started the desktop at that same size anyway.
+            if (size != lastSize) {
+                lastSize = size
+                stableSince = SystemClock.uptimeMillis()
+            } else if (acceptStable && size != null &&
+                SystemClock.uptimeMillis() - stableSince >= 1500
+            ) {
+                MudifLog.d(TAG, "display size stable ${size.first}x${size.second} (target $target), accepting")
+                return true
+            }
             Thread.sleep(100)
         }
-        Log.e(TAG, "display size did not settle to $target after ${timeoutMs}ms")
+        Log.e(TAG, "display size did not settle to $target after ${timeoutMs}ms (last seen ${lastSize?.let { "${it.first}x${it.second}" } ?: "none"})")
         return false
     }
 
