@@ -395,11 +395,19 @@ object X11Session {
      * width/height. Layout (X11 protocol, setup reply):
      * byte 0 success (1) / failure (0) / authenticate (2);
      * bytes 6-7 additional length in 4-byte units. Setup body:
-     * 32 fixed bytes, vendor string padded to 4, then
-     * numFormats 8-byte pixmap formats, then screens; in a
-     * screen, width-in-pixels is at +20 and height at +22
-     * (CARD16 each). Bounded: 800 ms connect, 800 ms read.
-     * Never throws.
+     * 32 fixed bytes (release, rid base/mask, motion buffer,
+     * vendor length CARD16 at +16, max request length +18,
+     * numScreens +20, numFormats +21), vendor string padded
+     * to 4, then numFormats 8-byte pixmap formats, then
+     * screens; in a screen, width-in-pixels is at +20 and
+     * height at +22 (CARD16 each). Bounded: 800 ms connect,
+     * 800 ms read. Never throws.
+     * p134: p131 read vendorLen/numScreens/numFormats at
+     * +24/+28/+29 (8 bytes late), so numScreens read 0 on
+     * the rig and every poll returned null without
+     * authRequired: both waits burned full timeout, size
+     * none. Proven on rig: correct offsets give
+     * vendorLen 20, screens 1, formats 7, 848x480.
      */
     fun queryDisplaySizeHost(): HostDisplaySize {
         return try {
@@ -423,9 +431,9 @@ object X11Session {
                 if (body.size < 32 || !readFully(input, body)) {
                     return HostDisplaySize(null, false)
                 }
-                val vendorLen = u16(body, 24)
-                val numScreens = body[28].toInt() and 0xFF
-                val numFormats = body[29].toInt() and 0xFF
+                val vendorLen = u16(body, 16)
+                val numScreens = body[20].toInt() and 0xFF
+                val numFormats = body[21].toInt() and 0xFF
                 if (numScreens < 1) return HostDisplaySize(null, false)
                 val vendorPadded = (vendorLen + 3) and 3.inv()
                 val screenOff = 32 + vendorPadded + numFormats * 8
