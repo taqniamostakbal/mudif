@@ -1,12 +1,14 @@
-# mudif-apt-guard v1
+#!/bin/sh
+# mudif-apt-guard v2
 # Guard wrapper for /usr/bin/apt, /usr/bin/apt-get and /usr/bin/dpkg
 # (p51). The real binary lives at /usr/bin/<name>.mudif-real.
-# Installed by AgentServer.installAptGuard; the first line must stay
-# this marker comment (the installer and the rig check read head -1),
-# so there is no shebang line: shells and glibc execvp run a
-# shebang-less script with /bin/sh, and every apt caller in this
-# system (store, agent bash tool, human terminal) goes through a
-# shell. POSIX sh only, no bashisms.
+# Installed by AgentServer.installAptGuard, which recognises the
+# marker comment on the second line. The shebang is required:
+# python package postinst scripts spawn /usr/bin/dpkg directly
+# (subprocess / posix_spawn, no shell), and a shebang-less script
+# fails there with ENOEXEC (Exec format error), leaving python
+# packages half-configured and poisoning every later install.
+# POSIX sh only, no bashisms.
 #
 # When MUDIF_AGENT is not "1", every call passes straight through
 # (store installs, system update, human terminal: never gated).
