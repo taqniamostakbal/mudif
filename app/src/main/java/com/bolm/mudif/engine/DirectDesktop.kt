@@ -305,25 +305,35 @@ object DirectDesktop {
                 MudifLog.d(TAG, "ensureDirectDesktop: :6 size never settled to $target, starting anyway (fail-open)")
             }
             if (!startDetached(app)) return false
+            // p131 (perf B): poll host-side only (pid + /proc,
+            // no guest one-shot per cycle); one guest probe at
+            // the end covers a pid file the launcher never wrote.
             val deadline = SystemClock.uptimeMillis() + 30_000
             while (SystemClock.uptimeMillis() < deadline) {
-                if (isDirectDesktopAlive(app)) break
+                if (isDirectDesktopAliveHost(app)) break
                 if (detachedProotExited) {
                     MudifLog.d(TAG, "ensureDirectDesktop: detached proot exited, failing fast")
                     return false
                 }
-                Thread.sleep(500)
+                Thread.sleep(100)
             }
             if (!isDirectDesktopAlive(app)) {
                 MudifLog.d(TAG, "ensureDirectDesktop: :6 session did not come up in 30 s")
                 return false
             }
-            val xd = TerminalSession.runCommandDebian(
-                app, "DISPLAY=127.0.0.1:6 xdpyinfo >/dev/null 2>&1 && echo XD6_OK",
-                idleTimeoutSec = 10, maxTimeoutSec = 20
-            )
-            val ok = xd.output.contains("XD6_OK")
-            MudifLog.d(TAG, "ensureDirectDesktop: alive, xdpyinfo ok=$ok")
+            // p131 (perf A): final display proof host-side via
+            // the X11 handshake; guest xdpyinfo only when the
+            // server demands auth the handshake cannot give.
+            val host = X11Session.queryDisplaySizeHost()
+            val ok = when {
+                host.size != null -> true
+                host.authRequired -> TerminalSession.runCommandDebian(
+                    app, "DISPLAY=127.0.0.1:6 xdpyinfo >/dev/null 2>&1 && echo XD6_OK",
+                    idleTimeoutSec = 10, maxTimeoutSec = 20
+                ).output.contains("XD6_OK")
+                else -> false
+            }
+            MudifLog.d(TAG, "ensureDirectDesktop: alive, display proof ok=$ok")
             return ok
         }
     }
@@ -365,17 +375,66 @@ object DirectDesktop {
             } catch (_: Exception) {
             }
         }
-        try {
-            TerminalSession.runCommandDebian(
-                app, directKillCommand(), idleTimeoutSec = 10, maxTimeoutSec = 20
-            )
-        } catch (_: Exception) {
+        // p131 (perf A): skip the guest kill one-shot when no
+        // :6 desktop remnant exists host-side (no live recorded
+        // pid and no lxqt-session/openbox on :6 in /proc). The
+        // one-shot cost ~1.6-1.8 s on every cold start even
+        // with nothing to kill. When a remnant exists, the
+        // DISPLAY-scoped guest kill runs exactly as before.
+        if (hasDirectRemnantHost(app)) {
+            try {
+                TerminalSession.runCommandDebian(
+                    app, directKillCommand(), idleTimeoutSec = 10, maxTimeoutSec = 20
+                )
+            } catch (_: Exception) {
+            }
+        } else {
+            MudifLog.d(TAG, "killDirectSession: no :6 remnant host-side, guest kill skipped")
         }
         try {
             File(tmpDir(app), LXQT_PID_FILE).delete()
         } catch (_: Exception) {
         }
         MudifLog.d(TAG, "killDirectSession done")
+    }
+
+    /**
+     * Host-side remnant scan: a live recorded lxqt pid, or any
+     * lxqt-session/openbox process whose DISPLAY names :6
+     * (same /proc environ read as sessionBusAddress). True
+     * also on any scan failure: when in doubt the guest kill
+     * runs, never the reverse.
+     */
+    private fun hasDirectRemnantHost(context: Context): Boolean {
+        if (isDirectDesktopAliveHost(context)) return true
+        return try {
+            val proc = File("/proc")
+            val entries = proc.listFiles() ?: return true
+            for (entry in entries) {
+                if (entry.name.toIntOrNull() == null) continue
+                val cmdline = try {
+                    File(entry, "cmdline").readBytes().toString(Charsets.UTF_8)
+                        .split('\u0000').firstOrNull() ?: ""
+                } catch (_: Exception) {
+                    continue
+                }
+                val name = File(cmdline).name
+                if (name != "lxqt-session" && name != "openbox" &&
+                    name != "startlxqt" && name != "lxqt-panel"
+                ) continue
+                val environ = try {
+                    File(entry, "environ").readBytes().toString(Charsets.UTF_8).split('\u0000')
+                } catch (_: Exception) {
+                    continue
+                }
+                val display = environ.firstOrNull { it.startsWith("DISPLAY=") }
+                    ?.substringAfter("=")
+                if (display == DIRECT_DISPLAY || display == ":6") return true
+            }
+            false
+        } catch (_: Exception) {
+            true
+        }
     }
 
     /**

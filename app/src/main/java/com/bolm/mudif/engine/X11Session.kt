@@ -177,7 +177,7 @@ object X11Session {
                 lastWaitResult = true
                 return true
             }
-            Thread.sleep(500)
+            Thread.sleep(100)
         }
         Log.e(TAG, "X socket not ready after ${timeoutMs}ms")
         lastWaitResult = false
@@ -306,7 +306,7 @@ object X11Session {
                 MudifLog.d(TAG, "TCP display ready")
                 return true
             }
-            Thread.sleep(500)
+            Thread.sleep(100)
         }
         Log.e(TAG, "TCP display not ready after ${timeoutMs}ms")
         return false
@@ -329,15 +329,97 @@ object X11Session {
         val wantH = parts.getOrNull(1)?.toIntOrNull() ?: return false
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
-            val size = queryDisplaySize(context)
+            // p131 (perf A): host-side X11 handshake first, no
+            // proot one-shot per poll (~1.6-1.8 s each on the
+            // rig). The guest xdpyinfo path stays only for the
+            // auth-required case the host handshake reports.
+            val host = queryDisplaySizeHost()
+            val size = when {
+                host.size != null -> host.size
+                host.authRequired -> queryDisplaySize(context)
+                else -> null
+            }
             if (size != null && size.first == wantW && size.second == wantH) {
                 MudifLog.d(TAG, "display size settled ${size.first}x${size.second}")
                 return true
             }
-            Thread.sleep(500)
+            Thread.sleep(100)
         }
         Log.e(TAG, "display size did not settle to $target after ${timeoutMs}ms")
         return false
+    }
+
+    /** Result of the host-side size query: [size] when parsed,
+     *  [authRequired] when the server refused the no-auth setup
+     *  (the caller then falls back to the guest xdpyinfo path,
+     *  exactly the pre-p131 behaviour). */
+    class HostDisplaySize(val size: Pair<Int, Int>?, val authRequired: Boolean)
+
+    /**
+     * p131 (perf A): :6 size from the X11 setup handshake on
+     * TCP 6006, host-side, no proot. Sends the 12-byte little
+     * endian setup request with no auth (the same no-auth
+     * access guest xdpyinfo uses against this server), reads
+     * the setup reply, and parses the first screen's pixel
+     * width/height. Layout (X11 protocol, setup reply):
+     * byte 0 success (1) / failure (0) / authenticate (2);
+     * bytes 6-7 additional length in 4-byte units. Setup body:
+     * 32 fixed bytes, vendor string padded to 4, then
+     * numFormats 8-byte pixmap formats, then screens; in a
+     * screen, width-in-pixels is at +20 and height at +22
+     * (CARD16 each). Bounded: 800 ms connect, 800 ms read.
+     * Never throws.
+     */
+    fun queryDisplaySizeHost(): HostDisplaySize {
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress("127.0.0.1", TCP_PORT), 800)
+                s.soTimeout = 800
+                val out = s.getOutputStream()
+                // 'l', pad, protocol 11.0, auth name/data len 0.
+                out.write(byteArrayOf(0x6C, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+                out.flush()
+                val input = s.getInputStream()
+                val head = ByteArray(8)
+                if (!readFully(input, head)) return HostDisplaySize(null, false)
+                when (head[0].toInt()) {
+                    0, 2 -> return HostDisplaySize(null, true)
+                    1 -> Unit
+                    else -> return HostDisplaySize(null, false)
+                }
+                val extraUnits = u16(head, 6)
+                val body = ByteArray(extraUnits * 4)
+                if (body.size < 32 || !readFully(input, body)) {
+                    return HostDisplaySize(null, false)
+                }
+                val vendorLen = u16(body, 24)
+                val numScreens = body[28].toInt() and 0xFF
+                val numFormats = body[29].toInt() and 0xFF
+                if (numScreens < 1) return HostDisplaySize(null, false)
+                val vendorPadded = (vendorLen + 3) and 3.inv()
+                val screenOff = 32 + vendorPadded + numFormats * 8
+                if (screenOff + 24 > body.size) return HostDisplaySize(null, false)
+                val width = u16(body, screenOff + 20)
+                val height = u16(body, screenOff + 22)
+                if (width <= 0 || height <= 0) return HostDisplaySize(null, false)
+                HostDisplaySize(width to height, false)
+            }
+        } catch (_: Exception) {
+            HostDisplaySize(null, false)
+        }
+    }
+
+    private fun u16(bytes: ByteArray, off: Int): Int =
+        (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun readFully(input: java.io.InputStream, buf: ByteArray): Boolean {
+        var read = 0
+        while (read < buf.size) {
+            val n = input.read(buf, read, buf.size - read)
+            if (n < 0) return false
+            read += n
+        }
+        return true
     }
 
     /** :6 size from xdpyinfo ("dimensions: 848x480 pixels"), or
