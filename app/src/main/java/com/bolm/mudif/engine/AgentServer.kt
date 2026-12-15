@@ -739,15 +739,25 @@ object AgentServer {
                     ok = false
                     continue
                 }
-                val firstLine = try {
-                    main.bufferedReader().use { it.readLine() }
+                // v1 guard: marker on line 1, no shebang (broken:
+                // python postinsts spawn /usr/bin/dpkg directly and
+                // get ENOEXEC). v2: shebang on line 1, marker on
+                // line 2. An outdated guard is rewritten in place;
+                // the real binary stays at <name>.mudif-real.
+                val headLines = try {
+                    main.bufferedReader().use { reader ->
+                        listOf(reader.readLine(), reader.readLine())
+                    }
                 } catch (e: Exception) {
-                    null
+                    emptyList()
                 }
-                if (firstLine == "# mudif-apt-guard v1") {
+                val isGuard = headLines.any {
+                    it == "# mudif-apt-guard v1" || it == "# mudif-apt-guard v2"
+                }
+                if (isGuard && main.readBytes().contentEquals(assetBytes)) {
                     continue
                 }
-                if (!backup.exists()) {
+                if (!isGuard && !backup.exists()) {
                     if (!main.renameTo(backup)) {
                         Log.e(TAG, "installAptGuard: could not move /usr/bin/$name aside")
                         ok = false
@@ -759,14 +769,19 @@ object AgentServer {
                 main.setReadable(true, false)
                 val installed = try {
                     main.readBytes().contentEquals(assetBytes) &&
-                        main.bufferedReader().use { it.readLine() } == "# mudif-apt-guard v1"
+                        main.bufferedReader().use { reader ->
+                            reader.readLine() == "#!/bin/sh" &&
+                                reader.readLine() == "# mudif-apt-guard v2"
+                        }
                 } catch (e: Exception) {
                     false
                 }
                 if (!installed) {
                     Log.e(TAG, "installAptGuard: verify failed for /usr/bin/$name, restoring")
-                    main.delete()
-                    backup.renameTo(main)
+                    if (backup.exists()) {
+                        main.delete()
+                        backup.renameTo(main)
+                    }
                     ok = false
                 }
             } catch (e: Exception) {
