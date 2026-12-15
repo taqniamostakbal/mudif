@@ -305,7 +305,8 @@ object DirectDesktop {
             // warm server already at size starts now, otherwise
             // defer at once. Post-viewer keeps the full wait.
             val settled = X11Session.waitForDisplaySize(
-                app, target, if (allowUnsettledStart) 10_000 else 600
+                app, target, if (allowUnsettledStart) 10_000 else 600,
+                acceptStable = allowUnsettledStart
             )
             if (!settled && !allowUnsettledStart) {
                 MudifLog.d(TAG, "ensureDirectDesktop: :6 size never settled to $target, deferring to the post-viewer launch")
