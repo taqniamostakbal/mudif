@@ -296,7 +296,17 @@ object DirectDesktop {
                 return false
             }
             val target = X11Session.viewerResolution(app)
-            val settled = X11Session.waitForDisplaySize(app, target, 10_000)
+            // p132: pre-viewer (allowUnsettledStart=false) the
+            // viewer has not attached, so the server still sits
+            // at its birth size and CANNOT settle: a full 10 s
+            // wait there only delays the deferral (measured
+            // 10.05 s on the rig), and the post-viewer launch
+            // then waited a second full 10 s. Probe briefly:
+            // warm server already at size starts now, otherwise
+            // defer at once. Post-viewer keeps the full wait.
+            val settled = X11Session.waitForDisplaySize(
+                app, target, if (allowUnsettledStart) 10_000 else 600
+            )
             if (!settled && !allowUnsettledStart) {
                 MudifLog.d(TAG, "ensureDirectDesktop: :6 size never settled to $target, deferring to the post-viewer launch")
                 return false
@@ -324,14 +334,25 @@ object DirectDesktop {
             // p131 (perf A): final display proof host-side via
             // the X11 handshake; guest xdpyinfo only when the
             // server demands auth the handshake cannot give.
-            val host = X11Session.queryDisplaySizeHost()
-            val ok = when {
-                host.size != null -> true
-                host.authRequired -> TerminalSession.runCommandDebian(
-                    app, "DISPLAY=127.0.0.1:6 xdpyinfo >/dev/null 2>&1 && echo XD6_OK",
-                    idleTimeoutSec = 10, maxTimeoutSec = 20
-                ).output.contains("XD6_OK")
-                else -> false
+            // p132: retry the host proof for up to 5 s. On the
+            // rig the alive check broke ~0.1 s after
+            // startDetached and the single proof ran before the
+            // server answered, ok=false and launchDesktop
+            // failed closed while the desktop came up fine.
+            var ok = false
+            val proofDeadline = SystemClock.uptimeMillis() + 5_000
+            while (SystemClock.uptimeMillis() < proofDeadline) {
+                val host = X11Session.queryDisplaySizeHost()
+                ok = when {
+                    host.size != null -> true
+                    host.authRequired -> TerminalSession.runCommandDebian(
+                        app, "DISPLAY=127.0.0.1:6 xdpyinfo >/dev/null 2>&1 && echo XD6_OK",
+                        idleTimeoutSec = 10, maxTimeoutSec = 20
+                    ).output.contains("XD6_OK")
+                    else -> false
+                }
+                if (ok) break
+                Thread.sleep(200)
             }
             MudifLog.d(TAG, "ensureDirectDesktop: alive, display proof ok=$ok")
             return ok

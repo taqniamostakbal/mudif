@@ -339,7 +339,15 @@ object X11Session {
                 host.authRequired -> queryDisplaySize(context)
                 else -> null
             }
-            if (size != null && size.first == wantW && size.second == wantH) {
+            // p132: the server rounds the exact size down to a
+            // multiple of 8 (854x480 target, 848x480 actual on
+            // the rig), so exact equality never settles and both
+            // waits burned their full 10 s. Accept the target or
+            // its round-down-to-8 form, nothing else.
+            if (size != null &&
+                (size.first == wantW || size.first == wantW / 8 * 8) &&
+                (size.second == wantH || size.second == wantH / 8 * 8)
+            ) {
                 MudifLog.d(TAG, "display size settled ${size.first}x${size.second}")
                 return true
             }
