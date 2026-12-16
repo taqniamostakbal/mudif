@@ -45,6 +45,7 @@
     <string name="store_install_failed_title">Installation failed</string>
     <string name="store_install_failed">Could not install %1$s. Here is the last thing the system said:</string>
     <string name="store_uninstall_success">%1$s uninstalled ✓</string>
+    <string name="store_not_installed_already">%1$s is not installed, nothing was removed.</string>
     <string name="store_uninstall_failed_title">Uninstallation failed</string>
     <string name="store_uninstall_failed">Could not uninstall %1$s. Here is the last thing the system said:</string>
     <string name="store_no_arm64_title">No phone version</string>

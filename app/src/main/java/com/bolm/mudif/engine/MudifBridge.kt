@@ -379,12 +379,12 @@ object MudifBridge {
             }
         }
         val result = ProgramStore.install(appCtx, program, arch)
-        val (verified, evidence) = if (result.exitCode == 0) {
-            ProgramStore.verify(appCtx, program)
-        } else {
-            false to ProgramStore.lastLine(appCtx, result.output)
-        }
-        val detail = if (result.exitCode == 0 && !verified) {
+        // p142: installed truth from dpkg verify after every outcome.
+        val (verified, evidence) = ProgramStore.verify(appCtx, program)
+        val detail = if (result.exitCode != 0) {
+            ProgramStore.classifyFailure(result.output) + "\n" +
+                ProgramStore.lastLines(appCtx, result.output)
+        } else if (!verified) {
             ProgramStore.lastLine(appCtx, result.output)
         } else if (verified) {
             evidence

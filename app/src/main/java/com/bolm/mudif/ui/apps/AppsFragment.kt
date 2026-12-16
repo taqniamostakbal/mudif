@@ -240,15 +240,21 @@ class AppsFragment : Fragment() {
         val appCtx = requireContext().applicationContext
         Thread {
             val result = ProgramStore.uninstall(appCtx, program)
-            val (stillInstalled, _) = if (result.exitCode == 0) {
-                ProgramStore.verify(appCtx, program)
-            } else {
-                true to ""
-            }
+            // p142: state from dpkg verify after every outcome;
+            // exit -3 is the not-installed guard (no removal ran).
+            val (stillInstalled, _) = ProgramStore.verify(appCtx, program)
             uiHandler.post {
                 if (!isAdded) return@post
                 setBusy(program.id, false)
-                if (result.exitCode == 0 && !stillInstalled) {
+                if (result.exitCode == -3) {
+                    installed = installed.filter { it.id != program.id }
+                    adapter.submitList(installed)
+                    Snackbar.make(
+                        binding.root,
+                        result.output,
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                } else if (result.exitCode == 0 && !stillInstalled) {
                     installed = installed.filter { it.id != program.id }
                     adapter.submitList(installed)
                     if (installed.isEmpty()) {
@@ -268,6 +274,7 @@ class AppsFragment : Fragment() {
                         requireContext(),
                         getString(R.string.store_uninstall_failed_title),
                         getString(R.string.store_uninstall_failed, program.name) +
+                            "\n\n" + ProgramStore.classifyFailure(result.output) +
                             "\n\n" + ProgramStore.lastLines(requireContext(), result.output),
                         getString(R.string.ok)
                     )
