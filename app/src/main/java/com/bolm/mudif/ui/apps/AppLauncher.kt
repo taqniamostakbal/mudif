@@ -124,10 +124,15 @@ object AppLauncher {
             // VLC's GUI.
             val runPrefix = program.runAs?.takeIf { it.isNotBlank() }
                 ?.let { "runuser -u $it -- " } ?: ""
+            // p140: launch output goes to a per-app log, never
+            // /dev/null. A crash reason the user can see beats a
+            // silent failure dialog with no cause.
+            val launchLog = "/tmp/mudif-launch-" +
+                program.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".log"
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
             } else if (isGui) {
-                "$runPrefix$binary$flags >/dev/null 2>&1 &"
+                "$runPrefix$binary$flags >$launchLog 2>&1 &"
             } else {
                 "qterminal -e sh -c '$binary$flags; exec sh' >/dev/null 2>&1 &"
             }
@@ -156,6 +161,13 @@ object AppLauncher {
                 // once it is verified running; ok is the real
                 // verifyStarted result, never assumed.
                 UsageLog.append(appCtx, "app_launched", program.id, started)
+                // p140: real crash tail, read off the UI thread.
+                val launchTail = if (started) "" else try {
+                    TerminalSession.runCommandDebian(
+                        appCtx, "tail -n 8 $launchLog 2>/dev/null",
+                        idleTimeoutSec = 10, maxTimeoutSec = 15
+                    ).output.trim()
+                } catch (_: Exception) { "" }
                 uiHandler.post {
                     if (!fragment.isAdded) return@post
                     onBusy?.invoke(false)
@@ -167,10 +179,14 @@ object AppLauncher {
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
+                        val msg = fragment.getString(
+                            R.string.apps_launch_failed, program.name) +
+                            if (launchTail.isNotBlank() &&
+                                launchTail != fragment.getString(R.string.ui_no_output))
+                                "\n\n$launchTail" else ""
                         MudifDialog.info(
                             fragment.requireContext(),
-                            program.name,
-                            fragment.getString(R.string.apps_launch_failed, program.name),
+                            program.name, msg,
                             fragment.getString(R.string.ok)
                         )
                     }
@@ -289,7 +305,7 @@ object AppLauncher {
             }
             val guestCommand = listOf(
                 "/usr/bin/env", "-i",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
                 "LD_LIBRARY_PATH=",
                 "LD_PRELOAD=",
                 "DISPLAY=127.0.0.1:6",

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=المفكرة
+Name[en]=Notepad
+Comment=محرر نصوص بسيط وسريع، لكتابة الملاحظات وتحرير الملفات النصية، يعمل داخل نظام مضيف عبر طبقة ويندوز.
+Exec=/usr/local/win32/notepad.exe
+Icon=/usr/share/pixmaps/notepad.png
+Terminal=false
+Categories=Office;
+StartupNotify=false
