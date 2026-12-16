@@ -205,7 +205,7 @@ object DirectDesktop {
             val (w, h) = directResolution(app)
             val guestCommand = listOf(
                 "/usr/bin/env", "-i",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
                 "LD_LIBRARY_PATH=",
                 "LD_PRELOAD=",
                 "DISPLAY=$DIRECT_DISPLAY",

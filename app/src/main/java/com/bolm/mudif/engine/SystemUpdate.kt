@@ -21,8 +21,8 @@ object SystemUpdate {
     ): TerminalResult {
         return TerminalSession.runCommandDebian(
             context,
-            "(dpkg --configure -a; DEBIAN_FRONTEND=noninteractive apt-get update && " +
-                "DEBIAN_FRONTEND=noninteractive apt-get upgrade -y) 2>&1",
+            "(dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && " +
+                "DEBIAN_FRONTEND=noninteractive apt-get upgrade -y </dev/null) 2>&1",
             idleTimeoutSec = 300,
             maxTimeoutSec = 7200,
             onLine = onLine

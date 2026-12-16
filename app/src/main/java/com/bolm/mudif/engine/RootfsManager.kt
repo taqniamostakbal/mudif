@@ -483,7 +483,7 @@ object RootfsManager {
         val base = prootArgvBase(context, rootfs, ready) ?: return null
         return base + listOf(
             "/usr/bin/env", "-i",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
             "LD_LIBRARY_PATH=",
             "LD_PRELOAD=",
             "DISPLAY=127.0.0.1:6",

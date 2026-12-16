@@ -1157,7 +1157,11 @@ object X11Session {
      */
     fun isGuestProcessAlive(context: Context, process: String): Boolean {
         val d = "$"
-        val checkCmd = "for pid in ${d}(pgrep -x \"$process\" 2>/dev/null); do " +
+        // p140: kernel comm is 15 chars max (TASK_COMM_LEN 16
+        // with NUL), so pgrep -x with a longer name never
+        // matches a running app. Truncate to the comm form.
+        val comm = process.take(15).replace("\"", "")
+        val checkCmd = "for pid in ${d}(pgrep -x \"$comm\" 2>/dev/null); do " +
             "state=${d}(awk '{print ${d}3}' /proc/${d}pid/stat 2>/dev/null); " +
             "if [ -n \"${d}state\" ] && [ \"${d}state\" != \"Z\" ]; then exit 0; fi; done; exit 1"
         return try {

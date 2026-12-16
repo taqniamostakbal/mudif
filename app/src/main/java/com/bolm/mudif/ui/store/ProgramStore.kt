@@ -392,9 +392,9 @@ object ProgramStore {
                 // and measures the Debian mirrors before apt fetches.
                 val cmd = """
                     sh $MUDIF_DL mirror-pick
-                    dpkg --configure -a
+                    dpkg --configure -a </dev/null
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                    DEBIAN_FRONTEND=noninteractive apt-get update && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt}
+                    DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                 """.trimIndent()
                 runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress, onSpeed, control)
             }
@@ -453,7 +453,7 @@ object ProgramStore {
                     done
                     wait "${'$'}dl_pid" || { echo "${context.getString(R.string.store_download_failed)}"; exit 1; }
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}"
-                    dpkg -i ${'$'}STORE_TMP/${'$'}file || { dpkg --configure -a; DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -f -y; }
+                    dpkg -i ${'$'}STORE_TMP/${'$'}file </dev/null || { dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -f -y </dev/null; }
                     dpkg-query -W -f='${'$'}{Status}' ${program.debPackage} 2>/dev/null | grep -q "install ok installed"
                 """.trimIndent()
                 runWithProgress(context, "($cmd) 2>&1", 180, 3600, onProgress, onSpeed, control)
@@ -482,9 +482,9 @@ object ProgramStore {
                     )
                 } else {
                     val cmd = """
-                        dpkg --configure -a
+                        dpkg --configure -a </dev/null
                         echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                        DEBIAN_FRONTEND=noninteractive apt-get update && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt}
+                        DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                     """.trimIndent()
                     runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress)
                 }
@@ -653,13 +653,13 @@ object ProgramStore {
         return when (program.method) {
             "apt" -> TerminalSession.runCommandDebian(
                 context,
-                "(dpkg --configure -a; DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.apt}) 2>&1",
+                "(dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.apt} </dev/null) 2>&1",
                 120, 900
             )
             "deb" -> TerminalSession.runCommandDebian(
                 context,
-                "(dpkg --configure -a; dpkg -r ${program.debPackage} || " +
-                    "DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.debPackage}) 2>&1",
+                "(dpkg --configure -a </dev/null; dpkg -r ${program.debPackage} </dev/null || " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.debPackage} </dev/null) 2>&1",
                 120, 900
             )
             "script" -> TerminalSession.runCommandDebian(
@@ -676,7 +676,7 @@ object ProgramStore {
                 } else {
                     TerminalSession.runCommandDebian(
                         context,
-                        "(dpkg --configure -a; DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.apt}) 2>&1",
+                        "(dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.apt} </dev/null) 2>&1",
                         120, 900
                     )
                 }
