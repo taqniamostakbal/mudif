@@ -267,16 +267,10 @@ class GamesFragment : Fragment() {
                     progress.setStatus(getString(R.string.store_status_checking))
                 }
             }
-            val (verified, _) = if (result.exitCode == 0) {
-                ProgramStore.verify(appCtx, program)
-            } else {
-                false to ProgramStore.lastLine(appCtx, result.output)
-            }
-            val detail = if (result.exitCode == 0 && !verified) {
-                ProgramStore.lastLine(appCtx, result.output)
-            } else {
-                ProgramStore.lastLines(appCtx, result.output)
-            }
+            // p142: state from dpkg verify after every outcome.
+            val (verified, _) = ProgramStore.verify(appCtx, program)
+            val detail = ProgramStore.classifyFailure(result.output) +
+                "\n\n" + ProgramStore.lastLines(appCtx, result.output)
             uiHandler.post {
                 // Dismiss first: the fragment may be detached by now,
                 // but the dialog must never be left on screen.
@@ -286,7 +280,8 @@ class GamesFragment : Fragment() {
                 if (control.paused) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
-                    states[program.id] = ProgramState.NOT_INSTALLED
+                    states[program.id] = if (verified) ProgramState.INSTALLED
+                        else ProgramState.NOT_INSTALLED
                     adapter.refreshStates(states)
                     Snackbar.make(
                         binding.root,
@@ -302,7 +297,8 @@ class GamesFragment : Fragment() {
                         Snackbar.LENGTH_LONG
                     ).show()
                 } else {
-                    states[program.id] = ProgramState.NOT_INSTALLED
+                    states[program.id] = if (verified) ProgramState.INSTALLED
+                        else ProgramState.NOT_INSTALLED
                     adapter.refreshStates(states)
                     MudifDialog.info(
                         requireContext(),
@@ -390,11 +386,7 @@ class GamesFragment : Fragment() {
                         setState(program.id, ProgramState.INSTALLING)
                     }
                     val result = ProgramStore.install(appCtx, program, guestArch)
-                    val (verified, _) = if (result.exitCode == 0) {
-                        ProgramStore.verify(appCtx, program)
-                    } else {
-                        false to ""
-                    }
+                    val (verified, _) = ProgramStore.verify(appCtx, program)
                     val ok = result.exitCode == 0 && verified
                     // One line per failure in the end report, so the
                     // report stays readable; the full output is shown
@@ -405,7 +397,7 @@ class GamesFragment : Fragment() {
                         if (!isAdded) return@post
                         setState(
                             program.id,
-                            if (ok) ProgramState.INSTALLED else ProgramState.NOT_INSTALLED
+                            if (verified) ProgramState.INSTALLED else ProgramState.NOT_INSTALLED
                         )
                     }
                 }

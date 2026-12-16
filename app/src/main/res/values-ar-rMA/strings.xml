@@ -45,6 +45,7 @@
     <string name="store_install_failed_title">التثبيت فشل</string>
     <string name="store_install_failed">ما قدرناش نثبّتو %1$s. هادشي آخر ما قال النظام:</string>
     <string name="store_uninstall_success">تحيّد %1$s ✓</string>
+    <string name="store_not_installed_already">%1$s ما مثبتش أصلا، ما تحيّد والو.</string>
     <string name="store_uninstall_failed_title">إلغاء التثبيت فشل</string>
     <string name="store_uninstall_failed">ما قدرناش نلغي تثبيت %1$s. هادشي آخر ما قال النظام:</string>
     <string name="store_no_arm64_title">ما كاين حتى نسخة للهاتف</string>

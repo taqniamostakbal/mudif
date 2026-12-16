@@ -578,16 +578,14 @@ class StoreFragment : Fragment() {
                     progress.setStatus(getString(R.string.store_status_checking))
                 }
             }
-            val (verified, ev) = if (result.exitCode == 0) {
-                ProgramStore.verify(appCtx, program)
-            } else {
-                false to ProgramStore.lastLine(appCtx, result.output)
-            }
-            val detail = if (result.exitCode == 0 && !verified) {
-                ProgramStore.lastLine(appCtx, result.output)
-            } else {
-                ProgramStore.lastLines(appCtx, result.output)
-            }
+            // p142 absolute logic: state comes from dpkg verify
+            // after EVERY operation, success or failure. A failed
+            // install can leave a half-configured package that IS
+            // present; forcing NOT_INSTALLED hid it and disabled
+            // its uninstall cleanup.
+            val (verified, ev) = ProgramStore.verify(appCtx, program)
+            val detail = ProgramStore.classifyFailure(result.output) +
+                "\n\n" + ProgramStore.lastLines(appCtx, result.output)
             uiHandler.post {
                 // Dismiss first: the fragment may be detached by now,
                 // but the dialog must never be left on screen.
@@ -597,8 +595,9 @@ class StoreFragment : Fragment() {
                 if (control.paused) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
-                    states[program.id] = ProgramState.NOT_INSTALLED
-                    evidence.remove(program.id)
+                    states[program.id] = if (verified) ProgramState.INSTALLED
+                        else ProgramState.NOT_INSTALLED
+                    if (verified) evidence[program.id] = ev else evidence.remove(program.id)
                     programAdapter.refreshStates(states, evidence)
                     Snackbar.make(
                         binding.root,
@@ -615,8 +614,9 @@ class StoreFragment : Fragment() {
                         Snackbar.LENGTH_LONG
                     ).show()
                 } else {
-                    states[program.id] = ProgramState.NOT_INSTALLED
-                    evidence.remove(program.id)
+                    states[program.id] = if (verified) ProgramState.INSTALLED
+                        else ProgramState.NOT_INSTALLED
+                    if (verified) evidence[program.id] = ev else evidence.remove(program.id)
                     programAdapter.refreshStates(states, evidence)
                     // P16: branded dialog.
                     MudifDialog.info(
@@ -637,14 +637,21 @@ class StoreFragment : Fragment() {
         val appCtx = requireContext().applicationContext
         Thread {
             val result = ProgramStore.uninstall(appCtx, program)
-            val (stillInstalled, _) = if (result.exitCode == 0) {
-                ProgramStore.verify(appCtx, program)
-            } else {
-                true to ""
-            }
+            // p142: state from dpkg verify after every outcome;
+            // exit -3 is the not-installed guard (no removal ran).
+            val (stillInstalled, ev) = ProgramStore.verify(appCtx, program)
             uiHandler.post {
                 if (!isAdded) return@post
-                if (result.exitCode == 0 && !stillInstalled) {
+                if (result.exitCode == -3) {
+                    states[program.id] = ProgramState.NOT_INSTALLED
+                    evidence.remove(program.id)
+                    programAdapter.refreshStates(states, evidence)
+                    Snackbar.make(
+                        binding.root,
+                        result.output,
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                } else if (result.exitCode == 0 && !stillInstalled) {
                     states[program.id] = ProgramState.NOT_INSTALLED
                     evidence.remove(program.id)
                     programAdapter.refreshStates(states, evidence)
@@ -654,13 +661,17 @@ class StoreFragment : Fragment() {
                         Snackbar.LENGTH_LONG
                     ).show()
                 } else {
-                    states[program.id] = ProgramState.INSTALLED
+                    states[program.id] = if (stillInstalled) ProgramState.INSTALLED
+                        else ProgramState.NOT_INSTALLED
+                    if (stillInstalled) evidence[program.id] = ev
+                    else evidence.remove(program.id)
                     programAdapter.refreshStates(states, evidence)
                     // P16: branded dialog.
                     MudifDialog.info(
                         requireContext(),
                         getString(R.string.store_uninstall_failed_title),
                         getString(R.string.store_uninstall_failed, program.name) +
+                            "\n\n" + ProgramStore.classifyFailure(result.output) +
                             "\n\n" + ProgramStore.lastLines(appCtx, result.output),
                         getString(R.string.ok)
                     )

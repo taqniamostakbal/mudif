@@ -374,6 +374,73 @@ object ProgramStore {
      * [onSpeed] (p68) reports the real download speed in MB/s and
      * the ETA in seconds (null when unknown). [control] (p68) is the
      * pause handle; null keeps the old non-cancelable path. */
+    /**
+     * p142 absolute-logic preflight: before any network install,
+     * prove guest DNS resolves the download host and the guest
+     * filesystem has room. Returns a classified Arabic reason to
+     * stop, or null to proceed. Owner defect 2026-12-16: dead
+     * guest DNS made every apt install fail identically with only
+     * raw apt output shown. Disk floor is honest, not exact: the
+     * catalog carries no size, so under 500 MB free an apt/deb
+     * install is refused up front instead of dying mid-configure.
+     */
+    fun preflight(context: Context, program: StoreProgram, arch: String): String? {
+        val host = when (program.method) {
+            "apt" -> "deb.debian.org"
+            "font" -> if (program.font != null) null else "deb.debian.org"
+            "deb" -> debUrlFor(program, arch)
+                ?.substringAfter("://", "")?.substringBefore('/')?.substringBefore(':')
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9.-]+")) }
+            else -> null
+        } ?: return null
+        val r = TerminalSession.runCommandDebian(
+            context,
+            "getent hosts $host >/dev/null 2>&1 && echo DNS_OK || echo DNS_FAIL; " +
+                "df -Pk / | tail -1 | awk '{print \"FREE_KB:\" \$4}'",
+            30, 60
+        )
+        if (r.exitCode != 0) return null // guest unreachable: let install report it
+        if (!r.output.contains("DNS_OK")) {
+            return "السبب: الشبكة داخل مضيف لا تحل أسماء المواقع (DNS). " +
+                "المتصفح والتثبيت يتوقفان معا لهذا السبب. " +
+                "تحقق من اتصال الهاتف ثم أعد المحاولة."
+        }
+        val freeKb = Regex("FREE_KB:(\\d+)").find(r.output)
+            ?.groupValues?.get(1)?.toLongOrNull()
+        if (freeKb != null && freeKb < 500_000) {
+            return "السبب: مساحة التخزين داخل مضيف غير كافية " +
+                "(${freeKb / 1024} MB حرة فقط). احذف برامج لا تحتاجها ثم أعد المحاولة."
+        }
+        return null
+    }
+
+    /**
+     * p142: classify a failed install/uninstall output into one
+     * Arabic reason line. The raw tail still follows it in the
+     * dialog; this line names the cause instead of silence.
+     */
+    fun classifyFailure(output: String): String = when {
+        output.contains("MUDIF_UPDATE_FAILED") ->
+            "السبب: فشل تحديث قوائم الحزم (apt-get update) قبل بدء التثبيت، غالبا الشبكة أو DNS داخل مضيف."
+        output.contains("Temporary failure resolving") ||
+            output.contains("Could not resolve") ||
+            output.contains("Name or service not known") ->
+            "السبب: الشبكة داخل مضيف لا تحل أسماء المواقع (DNS)."
+        output.contains("No space left on device") ->
+            "السبب: مساحة التخزين ممتلئة داخل مضيف."
+        output.contains("Unable to locate package") ||
+            output.contains("has no installation candidate") ->
+            "السبب: الحزمة غير موجودة في مستودعات مضيف الحالية."
+        output.contains("dpkg was interrupted") ||
+            output.contains("Sub-process /usr/bin/dpkg returned") ->
+            "السبب: نظام الحزم (dpkg) في حالة مكسورة ويحتاج إصلاحا قبل أي تثبيت."
+        output.contains("Failed to fetch") ||
+            output.contains("Connection failed") ||
+            output.contains("Connection timed out") ->
+            "السبب: فشل الاتصال بخادم التحميل من داخل مضيف."
+        else -> "السبب: غير مصنف، آخر ما قاله النظام في الأسفل."
+    }
+
     fun install(
         context: Context,
         program: StoreProgram,
@@ -382,6 +449,10 @@ object ProgramStore {
         onSpeed: ((mbps: Double, etaSec: Long?) -> Unit)? = null,
         control: DownloadControl? = null
     ): TerminalResult {
+        preflight(context, program, arch)?.let {
+            UsageLog.append(context, "store_install", program.id, false)
+            return TerminalResult(it, -2, false)
+        }
         val result = when (program.method) {
             "apt" -> {
                 // Same command as before (dpkg --configure -a, then
@@ -394,7 +465,7 @@ object ProgramStore {
                     sh $MUDIF_DL mirror-pick
                     dpkg --configure -a </dev/null
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                    DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
+                    { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; } && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                 """.trimIndent()
                 runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress, onSpeed, control)
             }
@@ -484,7 +555,7 @@ object ProgramStore {
                     val cmd = """
                         dpkg --configure -a </dev/null
                         echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                        DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
+                        { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; } && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                     """.trimIndent()
                     runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress)
                 }
@@ -639,8 +710,19 @@ object ProgramStore {
         )
     }
 
-    /** Removes the program from the guest. Caller must post-verify. */
+    /** Removes the program from the guest. Caller must post-verify.
+     *  p142 guard: verify first. A program dpkg does not report
+     *  installed never gets a guest removal command; exit -3 with
+     *  an honest message, so no caller can claim a removal that
+     *  never happened (owner defect 2026-12-16). */
     fun uninstall(context: Context, program: StoreProgram): TerminalResult {
+        val (installed, _) = verify(context, program)
+        if (!installed) {
+            return TerminalResult(
+                context.getString(R.string.store_not_installed_already, program.name),
+                -3, false
+            )
+        }
         // p137: capture desktop entry names before removal; dpkg -L
         // no longer lists them afterwards.
         val desktopNames = desktopEntryNames(context, program)

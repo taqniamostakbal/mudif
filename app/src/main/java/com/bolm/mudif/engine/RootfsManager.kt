@@ -594,13 +594,17 @@ object RootfsManager {
         // android.system.Os.remove call below failed to compile
         // ("Unresolved reference 'system'"). Renamed to phoneDns.
         val phoneDns = androidDnsServers(context)
-        val wanted = when {
-            phoneDns.isNotEmpty() -> phoneDns
-            servers.any { s ->
-                !s.startsWith("127.") && s != "::1" && s != "localhost"
-            } -> return
-            else -> listOf("8.8.8.8", "1.1.1.1")
-        }
+        // p141: fallback chain, never a single point of failure.
+        // Phone IPv4 first (the network's own resolvers, unblocked),
+        // then public IPv4, then phone IPv6 last: an IPv6-only or
+        // single dead server left Firefox with "nothing loads" while
+        // curl still worked. glibc reads at most 3 nameservers.
+        // Rig safety: its working 8.8.8.8 stays first or second,
+        // only a second server is added.
+        val phone4 = phoneDns.filter { ':' !in it }
+        val phone6 = phoneDns.filter { ':' in it }
+        val wanted = (phone4 + listOf("8.8.8.8", "1.1.1.1") + phone6)
+            .distinct().take(3)
         if (servers == wanted) return
         try {
             resolvConf.parentFile?.mkdirs()
@@ -615,6 +619,7 @@ object RootfsManager {
                 // not a symlink (the normal case for proot-distro)
             }
             resolvConf.writeText(wanted.joinToString("") { "nameserver $it\n" })
+            MudifLog.i("MudifDns", "resolv.conf written: $wanted (phone=$phoneDns)")
         } catch (_: Exception) { /* non-fatal */ }
     }
 
