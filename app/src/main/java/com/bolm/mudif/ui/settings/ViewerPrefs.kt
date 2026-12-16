@@ -111,6 +111,17 @@ object ViewerPrefs {
             }
             e.putBoolean("exactMigratedToAdaptive", true)
         }
+        // Keyboard fix (2026-12-16, owner defect): Reseed=true makes
+        // the viewer ADJUST_RESIZE and FullscreenWorkaround shrinks
+        // the content view, so opening the soft keyboard collapses
+        // the desktop. One-time migration: force Reseed=false once
+        // (covers the fork default true never stored, and a stored
+        // true from the settings screen), then never touch it: a
+        // user who flips it back chooses resize knowingly.
+        if (!p.getBoolean("reseedMigratedToPan", false)) {
+            e.putBoolean("Reseed", false)
+            e.putBoolean("reseedMigratedToPan", true)
+        }
         putStringIfAbsent("touchMode", "2")              // Simulated touchscreen
         putStringIfAbsent("displayResolutionMode", "exact")
         putStringIfAbsent("displayResolutionExact", exactResolution)
@@ -240,7 +251,7 @@ object ViewerPrefs {
             switch("displayStretch", R.string.vp_displaystretch_title,
                 R.string.vp_displaystretch_desc, false),
             switch("Reseed", R.string.vp_reseed_title,
-                R.string.vp_reseed_desc, true),
+                R.string.vp_reseed_desc, false),
             switch("PIP", R.string.vp_pip_title,
                 R.string.vp_pip_desc, true),
             switch("fullscreen", R.string.vp_fullscreen_title,
