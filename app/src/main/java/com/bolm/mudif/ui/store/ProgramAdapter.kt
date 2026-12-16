@@ -272,6 +272,7 @@ class ProgramAdapter(
             binding.programProgress.visibility = if (busy) View.VISIBLE else View.GONE
             binding.programStatus.text = when (state) {
                 ProgramState.INSTALLED -> ctx.getString(R.string.store_status_installed)
+                ProgramState.BROKEN -> ctx.getString(R.string.store_status_broken)
                 ProgramState.NOT_INSTALLED -> ctx.getString(R.string.store_status_not_installed)
                 ProgramState.CHECKING -> ctx.getString(R.string.store_status_checking)
                 ProgramState.INSTALLING -> ctx.getString(R.string.store_status_installing)
@@ -279,7 +280,7 @@ class ProgramAdapter(
                 ProgramState.UNKNOWN -> ctx.getString(R.string.store_status_unknown)
             }
             val ev = evidence[program.id]
-            if (state == ProgramState.INSTALLED && !ev.isNullOrBlank()) {
+            if ((state == ProgramState.INSTALLED || state == ProgramState.BROKEN) && !ev.isNullOrBlank()) {
                 binding.programEvidence.text = ev
                 binding.programEvidence.visibility = View.VISIBLE
             } else {
@@ -288,7 +289,8 @@ class ProgramAdapter(
 
             binding.btnVerify.isEnabled = !busy
             binding.btnInstall.isEnabled = !busy && state != ProgramState.INSTALLED
-            binding.btnUninstall.isEnabled = !busy && state == ProgramState.INSTALLED
+            binding.btnUninstall.isEnabled = !busy &&
+                (state == ProgramState.INSTALLED || state == ProgramState.BROKEN)
         }
     }
 

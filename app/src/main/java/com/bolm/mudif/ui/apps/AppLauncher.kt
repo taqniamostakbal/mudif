@@ -98,21 +98,38 @@ object AppLauncher {
             // match list, so htop falls through to qterminal.
             // A Windows program opens its own window through the
             // Win32 layer; there is no .desktop file to check.
-            val isGui = if (isWin32) {
-                true
+            // p143 Tranche 1: honor the .desktop Exec line, with
+            // its arguments and environment, never the bare
+            // binary. The guest returns the first non-Terminal
+            // desktop file whose Exec runs this binary, plus its
+            // Exec line; field codes (%U, %f, ...) are stripped
+            // host-side. No desktop file means a CLI program.
+            val desktopExec: String? = if (isWin32) {
+                null
             } else {
                 val guiCheck = TerminalSession.runCommandDebian(
                     appCtx,
-                    "grep -rl '^Exec=[^ ]*\\b$binary\\b' " +
-                        "/usr/share/applications/*.desktop 2>/dev/null | " +
-                        "while read f; do grep -q '^Terminal=true' \"\$f\" || echo \"\$f\"; done | head -1",
+                    "for f in /usr/share/applications/*.desktop; do " +
+                        "e=\$(grep -m1 '^Exec=' \"\$f\" | cut -d= -f2-); " +
+                        "printf '%s' \"\$e\" | grep -Eq \"(^|[ /])" +
+                        binary.replace(".", "\\.") +
+                        "([[:space:]%]|\$)\" || continue; " +
+                        "grep -q '^Terminal=true' \"\$f\" && continue; " +
+                        "grep -qi '^NoDisplay=true' \"\$f\" && continue; " +
+                        "echo \"\$e\"; break; done",
                     idleTimeoutSec = 15,
                     maxTimeoutSec = 30
                 )
-                guiCheck.exitCode == 0 &&
-                    guiCheck.output.isNotBlank() &&
-                    guiCheck.output.trim() != appCtx.getString(R.string.ui_no_output)
+                guiCheck.output.lines().map { it.trim() }
+                    .firstOrNull {
+                        it.isNotBlank() &&
+                            it != appCtx.getString(R.string.ui_no_output)
+                    }
+                    ?.replace(Regex(" %[fFuUdDnNickvm]"), "")
+                    ?.replace("%%", "%")
+                    ?.takeIf { it.isNotBlank() }
             }
+            val isGui = isWin32 || desktopExec != null
             // Extra launch flags (e.g. Electron apps). VSCodium
             // crashes on launch (code 5) without --no-sandbox
             // --disable-gpu --disable-dev-shm-usage in proot.
@@ -129,10 +146,22 @@ object AppLauncher {
             // silent failure dialog with no cause.
             val launchLog = "/tmp/mudif-launch-" +
                 program.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".log"
+            // Catalog flags are appended only when the Exec line
+            // does not already carry them, so Electron sandbox
+            // flags are never duplicated. runAs wraps the whole
+            // Exec command in sh -c, environment included.
+            val execCmd = desktopExec?.let { exec ->
+                val extra = if (flags.isNotBlank() && !exec.contains(flags.trim()))
+                    flags else ""
+                if (runPrefix.isBlank()) "$exec$extra"
+                else runPrefix + "sh -c '" +
+                    (exec + extra).replace("'", "'\\''") + "'"
+            }
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
-            } else if (isGui) {
-                "$runPrefix$binary$flags >$launchLog 2>&1 &"
+            } else if (execCmd != null) {
+                "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games; " +
+                    "$execCmd >$launchLog 2>&1 &"
             } else {
                 "qterminal -e sh -c '$binary$flags; exec sh' >/dev/null 2>&1 &"
             }

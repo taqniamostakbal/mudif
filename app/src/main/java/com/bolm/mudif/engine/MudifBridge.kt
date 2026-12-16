@@ -394,6 +394,7 @@ object MudifBridge {
         return 200 to JSONObject().apply {
             put("ok", result.exitCode == 0 && verified)
             put("installed", verified)
+            put("verification", ProgramStore.registryState(appCtx, program.id) ?: "UNVERIFIED")
             put("detail", detail)
         }
     }

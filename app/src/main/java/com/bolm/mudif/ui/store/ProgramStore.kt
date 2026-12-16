@@ -6,11 +6,17 @@ import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.TerminalResult
 import com.bolm.mudif.engine.TerminalSession
 import com.bolm.mudif.engine.UsageLog
+import com.bolm.mudif.engine.X11Session
 import java.io.File
+import java.io.FileOutputStream
+import org.json.JSONObject
 
-/** Live install state of one program, shown on its card. */
+/** Live install state of one program, shown on its card.
+ *  BROKEN (p143): dpkg says installed, but post-install
+ *  verification proved it does not run. It stays uninstallable
+ *  and reinstallable; it is never shown as plain installed. */
 enum class ProgramState {
-    UNKNOWN, NOT_INSTALLED, INSTALLED, CHECKING, INSTALLING, UNINSTALLING
+    UNKNOWN, NOT_INSTALLED, INSTALLED, BROKEN, CHECKING, INSTALLING, UNINSTALLING
 }
 
 /**
@@ -420,6 +426,8 @@ object ProgramStore {
      * dialog; this line names the cause instead of silence.
      */
     fun classifyFailure(output: String): String = when {
+        output.contains("MUDIF_VERIFY:BROKEN") ->
+            "السبب: ثبتت الحزمة لكن التحقق بعد التثبيت أثبت أن التطبيق لا يعمل."
         output.contains("MUDIF_UPDATE_FAILED") ->
             "السبب: فشل تحديث قوائم الحزم (apt-get update) قبل بدء التثبيت، غالبا الشبكة أو DNS داخل مضيف."
         output.contains("Temporary failure resolving") ||
@@ -439,6 +447,261 @@ object ProgramStore {
             output.contains("Connection timed out") ->
             "السبب: فشل الاتصال بخادم التحميل من داخل مضيف."
         else -> "السبب: غير مصنف، آخر ما قاله النظام في الأسفل."
+    }
+
+    /**
+     * p143 Tranche 1, install verification. dpkg saying
+     * "installed" never meant "the app runs" (audit 2026-12-16):
+     * no binary check, no library check, no smoke test. After a
+     * successful install this proves, in one guest call: the
+     * binary resolves on a PATH that includes /usr/games, ldd
+     * reports no missing library, the .desktop Exec line (with
+     * its arguments and environment, field codes stripped) is
+     * the launch method, and a smoke launch stays alive 4 s
+     * (GUI, only when the :6 display answers; CLI via --version
+     * under timeout). Long process names are matched in their
+     * 15-char kernel comm form. The verdict is written to a
+     * per-app registry record atomically (tmp + rename) and read
+     * back before anyone says "done". States: WORKING only when
+     * the smoke launch truly stayed alive (fonts: file present,
+     * no launch exists); BROKEN when binary/libraries/smoke
+     * prove it does not run; UNVERIFIED when proof was
+     * impossible (no display, already running, win32) and the
+     * Arabic reason says exactly why. Never a fake success.
+     */
+    data class InstallVerification(
+        val state: String, // WORKING, BROKEN, UNVERIFIED
+        val reasonAr: String,
+        val evidence: String,
+        val registryReadBack: Boolean
+    )
+
+    private fun registryDir(context: Context): File =
+        File(context.filesDir, "mudif-registry").apply { mkdirs() }
+
+    private fun registryFile(context: Context, id: String): File =
+        File(registryDir(context), id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
+
+    /** Atomic registry write + read-back. True only when the
+     *  record on disk parses and carries the same id and state. */
+    private fun writeRegistry(context: Context, record: JSONObject): Boolean {
+        return try {
+            val dest = registryFile(context, record.getString("id"))
+            val tmp = File(dest.parentFile, dest.name + ".tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(record.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            val back = JSONObject(dest.readText(Charsets.UTF_8))
+            back.getString("id") == record.getString("id") &&
+                back.getString("state") == record.getString("state")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Ids whose registry record says BROKEN, for list overlays. */
+    fun brokenIds(context: Context): Set<String> {
+        return try {
+            registryDir(context).listFiles { f -> f.name.endsWith(".json") }
+                ?.mapNotNull { f ->
+                    try {
+                        val o = JSONObject(f.readText(Charsets.UTF_8))
+                        if (o.optString("state") == "BROKEN") o.optString("id") else null
+                    } catch (e: Exception) {
+                        null
+                    }
+                }?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    fun registryState(context: Context, id: String): String? = try {
+        val f = registryFile(context, id)
+        if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)).optString("state")
+            .takeIf { it.isNotBlank() } else null
+    } catch (e: Exception) {
+        null
+    }
+
+    fun verifyInstall(
+        context: Context,
+        program: StoreProgram,
+        arch: String
+    ): InstallVerification {
+        val (installed, dpkgEvidence) = verify(context, program)
+        val binary = program.binary?.takeIf {
+            it.matches(Regex("[A-Za-z0-9][A-Za-z0-9+._-]*"))
+        } ?: ""
+        val pkg = desktopPackage(program) ?: ""
+        val comm = (program.process?.takeIf { it.isNotBlank() } ?: binary)
+            .take(15).replace("\"", "").replace("'", "")
+        val flags = program.flags?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
+        val runPrefix = program.runAs
+            ?.takeIf { it.matches(Regex("[a-z_][a-z0-9_-]*")) }
+            ?.let { "runuser -u $it -- " } ?: ""
+        val smokeGui = if (X11Session.isTcpDisplayOpen()) 1 else 0
+        val safeId = program.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val d = "$"
+        val script = """
+            export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games
+            BIN=""
+            [ -n "$binary" ] && BIN=${d}(command -v '$binary' 2>/dev/null)
+            DESK=""; EXEC=""; TERM=0; ICON=""
+            if [ -n "$binary" ]; then
+              for f in /usr/share/applications/*.desktop; do
+                [ -f "${d}f" ] || continue
+                e=${d}(grep -m1 '^Exec=' "${d}f" | cut -d= -f2-)
+                printf '%s' "${d}e" | grep -Eq "(^|[ /])${binary.replace(".", "\\.")}([[:space:]%]|${d})" || continue
+                grep -qi '^NoDisplay=true' "${d}f" && continue
+                DESK="${d}f"; EXEC="${d}e"; TERM=0
+                grep -q '^Terminal=true' "${d}f" && TERM=1
+                ICON=${d}(grep -m1 '^Icon=' "${d}f" | cut -d= -f2-)
+                [ "${d}TERM" = 0 ] && break
+              done
+            fi
+            if [ -z "${d}DESK" ] && [ -n "$pkg" ]; then
+              DESK=${d}(dpkg -L "$pkg" 2>/dev/null | grep '^/usr/share/applications/[^/]*\.desktop${d}' | head -1)
+              if [ -n "${d}DESK" ] && [ -f "${d}DESK" ]; then
+                EXEC=${d}(grep -m1 '^Exec=' "${d}DESK" | cut -d= -f2-)
+                grep -q '^Terminal=true' "${d}DESK" && TERM=1
+                ICON=${d}(grep -m1 '^Icon=' "${d}DESK" | cut -d= -f2-)
+                if [ -z "${d}BIN" ]; then
+                  TOK=${d}(printf '%s' "${d}EXEC" | awk '{for(i=1;i<=NF;i++){if(${d}i!="env" && ${d}i !~ /=/){print ${d}i; exit}}}')
+                  BIN=${d}(command -v "${d}{TOK##*/}" 2>/dev/null)
+                fi
+              fi
+            fi
+            echo "MUDIF_BIN:${d}BIN"
+            [ -n "${d}BIN" ] && [ -f "${d}BIN" ] && ldd "${d}BIN" 2>/dev/null | grep 'not found' | head -5 | sed 's/^/MUDIF_MISSING:/'
+            echo "MUDIF_DESKTOP:${d}DESK"
+            echo "MUDIF_EXEC:${d}EXEC"
+            echo "MUDIF_TERMINAL:${d}TERM"
+            echo "MUDIF_ICON:${d}ICON"
+            if [ -n "${d}DESK" ] && [ -f "/root/Desktop/${d}{DESK##*/}" ]; then echo "MUDIF_DESKTOP_PRESENT:1"; else echo "MUDIF_DESKTOP_PRESENT:0"; fi
+            [ -n "$pkg" ] && echo "MUDIF_VERSION:${d}(dpkg-query -W -f='${d}{Version}' "$pkg" 2>/dev/null)"
+            LOG=/tmp/mudif-smoke-$safeId.log; : > "${d}LOG"
+            if [ "${program.method}" = "font" ]; then
+              echo "MUDIF_SMOKE:skipped-font"
+            elif [ "${program.method}" = "win32" ]; then
+              echo "MUDIF_SMOKE:skipped-win32"
+            elif [ -z "${d}BIN" ]; then
+              echo "MUDIF_SMOKE:no-binary"
+            elif [ -n "${d}DESK" ] && [ "${d}TERM" = 0 ]; then
+              if [ "$smokeGui" != 1 ]; then
+                echo "MUDIF_SMOKE:skipped-no-display"
+              else
+                CLEAN=${d}(printf '%s' "${d}EXEC" | sed -E 's/ %[fFuUdDnNickvm]//g; s/%%/%/g')
+                PRE=0; pgrep -x "$comm" >/dev/null 2>&1 && PRE=1
+                DISPLAY=127.0.0.1:6 setsid sh -c "$runPrefix${d}CLEAN$flags" >"${d}LOG" 2>&1 &
+                PID=${d}!
+                sleep 4
+                ALIVE=0
+                if [ -d "/proc/${d}PID" ]; then
+                  ST=${d}(awk '{print ${d}3}' "/proc/${d}PID/stat" 2>/dev/null)
+                  [ -n "${d}ST" ] && [ "${d}ST" != "Z" ] && ALIVE=1
+                fi
+                if [ "${d}ALIVE" = 0 ] && [ "${d}PRE" = 0 ]; then
+                  for p in ${d}(pgrep -x "$comm" 2>/dev/null); do
+                    ST=${d}(awk '{print ${d}3}' "/proc/${d}p/stat" 2>/dev/null)
+                    if [ -n "${d}ST" ] && [ "${d}ST" != "Z" ]; then ALIVE=1; fi
+                  done
+                fi
+                if [ "${d}ALIVE" = 1 ]; then
+                  echo "MUDIF_SMOKE:alive"
+                  kill -TERM "-${d}PID" 2>/dev/null; sleep 1; kill -KILL "-${d}PID" 2>/dev/null
+                  [ "${d}PRE" = 0 ] && pkill -x "$comm" 2>/dev/null
+                elif [ "${d}PRE" = 1 ]; then
+                  echo "MUDIF_SMOKE:already-running"
+                  kill -TERM "-${d}PID" 2>/dev/null
+                else
+                  echo "MUDIF_SMOKE:dead"
+                fi
+              fi
+            else
+              timeout 5 "${d}BIN" --version </dev/null >"${d}LOG" 2>&1
+              RC=${d}?
+              echo "MUDIF_SMOKE_RC:${d}RC"
+              case "${d}RC" in 126|127) echo "MUDIF_SMOKE:dead";; *) echo "MUDIF_SMOKE:alive";; esac
+            fi
+            tail -n 5 "${d}LOG" 2>/dev/null | sed 's/^/MUDIF_SMOKE_LOG:/'
+            true
+        """.trimIndent()
+        val r = TerminalSession.runCommandDebian(context, script, 60, 120)
+        fun marker(name: String): String = r.output.lines()
+            .firstOrNull { it.startsWith("MUDIF_$name:") }
+            ?.removePrefix("MUDIF_$name:")?.trim() ?: ""
+        val binPath = marker("BIN").ifBlank {
+            if (program.method == "win32") win32ProgramPath(program) else ""
+        }
+        val missing = r.output.lines()
+            .filter { it.startsWith("MUDIF_MISSING:") }
+            .map { it.removePrefix("MUDIF_MISSING:").trim() }
+        val execLine = marker("EXEC")
+        val smoke = marker("SMOKE")
+        val smokeLog = r.output.lines()
+            .filter { it.startsWith("MUDIF_SMOKE_LOG:") }
+            .map { it.removePrefix("MUDIF_SMOKE_LOG:") }
+            .filter { it.isNotBlank() }.joinToString("\n")
+        val launchMethod = when {
+            execLine.isNotBlank() -> "exec:$execLine"
+            binPath.isNotBlank() -> "binary:$binPath"
+            else -> "none"
+        }
+        val (state, reason) = when {
+            !installed -> "BROKEN" to
+                "السبب: انتهى التثبيت لكن نظام الحزم لا يؤكد أن البرنامج مثبت."
+            program.method == "font" -> "WORKING" to
+                "تم التحقق: ملف الخط موجود، والخطوط لا تطلق كتطبيقات."
+            binPath.isBlank() -> "BROKEN" to
+                "السبب: الحزمة مثبتة لكن ملف التشغيل غير موجود، فالتطبيق لا يمكن أن يفتح."
+            missing.isNotEmpty() -> "BROKEN" to
+                "السبب: مكتبات ناقصة لا يجدها النظام:\n" + missing.joinToString("\n")
+            smoke == "alive" -> "WORKING" to
+                "تم التحقق: ملف التشغيل موجود والمكتبات كاملة والتطبيق بدأ وبقي حيا في اختبار التشغيل."
+            smoke == "dead" -> "BROKEN" to
+                "السبب: التطبيق ثبت لكنه مات عند بدء التشغيل في الاختبار." +
+                if (smokeLog.isNotBlank()) "\n$smokeLog" else ""
+            smoke == "skipped-no-display" -> "UNVERIFIED" to
+                "مثبت ولم يختبر التشغيل: سطح المكتب غير مفتوح، فلا شاشة لاختبار الإطلاق. افتح سطح المكتب ثم أعد التثبيت أو شغل التطبيق."
+            smoke == "already-running" -> "UNVERIFIED" to
+                "مثبت ولم يختبر التشغيل: التطبيق كان يعمل أصلا قبل الاختبار، فلا دليل جديد."
+            smoke == "skipped-win32" -> "UNVERIFIED" to
+                "مثبت ولم يختبر التشغيل: برامج ويندوز المترجمة لا تختبر تلقائيا بعد، شغله من سطح المكتب."
+            else -> "UNVERIFIED" to
+                "مثبت ولم يكتمل التحقق من التشغيل (${smoke.ifBlank { "لا نتيجة" }})."
+        }
+        val record = JSONObject().apply {
+            put("id", program.id)
+            put("source", program.method)
+            put("package", pkg)
+            put("version", marker("VERSION"))
+            put("arch", arch)
+            put("binary", binPath)
+            put("launchMethod", launchMethod)
+            put("state", state)
+            put("smoke", smoke)
+            put("icon", marker("ICON").ifBlank { program.icon })
+            put("desktopFile", marker("DESKTOP"))
+            put("desktopPresent", marker("DESKTOP_PRESENT") == "1")
+            put("reasonAr", reason)
+            put("checkedAtMs", System.currentTimeMillis())
+        }
+        val readBack = writeRegistry(context, record)
+        val finalState = if (!readBack && state == "WORKING") "UNVERIFIED" else state
+        val finalReason = if (!readBack)
+            "$reason\nتنبيه: سجل التحقق لم يكتب ويقرأ راجعا بنجاح." else reason
+        return InstallVerification(
+            finalState, finalReason,
+            listOf(dpkgEvidence, binPath, execLine).filter { it.isNotBlank() }
+                .joinToString(" · "),
+            readBack
+        )
     }
 
     fun install(
@@ -611,8 +874,20 @@ object ProgramStore {
         // exit code; the bridge's separate dpkg verification still
         // decides what the agent reports as installed.
         UsageLog.append(context, "store_install", program.id, result.exitCode == 0)
-        if (result.exitCode == 0) syncDesktopIcon(context, program, installed = true)
-        return result
+        if (result.exitCode != 0) return result
+        syncDesktopIcon(context, program, installed = true)
+        // p143 Tranche 1: install success is proven, not assumed.
+        // BROKEN returns exit -4 so every caller shows the honest
+        // Arabic reason; the package stays installed in dpkg and
+        // the card shows BROKEN, never plain installed.
+        val verification = verifyInstall(context, program, arch)
+        val summary = "MUDIF_VERIFY:" + verification.state + "\n" +
+            verification.reasonAr
+        val withSummary = result.copy(
+            output = (result.output.trim() + "\n" + summary).trim()
+        )
+        return if (verification.state == "BROKEN")
+            withSummary.copy(exitCode = -4) else withSummary
     }
 
     /**
@@ -727,7 +1002,16 @@ object ProgramStore {
         // no longer lists them afterwards.
         val desktopNames = desktopEntryNames(context, program)
         val result = uninstallGuest(context, program)
-        if (result.exitCode == 0) removeDesktopIcons(context, desktopNames)
+        if (result.exitCode == 0) {
+            removeDesktopIcons(context, desktopNames)
+            // p143: the registry record follows the real state.
+            writeRegistry(context, JSONObject().apply {
+                put("id", program.id)
+                put("source", program.method)
+                put("state", "REMOVED")
+                put("checkedAtMs", System.currentTimeMillis())
+            })
+        }
         return result
     }
 
