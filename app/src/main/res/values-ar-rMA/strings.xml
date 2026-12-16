@@ -31,6 +31,7 @@
     <string name="store_verify">تحقق</string>
     <string name="store_uninstall">حيّد البرنامج</string>
     <string name="store_status_installed">مثبت ✓</string>
+    <string name="store_status_broken">مثبت ولكن ما خدامش ✗</string>
     <string name="store_status_not_installed">ما مثبتش</string>
     <string name="store_status_unknown">الحالة ما زال ما معروفةش</string>
     <string name="store_status_checking">كنتحقق…</string>

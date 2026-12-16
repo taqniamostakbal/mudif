@@ -113,13 +113,14 @@ class ArcadeAdapter(
             gameDesc.text = program.displayDesc(ctx)
             gameBadge.text = when (state) {
                 ProgramState.INSTALLED -> ctx.getString(R.string.store_status_installed)
+                ProgramState.BROKEN -> ctx.getString(R.string.store_status_broken)
                 ProgramState.NOT_INSTALLED -> ctx.getString(R.string.store_status_not_installed)
                 ProgramState.CHECKING -> ctx.getString(R.string.store_status_checking)
                 ProgramState.INSTALLING -> ctx.getString(R.string.store_status_installing)
                 ProgramState.UNINSTALLING -> ctx.getString(R.string.store_status_uninstalling)
                 ProgramState.UNKNOWN -> ctx.getString(R.string.store_status_unknown)
             }
-            val installed = state == ProgramState.INSTALLED
+            val installed = state == ProgramState.INSTALLED || state == ProgramState.BROKEN
             gameAction.text = when {
                 busy -> ctx.getString(R.string.store_status_installing)
                 installed -> ctx.getString(R.string.apps_launch)

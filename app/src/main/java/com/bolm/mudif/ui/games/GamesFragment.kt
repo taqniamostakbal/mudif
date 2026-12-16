@@ -136,10 +136,15 @@ class GamesFragment : Fragment() {
         val appCtx = requireContext().applicationContext
         Thread {
             val map = ProgramStore.batchStatus(appCtx, games) ?: return@Thread
+            val broken = ProgramStore.brokenIds(appCtx)
             uiHandler.post {
                 if (!isAdded || _binding == null) return@post
                 for ((id, installed) in map) {
-                    states[id] = if (installed) ProgramState.INSTALLED else ProgramState.NOT_INSTALLED
+                    states[id] = when {
+                        !installed -> ProgramState.NOT_INSTALLED
+                        id in broken -> ProgramState.BROKEN
+                        else -> ProgramState.INSTALLED
+                    }
                 }
                 adapter.refreshStates(states)
             }
@@ -280,8 +285,11 @@ class GamesFragment : Fragment() {
                 if (control.paused) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
-                    states[program.id] = if (verified) ProgramState.INSTALLED
-                        else ProgramState.NOT_INSTALLED
+                    states[program.id] = when {
+                        result.exitCode == -4 -> ProgramState.BROKEN
+                        verified -> ProgramState.INSTALLED
+                        else -> ProgramState.NOT_INSTALLED
+                    }
                     adapter.refreshStates(states)
                     Snackbar.make(
                         binding.root,

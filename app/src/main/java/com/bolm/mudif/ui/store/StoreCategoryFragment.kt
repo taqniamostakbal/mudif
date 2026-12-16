@@ -157,10 +157,15 @@ class StoreCategoryFragment : Fragment() {
         val appCtx = requireContext().applicationContext
         Thread {
             val map = ProgramStore.batchStatus(appCtx, programs) ?: return@Thread
+            val broken = ProgramStore.brokenIds(appCtx)
             uiHandler.post {
                 if (!isAdded) return@post
                 for ((id, installed) in map) {
-                    states[id] = if (installed) ProgramState.INSTALLED else ProgramState.NOT_INSTALLED
+                    states[id] = when {
+                        !installed -> ProgramState.NOT_INSTALLED
+                        id in broken -> ProgramState.BROKEN
+                        else -> ProgramState.INSTALLED
+                    }
                 }
                 statusesLoaded = true
                 programAdapter.refreshStates(states, evidence)
@@ -359,8 +364,11 @@ class StoreCategoryFragment : Fragment() {
                 if (control.paused) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
-                    states[program.id] = if (verified) ProgramState.INSTALLED
-                        else ProgramState.NOT_INSTALLED
+                    states[program.id] = when {
+                        result.exitCode == -4 -> ProgramState.BROKEN
+                        verified -> ProgramState.INSTALLED
+                        else -> ProgramState.NOT_INSTALLED
+                    }
                     if (verified) evidence[program.id] = ev else evidence.remove(program.id)
                     programAdapter.refreshStates(states, evidence)
                     Snackbar.make(
