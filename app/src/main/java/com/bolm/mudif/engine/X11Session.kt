@@ -739,6 +739,39 @@ object X11Session {
         return ok
     }
 
+    /**
+     * Newest "$prefix*.log" file in a guest directory, or null.
+     * Never File.listFiles() on a guest dir: its native name
+     * conversion aborts the whole process (JNI DETECTED ERROR,
+     * uncatchable) on a single filename that is not valid
+     * modified UTF-8, and guest /root is user-writable (22
+     * crash-loops on the rig, p138 verify). Listing through
+     * /system/bin/ls keeps names as raw bytes; ISO-8859-1
+     * decoding is byte-preserving, so a non-ASCII name can
+     * never match the ASCII prefix/suffix and is skipped.
+     * Fail-closed: any failure returns null.
+     */
+    internal fun newestLogFile(dir: File, prefix: String): File? {
+        return try {
+            val proc = ProcessBuilder("/system/bin/ls", "-1", "--", dir.absolutePath)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            val bytes = proc.inputStream.readBytes()
+            if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                proc.destroyForcibly()
+                return null
+            }
+            if (proc.exitValue() != 0) return null
+            String(bytes, Charsets.ISO_8859_1).lineSequence()
+                .filter { it.startsWith(prefix) && it.endsWith(".log") && '/' !in it }
+                .map { File(dir, it) }
+                .filter { it.isFile }
+                .maxByOrNull { it.lastModified() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Last 30 lines of the desktop session log (diagnostics only).
      * P6.3.5: reads the NEWEST timestamped log
      * ($desktop-session-<epoch>.log), falling back to the pre-P6.3.5
@@ -746,11 +779,9 @@ object X11Session {
     fun getDesktopLog(context: Context, desktop: String, rootfs: File = RootfsManager.rootfsDir(context)): String {
         return try {
             val dir = File(rootfs, "root")
-            val logs = dir.listFiles { f ->
-                f.name.startsWith("$desktop-session-") && f.name.endsWith(".log")
-            }?.sortedByDescending { it.lastModified() }
             // Fall back to the pre-P6.3.5 name (runs from older builds).
-            val file = logs?.firstOrNull() ?: File(rootfs, "root/$desktop-session.log")
+            val file = newestLogFile(dir, "$desktop-session-")
+                ?: File(rootfs, "root/$desktop-session.log")
             if (!file.exists()) return "($desktop-session.log not found - $desktop never started)"
             val lines = file.readLines()
             if (lines.isEmpty()) return "($desktop.log empty)"

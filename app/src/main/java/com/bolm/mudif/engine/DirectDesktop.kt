@@ -529,10 +529,9 @@ object DirectDesktop {
         return try {
             val sb = StringBuilder()
             val dir = File(DebianSystem.debianRootfsDir(app), "root")
-            val logs = dir.listFiles { f ->
-                f.name.startsWith("lxqt6-session-") && f.name.endsWith(".log")
-            }?.sortedByDescending { it.lastModified() }
-            val file = logs?.firstOrNull()
+            // Same guest-/root listing hazard as
+            // X11Session.getDesktopLog: never listFiles() here.
+            val file = X11Session.newestLogFile(dir, "lxqt6-session-")
             if (file == null || !file.exists()) {
                 sb.append("(lxqt6-session.log not found - :6 never started)\n")
             } else {
