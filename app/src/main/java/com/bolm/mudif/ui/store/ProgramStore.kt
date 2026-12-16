@@ -540,7 +540,84 @@ object ProgramStore {
         // exit code; the bridge's separate dpkg verification still
         // decides what the agent reports as installed.
         UsageLog.append(context, "store_install", program.id, result.exitCode == 0)
+        if (result.exitCode == 0) syncDesktopIcon(context, program, installed = true)
         return result
+    }
+
+    /**
+     * p137 desktop hook: an installed program must appear on the
+     * desktop and in the menu in the same session, and disappear
+     * cleanly on removal. pcmanfm-qt --desktop shows ~/Desktop
+     * only, and nothing used to copy the package's .desktop file
+     * there, so store installs never reached the desktop. On
+     * install this copies every non-NoDisplay .desktop the package
+     * owns to /root/Desktop with +x and the trust xattr pcmanfm-qt
+     * requires, then refreshes the menu database and icon cache.
+     * On removal it deletes exactly those basenames. Best-effort:
+     * a hook failure never turns a real install into a failure.
+     */
+    private fun desktopPackage(program: StoreProgram): String? = when (program.method) {
+        "apt" -> program.apt
+        "deb" -> program.debPackage
+        else -> null
+    }?.takeIf { it.matches(Regex("[a-z0-9][a-z0-9+.-]*")) }
+
+    /** Basenames of the .desktop files a package owns, captured
+     *  before removal (dpkg -L is gone afterwards). */
+    private fun desktopEntryNames(context: Context, program: StoreProgram): List<String> {
+        if (program.method == "win32") {
+            val key = program.win32?.takeIf { it.matches(Regex("[a-z0-9][a-z0-9+.-]*")) }
+            return if (key != null) listOf("$key.desktop") else emptyList()
+        }
+        val pkg = desktopPackage(program) ?: return emptyList()
+        val r = TerminalSession.runCommandDebian(
+            context,
+            "dpkg -L $pkg 2>/dev/null | grep '^/usr/share/applications/[^/]*\\.desktop$' | sed 's|.*/||'",
+            30, 60
+        )
+        if (r.exitCode != 0) return emptyList()
+        return r.output.lines().map { it.trim() }
+            .filter { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9+._-]*\\.desktop")) }
+    }
+
+    private fun syncDesktopIcon(context: Context, program: StoreProgram, installed: Boolean) {
+        try {
+            val refresh = "update-desktop-database /usr/share/applications 2>/dev/null; " +
+                "gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null; true"
+            if (installed) {
+                val names = desktopEntryNames(context, program)
+                if (names.isEmpty()) return
+                val copies = names.joinToString("; ") { name ->
+                    "src=/usr/share/applications/$name; " +
+                        "if [ -f \"\$src\" ] && ! grep -qi '^NoDisplay=true' \"\$src\"; then " +
+                        "cp \"\$src\" /root/Desktop/$name && chmod +x /root/Desktop/$name; fi"
+                }
+                val trust = "python3 -c \"import os,glob; " +
+                    "[os.setxattr(p,'user.metadata::trust',b'true') " +
+                    "for p in glob.glob('/root/Desktop/*.desktop')]\" 2>/dev/null; true"
+                TerminalSession.runCommandDebian(
+                    context,
+                    "(mkdir -p /root/Desktop; $copies; $trust; $refresh) 2>&1",
+                    60, 300
+                )
+            }
+        } catch (e: Exception) {
+            // Best-effort hook; the install itself already succeeded.
+        }
+    }
+
+    private fun removeDesktopIcons(context: Context, names: List<String>) {
+        try {
+            if (names.isEmpty()) return
+            val removals = names.joinToString(" ") { "/root/Desktop/$it" }
+            TerminalSession.runCommandDebian(
+                context,
+                "(rm -f $removals; update-desktop-database /usr/share/applications 2>/dev/null; true) 2>&1",
+                60, 300
+            )
+        } catch (e: Exception) {
+            // Best-effort hook; the removal itself already succeeded.
+        }
     }
 
     /**
@@ -564,6 +641,15 @@ object ProgramStore {
 
     /** Removes the program from the guest. Caller must post-verify. */
     fun uninstall(context: Context, program: StoreProgram): TerminalResult {
+        // p137: capture desktop entry names before removal; dpkg -L
+        // no longer lists them afterwards.
+        val desktopNames = desktopEntryNames(context, program)
+        val result = uninstallGuest(context, program)
+        if (result.exitCode == 0) removeDesktopIcons(context, desktopNames)
+        return result
+    }
+
+    private fun uninstallGuest(context: Context, program: StoreProgram): TerminalResult {
         return when (program.method) {
             "apt" -> TerminalSession.runCommandDebian(
                 context,
