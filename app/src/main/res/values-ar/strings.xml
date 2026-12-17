@@ -784,6 +784,7 @@
     <string name="agent_history_cleared">تم مسح المحادثة</string>
     <string name="save">حفظ</string>
     <string name="change">تغيير</string>
+    <string name="store_stage_repair">جار إصلاح نظام الحزم…</string>
     <string name="store_stage_update">جاري تحديث قوائم الحزم…</string>
     <string name="store_stage_install">جار التثبيت…</string>
     <string name="store_stage_download">جاري التحميل…</string>

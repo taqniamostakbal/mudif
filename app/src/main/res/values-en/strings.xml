@@ -685,6 +685,7 @@
     <string name="agent_history_cleared">Chat cleared</string>
     <string name="save">Save</string>
     <string name="change">Change</string>
+    <string name="store_stage_repair">Repairing package system…</string>
     <string name="store_stage_update">Updating package lists…</string>
     <string name="store_stage_install">Installing…</string>
     <string name="store_stage_download">Downloading…</string>

@@ -599,6 +599,7 @@
     <string name="agent_history_cleared">تمسحات المحادثة</string>
     <string name="save">حفظ</string>
     <string name="change">بدّل</string>
+    <string name="store_stage_repair">كنصلح نظام الحزم…</string>
     <string name="store_stage_update">كنحدّث قوائم الحزم…</string>
     <string name="store_stage_install">كنثبّت…</string>
     <string name="store_stage_download">كنحمّل…</string>

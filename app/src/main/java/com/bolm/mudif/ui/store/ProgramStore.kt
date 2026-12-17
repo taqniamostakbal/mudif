@@ -2,6 +2,7 @@ package com.bolm.mudif.ui.store
 
 import android.content.Context
 import com.bolm.mudif.R
+import com.bolm.mudif.engine.AgentServer
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.TerminalResult
 import com.bolm.mudif.engine.TerminalSession
@@ -439,7 +440,8 @@ object ProgramStore {
         output.contains("Unable to locate package") ||
             output.contains("has no installation candidate") ->
             "السبب: الحزمة غير موجودة في مستودعات مضيف الحالية."
-        output.contains("dpkg was interrupted") ||
+        output.contains("MUDIF_DPKG_BROKEN") ||
+            output.contains("dpkg was interrupted") ||
             output.contains("Sub-process /usr/bin/dpkg returned") ->
             "السبب: نظام الحزم (dpkg) في حالة مكسورة ويحتاج إصلاحا قبل أي تثبيت."
         output.contains("Failed to fetch") ||
@@ -716,6 +718,14 @@ object ProgramStore {
             UsageLog.append(context, "store_install", program.id, false)
             return TerminalResult(it, -2, false)
         }
+        // p146: heal the apt guard before any dpkg work. A pre-p129
+        // v1 guard (no shebang) makes python postinsts die with
+        // Exec format error, leaving packages half-configured
+        // forever; the guard was only rewritten on agent start,
+        // which a store-only user may never trigger.
+        if (program.method in setOf("apt", "deb", "font")) {
+            AgentServer.installAptGuard(context)
+        }
         val result = when (program.method) {
             "apt" -> {
                 // Same command as before (dpkg --configure -a, then
@@ -726,9 +736,14 @@ object ProgramStore {
                 // and measures the Debian mirrors before apt fetches.
                 val cmd = """
                     sh $MUDIF_DL mirror-pick
-                    dpkg --configure -a </dev/null
+                    echo "MUDIF_STAGE:${context.getString(R.string.store_stage_repair)}"
+                    MUDIF_REPAIR=0; dpkg --configure -a </dev/null || MUDIF_REPAIR=1
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                    { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; } && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
+                    { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; }
+                    if [ "${'$'}MUDIF_REPAIR" = 1 ]; then
+                      DEBIAN_FRONTEND=noninteractive apt-get install -f -y </dev/null && dpkg --configure -a </dev/null || { echo MUDIF_DPKG_BROKEN; exit 4; }
+                    fi
+                    echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                 """.trimIndent()
                 runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress, onSpeed, control)
             }
@@ -816,9 +831,14 @@ object ProgramStore {
                     )
                 } else {
                     val cmd = """
-                        dpkg --configure -a </dev/null
-                        echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
-                        { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; } && echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
+                    echo "MUDIF_STAGE:${context.getString(R.string.store_stage_repair)}"
+                                            MUDIF_REPAIR=0; dpkg --configure -a </dev/null || MUDIF_REPAIR=1
+                                            echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
+                                            { DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || { echo MUDIF_UPDATE_FAILED; exit 3; }; }
+                                            if [ "${'$'}MUDIF_REPAIR" = 1 ]; then
+                                              DEBIAN_FRONTEND=noninteractive apt-get install -f -y </dev/null && dpkg --configure -a </dev/null || { echo MUDIF_DPKG_BROKEN; exit 4; }
+                                            fi
+                                            echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                     """.trimIndent()
                     runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress)
                 }
@@ -1111,7 +1131,9 @@ object ProgramStore {
 
     /** Last N non-blank lines of guest output, for failure dialogs. */
     fun lastLines(context: Context, output: String, n: Int = 15): String {
-        val lines = output.trim().lines().filter { it.isNotBlank() }
+        val clean = output.replace(Regex("\u001B\\[[0-9;]*m"), "")
+            .replace("\r", "")
+        val lines = clean.trim().lines().filter { it.isNotBlank() }
         if (lines.isEmpty()) return context.getString(R.string.ui_no_output)
         return lines.takeLast(n).joinToString("\n")
     }

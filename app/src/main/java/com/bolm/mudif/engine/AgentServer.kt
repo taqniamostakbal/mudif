@@ -716,7 +716,7 @@ object AgentServer {
      * (the caller logs it loudly); one broken path does not fail
      * the other two.
      */
-    private fun installAptGuard(context: Context): Boolean {
+    internal fun installAptGuard(context: Context): Boolean {
         val assetBytes = try {
             context.assets.open(APT_GUARD_ASSET).use { it.readBytes() }
         } catch (e: Exception) {
