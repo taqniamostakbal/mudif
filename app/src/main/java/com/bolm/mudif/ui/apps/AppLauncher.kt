@@ -88,7 +88,7 @@ object AppLauncher {
         }
         val appCtx = fragment.requireContext().applicationContext
         val uiHandler = Handler(Looper.getMainLooper())
-        uiHandler.post { onBusy?.invoke(true) }
+        uiHandler.post { onBusy?.invoke(true); Toast.makeText(appCtx, appCtx.getString(R.string.apps_launching, program.name), Toast.LENGTH_SHORT).show() }
         Thread {
             // A .desktop file whose Exec runs this binary means a
             // window of its own, EXCEPT when it declares
@@ -112,7 +112,7 @@ object AppLauncher {
                     "for f in /usr/share/applications/*.desktop; do " +
                         "e=\$(grep -m1 '^Exec=' \"\$f\" | cut -d= -f2-); " +
                         "printf '%s' \"\$e\" | grep -Eq \"(^|[ /])" +
-                        binary.replace(".", "\\.") +
+                        (binary + "|" + program.id + "|" + (program.process ?: binary)).replace(".", "\\.") +
                         "([[:space:]%]|\$)\" || continue; " +
                         "grep -q '^Terminal=true' \"\$f\" && continue; " +
                         "grep -qi '^NoDisplay=true' \"\$f\" && continue; " +
@@ -160,10 +160,10 @@ object AppLauncher {
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
             } else if (execCmd != null) {
-                "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games; " +
+                "export DISPLAY=127.0.0.1:6; export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games; " +
                     "$execCmd >$launchLog 2>&1 &"
             } else {
-                "qterminal -e sh -c '$binary$flags; exec sh' >/dev/null 2>&1 &"
+                "export DISPLAY=127.0.0.1:6; qterminal -e sh -c '$binary$flags; exec sh' >$launchLog 2>&1 &"
             }
             // The process name to verify: the AOT binary for win32
             // (it sets its own comm to "notepad-aot" with prctl,
@@ -180,6 +180,7 @@ object AppLauncher {
             val live = GuestSession.alive && GuestSession.booted &&
                 X11Session.isTcpDisplayOpen()
             if (live && GuestSession.sendCommand(launchCmd)) {
+                uiHandler.post { if (fragment.isAdded) X11Session.openViewer(fragment.requireContext()) }
                 // Verify the process actually started before claiming
                 // success. The old code Toasted "launched" on `sent`
                 // alone, which only proves bytes reached the PTY, not
