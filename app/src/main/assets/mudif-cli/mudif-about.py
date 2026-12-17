@@ -134,7 +134,7 @@ def page_html():
 </main>
 <script>
   document.getElementById('quit').addEventListener('click', function () {{
-    fetch('/quit').then(function () {{ window.close(); }});
+    window.close();
   }});
 </script>
 </body>
@@ -167,21 +167,41 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404, "not found")
 
 
+def open_static():
+    # p149 root fix: no ephemeral localhost server in Firefox.
+    # The server died with the session while Firefox kept and
+    # restored its tabs, leaving many blank 127.0.0.1:8898 tabs.
+    # A static file always renders, and a stamp debounces repeat
+    # taps (invisible viewer, impatient tapping) to one tab.
+    cache = os.path.join(os.path.expanduser("~"), ".cache", "mudif")
+    os.makedirs(cache, exist_ok=True)
+    stamp = os.path.join(cache, "about-opened")
+    try:
+        if time.time() - os.path.getmtime(stamp) < 20:
+            return
+    except OSError:
+        pass
+    page = os.path.join(cache, "about.html")
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(page_html())
+    with open(stamp, "w", encoding="utf-8") as f:
+        f.write(str(int(time.time())))
+    try:
+        subprocess.Popen(
+            ["mudif-firefox", "file://" + page],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        pass
+
+
 def main():
+    if "--open" in sys.argv:
+        open_static()
+        return
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print("mudif-about on http://127.0.0.1:%d/" % PORT, flush=True)
-    if "--open" in sys.argv:
-        def open_browser():
-            time.sleep(0.8)
-            try:
-                subprocess.Popen(
-                    ["mudif-firefox", "http://127.0.0.1:%d/" % PORT],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            except OSError:
-                pass
-        threading.Thread(target=open_browser, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
