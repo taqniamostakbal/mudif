@@ -96,6 +96,7 @@
     <!-- Text: title 20sp / body 16sp / caption 13sp, Cairo, theme colors.
          Muted text uses colorOnSurfaceVariant (the theme's muted tone). -->
     <style name="TextAppearance.Mudif.Title" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:lineHeight">35sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">20sp</item>
         <item name="android:textStyle">bold</item>
@@ -103,18 +104,21 @@
     </style>
 
     <style name="TextAppearance.Mudif.Body" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:lineHeight">28sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
     <style name="TextAppearance.Mudif.Subtitle" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:lineHeight">25sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
     <style name="TextAppearance.Mudif.Caption" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:lineHeight">24sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
@@ -131,6 +135,7 @@
     </style>
 
     <style name="Widget.Mudif.HeaderSubtitle" parent="android:Widget.TextView">
+        <item name="android:lineHeight">25sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">#DCD6FF</item>
@@ -139,6 +144,7 @@
     <!-- Section header row (item_section_header.xml). p98: purple
          text becomes ?attr/mudifAccent (white in gradient theme). -->
     <style name="Widget.Mudif.SectionHeader" parent="android:Widget.TextView">
+        <item name="android:lineHeight">26sp</item>
         <item name="android:fontFamily">@font/cairo</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textStyle">bold</item>
