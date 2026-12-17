@@ -754,13 +754,21 @@ object X11Session {
     internal fun newestLogFile(dir: File, prefix: String): File? {
         return try {
             val proc = ProcessBuilder("/system/bin/ls", "-1", "--", dir.absolutePath)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(File("/dev/null"))
                 .start()
-            val bytes = proc.inputStream.readBytes()
+            // Read stdout concurrently: reading it inline first would
+            // block until EOF and the 5 s timeout below would never
+            // fire on a hung ls.
+            var bytes = ByteArray(0)
+            val reader = Thread { bytes = proc.inputStream.readBytes() }
+            reader.isDaemon = true
+            reader.start()
             if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
                 proc.destroyForcibly()
                 return null
             }
+            reader.join(1000)
+            if (reader.isAlive) return null
             if (proc.exitValue() != 0) return null
             String(bytes, Charsets.ISO_8859_1).lineSequence()
                 .filter { it.startsWith(prefix) && it.endsWith(".log") && '/' !in it }
