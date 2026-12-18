@@ -77,6 +77,9 @@ else
     rm -f /root/.config/pulse/client.conf
   fi
 fi
+mkdir -p /run/user/0
+chmod 700 /run/user/0 2>/dev/null
+export XDG_RUNTIME_DIR=/run/user/0
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
