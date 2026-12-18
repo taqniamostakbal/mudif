@@ -107,6 +107,10 @@ class VncActivity : MudifActivity() {
     private var pendingLaunchName: String? = null
     @Volatile
     private var pendingLaunchLog: String? = null
+    @Volatile
+    private var pendingLaunchTerminal: Boolean = false
+    @Volatile
+    private var pendingLaunchStatus: String? = null
     // Failure dialog queued while the viewer is foreground;
     // shown onResume when this activity returns to front.
     @Volatile
@@ -155,6 +159,8 @@ class VncActivity : MudifActivity() {
         pendingLaunchProcess = intent.getStringExtra(EXTRA_LAUNCH_PROCESS)
         pendingLaunchName = intent.getStringExtra(EXTRA_LAUNCH_NAME)
         pendingLaunchLog = intent.getStringExtra(EXTRA_LAUNCH_LOG)
+        pendingLaunchTerminal = intent.getBooleanExtra(EXTRA_LAUNCH_TERMINAL, false)
+        pendingLaunchStatus = intent.getStringExtra(EXTRA_LAUNCH_STATUS)
 
         supportActionBar?.title = getString(R.string.mudif_system)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -560,6 +566,8 @@ class VncActivity : MudifActivity() {
         pendingLaunchProcess = intent.getStringExtra(EXTRA_LAUNCH_PROCESS)
         pendingLaunchName = intent.getStringExtra(EXTRA_LAUNCH_NAME)
         pendingLaunchLog = intent.getStringExtra(EXTRA_LAUNCH_LOG)
+        pendingLaunchTerminal = intent.getBooleanExtra(EXTRA_LAUNCH_TERMINAL, false)
+        pendingLaunchStatus = intent.getStringExtra(EXTRA_LAUNCH_STATUS)
         startDesktop()
     }
 
@@ -751,7 +759,9 @@ class VncActivity : MudifActivity() {
                     val ok = GuestSession.sendCommand(appToLaunch)
                     MudifLog.d("VncActivity", "pending app launch: attempt $attempt sent=$ok cmd=$appToLaunch")
                     if (!ok) continue
-                    appLaunched = if (processToLaunch != null) {
+                    appLaunched = if (pendingLaunchTerminal && pendingLaunchStatus != null) {
+                        X11Session.verifyTerminalLaunch(this, pendingLaunchStatus!!, processToLaunch ?: "")
+                    } else if (processToLaunch != null) {
                         verifyGuestProcess(processToLaunch)
                     } else {
                         MudifLog.d("VncActivity", "pending app launch: no process name, send-only")
@@ -771,6 +781,8 @@ class VncActivity : MudifActivity() {
                 pendingLaunchProcess = null
                 pendingLaunchName = null
                 pendingLaunchLog = null
+                pendingLaunchTerminal = false
+                pendingLaunchStatus = null
                 if (!appLaunched && !abandoned && failName != null) {
                     showLaunchFailure(failName, failLog)
                 }
@@ -1341,10 +1353,14 @@ class VncActivity : MudifActivity() {
         val procToLaunch = pendingLaunchProcess
         val nameToLaunch = pendingLaunchName
         val logToLaunch = pendingLaunchLog
+        val terminalToLaunch = pendingLaunchTerminal
+        val statusToLaunch = pendingLaunchStatus
         pendingLaunchApp = null
         pendingLaunchProcess = null
         pendingLaunchName = null
         pendingLaunchLog = null
+        pendingLaunchTerminal = false
+        pendingLaunchStatus = null
         if (appToLaunch != null) {
             // Take 1: the PTY shell's DISPLAY is already
             // 127.0.0.1:6, so the pending command goes as-is.
@@ -1352,7 +1368,10 @@ class VncActivity : MudifActivity() {
             GuestSession.sendCommand(appToLaunch)
             if (procToLaunch != null && nameToLaunch != null) {
                 Thread {
-                    if (!verifyGuestProcess(procToLaunch)) {
+                    val ok = if (terminalToLaunch && statusToLaunch != null)
+                        X11Session.verifyTerminalLaunch(this, statusToLaunch, procToLaunch)
+                    else verifyGuestProcess(procToLaunch)
+                    if (!ok) {
                         showLaunchFailure(nameToLaunch, logToLaunch)
                     }
                 }.start()
@@ -1417,6 +1436,8 @@ class VncActivity : MudifActivity() {
         const val EXTRA_LAUNCH_PROCESS = "launch_process"
         const val EXTRA_LAUNCH_NAME = "launch_name"
         const val EXTRA_LAUNCH_LOG = "launch_log"
+        const val EXTRA_LAUNCH_TERMINAL = "launch_terminal"
+        const val EXTRA_LAUNCH_STATUS = "launch_status"
         /**
          * p36 defect 3: set by the viewer overlay when its TV button
          * is tapped with no presentation display. VncActivity is
