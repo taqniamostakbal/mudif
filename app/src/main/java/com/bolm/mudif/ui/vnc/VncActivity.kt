@@ -26,6 +26,7 @@ import com.bolm.mudif.engine.PulseAudio
 import com.bolm.mudif.engine.RootfsManager
 import com.bolm.mudif.engine.ScreenRecorder
 import com.bolm.mudif.engine.SystemDisplay
+import com.bolm.mudif.engine.TerminalSession
 import com.bolm.mudif.engine.TvStreamer
 import com.bolm.mudif.engine.X11Session
 import com.bolm.mudif.ui.MudifDialog
@@ -100,6 +101,17 @@ class VncActivity : MudifActivity() {
     @Volatile
     private var pendingLaunchProcess: String? = null
 
+    // p153: name + guest log of the pending launch, so a dead
+    // process shows its log tail instead of a silent desktop.
+    @Volatile
+    private var pendingLaunchName: String? = null
+    @Volatile
+    private var pendingLaunchLog: String? = null
+    // Failure dialog queued while the viewer is foreground;
+    // shown onResume when this activity returns to front.
+    @Volatile
+    private var queuedLaunchFailure: Pair<String, String>? = null
+
     /**
      * P19: the last diagnostics report (built in startDesktop step 5).
      * The viewer now opens directly, so the report is shown on demand
@@ -141,6 +153,8 @@ class VncActivity : MudifActivity() {
 
         pendingLaunchApp = intent.getStringExtra(EXTRA_LAUNCH_APP)
         pendingLaunchProcess = intent.getStringExtra(EXTRA_LAUNCH_PROCESS)
+        pendingLaunchName = intent.getStringExtra(EXTRA_LAUNCH_NAME)
+        pendingLaunchLog = intent.getStringExtra(EXTRA_LAUNCH_LOG)
 
         supportActionBar?.title = getString(R.string.mudif_system)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -544,6 +558,8 @@ class VncActivity : MudifActivity() {
         // A fresh launch request replaces any pending one.
         pendingLaunchApp = intent.getStringExtra(EXTRA_LAUNCH_APP)
         pendingLaunchProcess = intent.getStringExtra(EXTRA_LAUNCH_PROCESS)
+        pendingLaunchName = intent.getStringExtra(EXTRA_LAUNCH_NAME)
+        pendingLaunchLog = intent.getStringExtra(EXTRA_LAUNCH_LOG)
         startDesktop()
     }
 
@@ -565,6 +581,10 @@ class VncActivity : MudifActivity() {
      */
     override fun onResume() {
         super.onResume()
+        queuedLaunchFailure?.let { (name, msg) ->
+            queuedLaunchFailure = null
+            MudifDialog.info(this, name, msg, getString(R.string.ok))
+        }
         binding.btnAudio.imageTintList =
             android.content.res.ColorStateList.valueOf(
                 if (PulseAudio.isEnabled(this)) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
@@ -745,8 +765,15 @@ class VncActivity : MudifActivity() {
                 } else {
                     MudifLog.d("VncActivity", "pending app launch: FAILED after $attempt attempt(s), dropping entry")
                 }
+                val failName = pendingLaunchName
+                val failLog = pendingLaunchLog
                 pendingLaunchApp = null
                 pendingLaunchProcess = null
+                pendingLaunchName = null
+                pendingLaunchLog = null
+                if (!appLaunched && !abandoned && failName != null) {
+                    showLaunchFailure(failName, failLog)
+                }
             }
             if (!destroyed) {
                 runOnUiThread {
@@ -789,6 +816,26 @@ class VncActivity : MudifActivity() {
             Thread.sleep(200)
         }
         MudifLog.d("VncActivity", "viewer attach not seen in ${timeoutMs}ms, launching desktop anyway")
+    }
+
+    /** p153: pending launch died. Toast now (visible over the
+     * viewer) with the first log line, full tail dialog queued
+     * for onResume. Never a silent desktop. Worker thread. */
+    private fun showLaunchFailure(name: String, logPath: String?) {
+        val tail = if (logPath.isNullOrBlank()) "" else try {
+            TerminalSession.runCommandDebian(
+                this, "tail -n 12 $logPath 2>/dev/null",
+                idleTimeoutSec = 10, maxTimeoutSec = 15
+            ).output.trim()
+        } catch (_: Exception) { "" }
+        val msg = getString(R.string.apps_launch_failed, name) +
+            if (tail.isNotBlank() && tail != getString(R.string.ui_no_output))
+                "\n\n$tail" else ""
+        queuedLaunchFailure = name to msg
+        if (!destroyed) runOnUiThread {
+            Toast.makeText(this, msg.lineSequence().firstOrNull() ?: msg,
+                Toast.LENGTH_LONG).show()
+        }
     }
 
     /**
@@ -1291,11 +1338,25 @@ class VncActivity : MudifActivity() {
         // They start on the first assistant turn only
         // (AgentServer.ensureStarted, called on send).
         val appToLaunch = pendingLaunchApp
+        val procToLaunch = pendingLaunchProcess
+        val nameToLaunch = pendingLaunchName
+        val logToLaunch = pendingLaunchLog
         pendingLaunchApp = null
+        pendingLaunchProcess = null
+        pendingLaunchName = null
+        pendingLaunchLog = null
         if (appToLaunch != null) {
             // Take 1: the PTY shell's DISPLAY is already
             // 127.0.0.1:6, so the pending command goes as-is.
+            // p153: verify in background; death shows log tail.
             GuestSession.sendCommand(appToLaunch)
+            if (procToLaunch != null && nameToLaunch != null) {
+                Thread {
+                    if (!verifyGuestProcess(procToLaunch)) {
+                        showLaunchFailure(nameToLaunch, logToLaunch)
+                    }
+                }.start()
+            }
         }
         runOnUiThread {
             setStatus(getString(R.string.ui_vnc_status_ready))
@@ -1354,6 +1415,8 @@ class VncActivity : MudifActivity() {
          *  desktop is confirmed running (handed in by the Apps tab). */
         const val EXTRA_LAUNCH_APP = "launch_app"
         const val EXTRA_LAUNCH_PROCESS = "launch_process"
+        const val EXTRA_LAUNCH_NAME = "launch_name"
+        const val EXTRA_LAUNCH_LOG = "launch_log"
         /**
          * p36 defect 3: set by the viewer overlay when its TV button
          * is tapped with no presentation display. VncActivity is
