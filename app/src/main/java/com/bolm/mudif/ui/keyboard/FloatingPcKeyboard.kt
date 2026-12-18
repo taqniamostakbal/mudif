@@ -61,7 +61,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
             addView(keys, LinearLayout.LayoutParams(-1, -2))
             addView(resize, LinearLayout.LayoutParams(-1, dp(24)))
         }
-        root = LinearLayout(context).apply {
+        root = LinearLayout(context).apply { layoutDirection=View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0E0A1F"))
             addView(header, LinearLayout.LayoutParams(-1, dp(42)))

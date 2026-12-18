@@ -173,9 +173,9 @@ class ViewerOverlay(private val context: Context) {
             wm.addView(fab, params)
             // Reference bottom bar: keyboard button always reachable.
             val kb = ImageView(context).apply {
-                setImageResource(R.drawable.ic_key)
+                setImageResource(R.drawable.ic_key); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
                 setBackgroundResource(R.drawable.overlay_fab_bg)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
                 contentDescription = "PC keyboard"
                 setOnTouchListener { v,e -> if(e.actionMasked==MotionEvent.ACTION_UP) v.performClick(); true }
                 setOnClickListener { try{ val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0)}catch(_:Exception){}; pcKeyboard.toggle() }
