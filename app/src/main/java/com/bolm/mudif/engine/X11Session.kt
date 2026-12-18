@@ -1163,6 +1163,35 @@ object X11Session {
      * caller owns the poll schedule and the double-confirm (p83).
      * Returns false, never throws, on any failure.
      */
+    /** p157: terminal-app proof. Success is a qterminal window
+     * whose child shell started, after a settle, whether the
+     * child is still running (htop) or already exited showing
+     * its output (nmap usage). Exit 126/127 is real death
+     * (not executable / not found). Log warnings never decide. */
+    fun verifyTerminalLaunch(context: Context, statusFile: String, child: String): Boolean {
+        val deadline = System.currentTimeMillis() + 30_000L
+        var startedAt = 0L
+        while (System.currentTimeMillis() < deadline) {
+            val status = try {
+                TerminalSession.runCommandDebian(context,
+                    "cat $statusFile 2>/dev/null", idleTimeoutSec = 5, maxTimeoutSec = 10
+                ).output
+            } catch (_: Exception) { "" }
+            if (status.contains("exited:126") || status.contains("exited:127")) return false
+            if (status.contains("started")) {
+                if (startedAt == 0L) startedAt = System.currentTimeMillis()
+                // Longer settle: terminal must survive 3 s after
+                // the child starts, not just flash and die.
+                if (System.currentTimeMillis() - startedAt >= 3000) {
+                    return isGuestProcessAlive(context, "qterminal") ||
+                        isGuestProcessAlive(context, child)
+                }
+            }
+            Thread.sleep(1000)
+        }
+        return false
+    }
+
     fun isGuestProcessAlive(context: Context, process: String): Boolean {
         val d = "$"
         // p140: kernel comm is 15 chars max (TASK_COMM_LEN 16
