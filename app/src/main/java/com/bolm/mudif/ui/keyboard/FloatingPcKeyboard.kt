@@ -40,6 +40,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     fun canDraw() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
 
     fun show() {
+        try { val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0) } catch(_:Exception){}
         if (shown || !canDraw()) return
         Thread { GuestSession.sendCommand("command -v xdotool >/dev/null || (apt-get update && apt-get install -y --no-install-recommends xdotool) >/tmp/mudif-xdotool.log 2>&1") }.start()
         keys = MudifKeyboardView(context).apply { listener = this@FloatingPcKeyboard }
@@ -58,7 +59,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(keys, LinearLayout.LayoutParams(-1, -2))
-            addView(resize, LinearLayout.LayoutParams(-1, dp(28)))
+            addView(resize, LinearLayout.LayoutParams(-1, dp(24)))
         }
         root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -67,12 +68,12 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
             addView(body)
         }
         val dm = context.resources.displayMetrics
-        val w = prefs.getInt("w", (dm.widthPixels * 0.96f).toInt()).coerceIn(dp(320), dm.widthPixels)
+        val w = prefs.getInt("w2", minOf(dp(680), (dm.widthPixels * 0.72f).toInt())).coerceIn(dp(300), (dm.widthPixels*0.92f).toInt())
         params = WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt("x", dp(8)).coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
-            y = prefs.getInt("y", (dm.heightPixels * 0.48f).toInt())
+            x = prefs.getInt("x2", dp(8)).coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
+            y = prefs.getInt("y2", (dm.heightPixels - dp(340)).coerceAtLeast(0)).coerceIn(0,(dm.heightPixels-dp(300)).coerceAtLeast(0))
         }
         applyState()
         try { wm.addView(root, params) } catch (_: Exception) { root = null }
@@ -120,10 +121,8 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                         val dm = context.resources.displayMetrics
                         p.width = (sw + (e.rawX - dx).toInt()).coerceIn(dp(320), dm.widthPixels - p.x)
                         // Height follows width: scale rows proportionally.
-                        val scale = (p.width.toFloat() / dm.widthPixels).coerceIn(0.55f, 1f)
-                        keys.scaleY = scale
-                        keys.pivotY = 0f
-                        keys.layoutParams = LinearLayout.LayoutParams(-1, (dp(330) * scale).toInt())
+                        keys.keyHeightDp = (42f * p.width / minOf(dp(680), dm.widthPixels)).toInt().coerceIn(30, 56)
+                        p.y = p.y.coerceIn(0, (dm.heightPixels - dp(320)).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
                 }
@@ -133,7 +132,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         }
     }
 
-    private fun save() { params?.let { prefs.edit().putInt("x", it.x).putInt("y", it.y).putInt("w", it.width).apply() } }
+    private fun save() { params?.let { prefs.edit().putInt("x2", it.x).putInt("y2", it.y).putInt("w2", it.width).apply() } }
     private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_DARK)
     private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
 
