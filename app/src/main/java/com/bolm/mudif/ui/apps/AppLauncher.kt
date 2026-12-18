@@ -155,19 +155,44 @@ object AppLauncher {
             // Win32 layer; there is no .desktop file to check.
             // p143 Tranche 1: honor the .desktop Exec line, with
             // its arguments and environment, never the bare
-            // binary. The guest returns the first non-Terminal
-            // desktop file whose Exec runs this binary, plus its
-            // Exec line; field codes (%U, %f, ...) are stripped
+            // binary. Field codes (%U, %f, ...) are stripped
             // host-side. No desktop file means a CLI program.
+            // p158: an exact desktop id wins before any Exec scan.
+            // LibreOffice has no libreoffice.desktop, and every
+            // component Exec starts with "libreoffice" and shares
+            // soffice.bin. Matching id/process in the glob
+            // therefore picked libreoffice-base.desktop first
+            // alphabetically and opened the Base wizard. The
+            // catalog binary is lowriter, so Writer wins, then
+            // Start Center. The glob fallback now matches the
+            // binary token only.
             val desktopExec: String? = if (isWin32) {
                 null
             } else {
+                val preferredDesktopFiles = if (program.id == "libreoffice") {
+                    listOf(
+                        "libreoffice-writer.desktop",
+                        "libreoffice-startcenter.desktop"
+                    )
+                } else {
+                    listOf(program.id + ".desktop")
+                }
+                val binaryPattern = binary.map {
+                    if (it in "\\.^$|?*+()[]{}") "\\$it" else it.toString()
+                }.joinToString("")
                 val guiCheck = TerminalSession.runCommandDebian(
                     appCtx,
-                    "for f in /usr/share/applications/" + program.id + ".desktop /usr/share/applications/*.desktop; do [ -f \"\$f\" ] || continue; " +
+                    "for f in " + preferredDesktopFiles.joinToString(" ") {
+                        "/usr/share/applications/$it"
+                    } + "; do [ -f \"\$f\" ] || continue; " +
+                        "grep -q '^Terminal=true' \"\$f\" && continue; " +
+                        "grep -qi '^NoDisplay=true' \"\$f\" && continue; " +
+                        "e=\$(grep -m1 '^Exec=' \"\$f\" | cut -d= -f2-); " +
+                        "[ -n \"\$e\" ] || continue; echo \"\$e\"; exit 0; done; " +
+                        "for f in /usr/share/applications/*.desktop; do [ -f \"\$f\" ] || continue; " +
                         "e=\$(grep -m1 '^Exec=' \"\$f\" | cut -d= -f2-); " +
                         "printf '%s' \"\$e\" | grep -Eq \"(^|[ /])" +
-                        (binary + "|" + program.id + "|" + (program.process ?: binary)).replace(".", "\\.") +
+                        binaryPattern +
                         "([[:space:]%]|\$)\" || continue; " +
                         "grep -q '^Terminal=true' \"\$f\" && continue; " +
                         "grep -qi '^NoDisplay=true' \"\$f\" && continue; " +
