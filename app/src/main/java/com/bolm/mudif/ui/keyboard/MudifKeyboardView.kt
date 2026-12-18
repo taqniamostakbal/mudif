@@ -18,7 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatButton
+import android.widget.TextView
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Action
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Key
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Language
@@ -96,6 +96,8 @@ class MudifKeyboardView @JvmOverloads constructor(
     var listener: Listener? = null
 
     private var palette: Palette = PALETTE_DARK
+    var keyHeightDp: Int = 42
+        set(v){ field=v.coerceIn(30,64); if(childCount>0) rebuild() }
     private var language: Language = Language.ARABIC
     private var shift: ShiftState = ShiftState.OFF
     private var capsLock: Boolean = false
@@ -105,7 +107,7 @@ class MudifKeyboardView @JvmOverloads constructor(
     private var altHeld: Boolean = false
 
     /** Stateful keys, for in-place highlight updates. */
-    private val stateKeys = mutableMapOf<Action, MutableList<AppCompatButton>>()
+    private val stateKeys = mutableMapOf<Action, MutableList<TextView>>()
 
     private val handler = Handler(Looper.getMainLooper())
     private var backspaceRepeat: Runnable? = null
@@ -170,7 +172,7 @@ class MudifKeyboardView @JvmOverloads constructor(
             val rowView = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 layoutParams = LayoutParams(
-                    LayoutParams.MATCH_PARENT, dp(KEY_HEIGHT_DP)
+                    LayoutParams.MATCH_PARENT, dp(keyHeightDp)
                 ).apply {
                     if (rowIndex > 0) topMargin = dp(ROW_GAP_DP)
                 }
@@ -183,11 +185,11 @@ class MudifKeyboardView @JvmOverloads constructor(
         refreshHighlights()
     }
 
-    private fun buildKey(key: Key): AppCompatButton {
+    private fun buildKey(key: Key): TextView {
         val isAccent = key.kind == KeyboardLayout.Kind.ACCENT
         val face = if (isAccent) palette.accentFace else palette.face
         val textColor = if (isAccent) palette.accentText else palette.text
-        val button = AppCompatButton(context).apply {
+        val button = TextView(context).apply {
             text = key.label
             setTextColor(textColor)
             // The label MUST be centered: the IME service's context
@@ -200,7 +202,7 @@ class MudifKeyboardView @JvmOverloads constructor(
             // Wide labels (Esc, Backspace, Tab, Caps, Enter, مسافة)
             // get a smaller size so they fit on one line.
             textSize = if (key.label.length > 2) 13f else 18f
-            isAllCaps = false
+            setSingleLine(true); includeFontPadding=false; minHeight=0; minimumHeight=0; setPadding(0,0,0,0)
             isFocusable = false
             isFocusableInTouchMode = false
             // Tag: refreshHighlights() needs to know whether this
