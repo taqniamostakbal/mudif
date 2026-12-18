@@ -95,10 +95,24 @@ object AppLauncher {
         }
         val appCtx = fragment.requireContext().applicationContext
         val uiHandler = Handler(Looper.getMainLooper())
-        uiHandler.post { onBusy?.invoke(true); Toast.makeText(appCtx, appCtx.getString(R.string.apps_launching, program.name), Toast.LENGTH_LONG).show() }
+        // p153: calm transition first. The viewer used to open
+        // instantly (abrupt, owner-reported) and the failure
+        // dialog then built behind it, invisible. Now a branded
+        // "opening X" dialog holds the Apps screen until the
+        // process is verified, then the viewer opens once; on
+        // death the dialog is replaced by the log-tail dialog,
+        // in the foreground, never silent.
+        var progress: MudifDialog.Progress? = null
+        uiHandler.post {
+            onBusy?.invoke(true)
+            if (fragment.isAdded) {
+                progress = MudifDialog.progress(fragment.requireContext(), program.name)
+                progress?.setIndeterminate(true)
+                progress?.setStatus(fragment.getString(R.string.apps_opening, program.name))
+            }
+        }
         Thread { try {
             val liveEarly = GuestSession.alive && GuestSession.booted && X11Session.isTcpDisplayOpen()
-            if (liveEarly) uiHandler.post { if (fragment.isAdded) X11Session.openViewer(fragment.requireContext()) }
             // A .desktop file whose Exec runs this binary means a
             // window of its own, EXCEPT when it declares
             // Terminal=true: that is a terminal app (htop), and
@@ -118,7 +132,7 @@ object AppLauncher {
             } else {
                 val guiCheck = TerminalSession.runCommandDebian(
                     appCtx,
-                    "for f in /usr/share/applications/*.desktop; do " +
+                    "for f in /usr/share/applications/" + program.id + ".desktop /usr/share/applications/*.desktop; do [ -f \"\$f\" ] || continue; " +
                         "e=\$(grep -m1 '^Exec=' \"\$f\" | cut -d= -f2-); " +
                         "printf '%s' \"\$e\" | grep -Eq \"(^|[ /])" +
                         (binary + "|" + program.id + "|" + (program.process ?: binary)).replace(".", "\\.") +
@@ -186,9 +200,9 @@ object AppLauncher {
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
             } else if (execCmd != null) {
-                envPrefix + "$execCmd >$launchLog 2>&1 &"
+                envPrefix + "$execCmd >>$launchLog 2>&1 &"
             } else {
-                envPrefix + "qterminal -e sh -c '$binary$flags; exec sh' >$launchLog 2>&1 &"
+                envPrefix + "qterminal -e sh -c '$binary$flags; exec sh' >>$launchLog 2>&1 &"
             }
             // The process name to verify: the AOT binary for win32
             // (it sets its own comm to "notepad-aot" with prctl,
@@ -205,7 +219,6 @@ object AppLauncher {
             val live = GuestSession.alive && GuestSession.booted &&
                 X11Session.isTcpDisplayOpen()
             if (live && GuestSession.sendCommand(launchCmd)) {
-                uiHandler.post { if (fragment.isAdded) X11Session.openViewer(fragment.requireContext()) }
                 // Verify the process actually started before claiming
                 // success. The old code Toasted "launched" on `sent`
                 // alone, which only proves bytes reached the PTY, not
@@ -219,11 +232,12 @@ object AppLauncher {
                 // p140: real crash tail, read off the UI thread.
                 val launchTail = if (started) "" else try {
                     TerminalSession.runCommandDebian(
-                        appCtx, "tail -n 8 $launchLog 2>/dev/null",
+                        appCtx, "tail -n 12 $launchLog 2>/dev/null",
                         idleTimeoutSec = 10, maxTimeoutSec = 15
                     ).output.trim()
                 } catch (_: Exception) { "" }
                 uiHandler.post {
+                    progress?.dismiss(); progress = null
                     if (!fragment.isAdded) return@post
                     onBusy?.invoke(false)
                     if (started) {
@@ -249,12 +263,15 @@ object AppLauncher {
                 return@Thread
             }
             uiHandler.post {
+                progress?.dismiss(); progress = null
                 if (!fragment.isAdded) return@post
                 onBusy?.invoke(false)
                 val intent = Intent(fragment.requireContext(), VncActivity::class.java).apply {
                     putExtra(VncActivity.EXTRA_DESKTOP, VncActivity.DESKTOP_MUDIF)
                     putExtra(VncActivity.EXTRA_LAUNCH_APP, launchCmd)
                     putExtra(VncActivity.EXTRA_LAUNCH_PROCESS, processName)
+                    putExtra(VncActivity.EXTRA_LAUNCH_NAME, program.name)
+                    putExtra(VncActivity.EXTRA_LAUNCH_LOG, launchLog)
                     addFlags(
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
@@ -269,6 +286,7 @@ object AppLauncher {
         } catch (e: Exception) {
             Log.e(TAG, "launch failed", e)
             uiHandler.post {
+                progress?.dismiss(); progress = null
                 onBusy?.invoke(false)
                 if (fragment.isAdded) MudifDialog.info(fragment.requireContext(), program.name,
                     fragment.getString(R.string.apps_launch_failed, program.name) + "\n\n" + (e.message ?: e.javaClass.simpleName),
