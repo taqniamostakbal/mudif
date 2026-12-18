@@ -65,6 +65,7 @@
     <string name="apps_go_to_store">Browse the store</string>
     <string name="apps_launch">Launch</string>
     <string name="apps_launching">Launching %1$s…</string>
+    <string name="apps_opening">Opening %1$s…</string>
     <string name="apps_launched">%1$s launched, check the desktop</string>
     <string name="apps_launch_failed">%1$s did not open, the program did not start. Try again or reinstall it from the store.</string>
     <string name="games_subtitle">Open-source emulators and games, install with one tap</string>
