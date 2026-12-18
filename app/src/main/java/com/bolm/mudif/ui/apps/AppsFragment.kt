@@ -18,6 +18,7 @@ import com.bolm.mudif.ui.store.ProgramStore
 import com.bolm.mudif.ui.store.StoreCatalog
 import com.bolm.mudif.ui.store.StoreProgram
 import com.google.android.material.snackbar.Snackbar
+import android.widget.Toast
 
 /**
  * Installed-apps tab (P18.5 rebuild). The old hardcoded 8-app list
@@ -223,6 +224,9 @@ class AppsFragment : Fragment() {
      * the pgrep verify.
      */
     private fun runLaunch(program: StoreProgram) {
+        // p151: synchronous feedback in the click itself, before any
+        // launcher logic, so a tap can never look dead.
+        Toast.makeText(requireContext(), getString(R.string.apps_launching, program.name), Toast.LENGTH_LONG).show()
         AppLauncher.launch(this, program) { busy -> setBusy(program.id, busy) }
     }
 
