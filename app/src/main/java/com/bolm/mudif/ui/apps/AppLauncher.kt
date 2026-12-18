@@ -159,7 +159,7 @@ object AppLauncher {
             // desktop file whose Exec runs this binary, plus its
             // Exec line; field codes (%U, %f, ...) are stripped
             // host-side. No desktop file means a CLI program.
-            val desktopExec: String? = if (isWin32 || !liveEarly) {
+            val desktopExec: String? = if (isWin32) {
                 null
             } else {
                 val guiCheck = TerminalSession.runCommandDebian(
@@ -205,7 +205,7 @@ object AppLauncher {
             // does not already carry them, so Electron sandbox
             // flags are never duplicated. runAs wraps the whole
             // Exec command in sh -c, environment included.
-            val execCmd = (desktopExec ?: if (!liveEarly) binary else null)?.let { exec ->
+            val execCmd = desktopExec?.let { exec ->
                 val extra = if (flags.isNotBlank() && !exec.contains(flags.trim()))
                     flags else ""
                 if (runPrefix.isBlank()) "$exec$extra"
@@ -229,12 +229,23 @@ object AppLauncher {
                  else "") +
                 "; pgrep -x soffice.bin >/dev/null 2>&1 || " +
                 "rm -f /root/.config/libreoffice/4/.lock 2>/dev/null; "
+            // p157: CLI proof is the terminal child, not the
+            // child staying alive: nmap with no args prints usage
+            // and exits while its terminal stays open showing it.
+            // The wrapper records started/exited in a status file;
+            // qterminal warnings in the log are not death.
+            val terminalStatus = "/tmp/mudif-launch-" +
+                program.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".status"
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
             } else if (execCmd != null) {
                 envPrefix + "$execCmd >>$launchLog 2>&1 &"
             } else {
-                envPrefix + "qterminal -e sh -c '$binary$flags; exec sh' >>$launchLog 2>&1 &"
+                envPrefix + "rm -f $terminalStatus; " +
+                    "qterminal -e sh -c 'echo started > $terminalStatus; " +
+                    runPrefix + binary + flags +
+                    "; echo exited:\$? >> $terminalStatus; exec sh' " +
+                    ">>$launchLog 2>&1 &"
             }
             // The process name to verify: the AOT binary for win32
             // (it sets its own comm to "notepad-aot" with prctl,
@@ -256,7 +267,8 @@ object AppLauncher {
                 // alone, which only proves bytes reached the PTY, not
                 // that the program opened, failures were invisible
                 // (output goes to /dev/null). Now a real check decides.
-                val started = verifyStarted(appCtx, processName)
+                val started = if (execCmd != null) verifyStarted(appCtx, processName)
+                    else X11Session.verifyTerminalLaunch(appCtx, terminalStatus, processName)
                 // Slice 1 (agent-as-OS): the launch is logged only
                 // once it is verified running; ok is the real
                 // verifyStarted result, never assumed.
@@ -266,7 +278,9 @@ object AppLauncher {
                     TerminalSession.runCommandDebian(
                         appCtx, "tail -n 12 $launchLog 2>/dev/null",
                         idleTimeoutSec = 10, maxTimeoutSec = 15
-                    ).output.trim()
+                    ).output.lines().map { it.trim() }
+                        .filter { it.isNotBlank() && !it.startsWith("Using a variable-width font") && !it.startsWith("This may cause performance") && !it.startsWith("display/alignment errors") }
+                        .distinct().joinToString("\n")
                 } catch (_: Exception) { "" }
                 uiHandler.post {
                     progress?.dismiss(); progress = null
@@ -304,6 +318,8 @@ object AppLauncher {
                     putExtra(VncActivity.EXTRA_LAUNCH_PROCESS, processName)
                     putExtra(VncActivity.EXTRA_LAUNCH_NAME, program.name)
                     putExtra(VncActivity.EXTRA_LAUNCH_LOG, launchLog)
+                    putExtra(VncActivity.EXTRA_LAUNCH_TERMINAL, execCmd == null)
+                    putExtra(VncActivity.EXTRA_LAUNCH_STATUS, terminalStatus)
                     addFlags(
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
