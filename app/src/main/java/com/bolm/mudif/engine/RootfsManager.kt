@@ -312,9 +312,9 @@ object RootfsManager {
             "--kill-on-exit",
             "--link2symlink",
             "--kernel-release=6.17.0",
-            "--bind=/dev",
-            "--bind=/proc",
-            "--bind=/sys",
+            "--bind=/dev:/dev",
+            "--bind=/proc:/proc",
+            "--bind=/sys:/sys",
             "--bind=/data",
             "--bind=/proc/self/fd:/dev/fd",
             "--bind=/proc/self/fd/0:/dev/stdin",
@@ -685,11 +685,27 @@ object RootfsManager {
      */
     private fun ensureBootBindTargets(rootfs: File) {
         try {
-            File(rootfs, "data").mkdirs()
+            // p154: owner ARM LibreOffice died with "/proc not
+            // mounted" while the rig worked. The bind was already
+            // in prootArgvBase, so the failure mode is the guest
+            // target: a broken symlink, a regular file, or a
+            // mode-000 dir left by extraction/restore makes proot
+            // skip or hide the bind silently. Heal every whole-
+            // filesystem bind target to a real 0755 directory
+            // before any proot invocation (this runs inside
+            // prootArgvBase, the single argv source for the PTY
+            // session, the desktop, and every one-shot).
+            for (name in listOf("proc", "sys", "dev", "data")) {
+                val dir = File(rootfs, name)
+                val isLink = java.nio.file.Files.isSymbolicLink(dir.toPath())
+                if (isLink || (dir.exists() && !dir.isDirectory)) {
+                    try { android.system.Os.remove(dir.absolutePath) } catch (_: Exception) {}
+                }
+                dir.mkdirs()
+                try { android.system.Os.chmod(dir.absolutePath, 493) } catch (_: Exception) {}
+            }
             File(rootfs, "dev/fd").mkdirs()
-            File(rootfs, "sys").mkdirs()
             File(rootfs, "sys/.empty").mkdirs()
-            File(rootfs, "proc").mkdirs()
             // Shared folder (real-computer #3): the bind target must
             // exist in the rootfs, plus a /root/shared convenience
             // symlink. Idempotent: a correct link is left alone, a
