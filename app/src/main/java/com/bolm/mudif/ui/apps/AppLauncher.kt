@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.bolm.mudif.R
 import com.bolm.mudif.engine.DebianSystem
+import com.bolm.mudif.engine.DirectDesktop
 import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.engine.RootfsManager
 import com.bolm.mudif.engine.TerminalSession
@@ -165,13 +166,29 @@ object AppLauncher {
                 else runPrefix + "sh -c '" +
                     (exec + extra).replace("'", "'\\''") + "'"
             }
+            // p152: inherit the desktop session environment.
+            // The PTY shell has no DBUS_SESSION_BUS_ADDRESS (the
+            // bus belongs to lxqt-session), and single-instance
+            // GUI apps (LibreOffice, Qt/GTK) silently exit or
+            // hang without it. Read the real bus from the :6
+            // session environ, ensure the runtime dir exists,
+            // and drop a stale soffice lock when no soffice runs.
+            val bus = DirectDesktop.sessionBusAddress(appCtx)
+            val envPrefix = "mkdir -p /run/user/0; chmod 700 /run/user/0 2>/dev/null; " +
+                "export DISPLAY=127.0.0.1:6 HOME=/root USER=root " +
+                "XDG_RUNTIME_DIR=/run/user/0 " +
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games" +
+                (if (!bus.isNullOrBlank())
+                    " DBUS_SESSION_BUS_ADDRESS='" + bus.replace("'", "'\\''") + "'"
+                 else "") +
+                "; pgrep -x soffice.bin >/dev/null 2>&1 || " +
+                "rm -f /root/.config/libreoffice/4/.lock 2>/dev/null; "
             val launchCmd = if (isWin32) {
                 ProgramStore.win32LaunchCommand(program)
             } else if (execCmd != null) {
-                "export DISPLAY=127.0.0.1:6; export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games; " +
-                    "$execCmd >$launchLog 2>&1 &"
+                envPrefix + "$execCmd >$launchLog 2>&1 &"
             } else {
-                "export DISPLAY=127.0.0.1:6; qterminal -e sh -c '$binary$flags; exec sh' >$launchLog 2>&1 &"
+                envPrefix + "qterminal -e sh -c '$binary$flags; exec sh' >$launchLog 2>&1 &"
             }
             // The process name to verify: the AOT binary for win32
             // (it sets its own comm to "notepad-aot" with prctl,
