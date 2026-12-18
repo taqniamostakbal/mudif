@@ -177,9 +177,10 @@ class ViewerOverlay(private val context: Context) {
                 setBackgroundResource(R.drawable.overlay_fab_bg)
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 contentDescription = "PC keyboard"
-                setOnClickListener { pcKeyboard.toggle() }
+                setOnTouchListener { v,e -> if(e.actionMasked==MotionEvent.ACTION_UP) v.performClick(); true }
+                setOnClickListener { try{ val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0)}catch(_:Exception){}; pcKeyboard.toggle() }
             }
-            val kbParams = WindowManager.LayoutParams(dp(56), dp(44), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            val kbParams = WindowManager.LayoutParams(dp(72), dp(52), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 y = dp(8)
             }
