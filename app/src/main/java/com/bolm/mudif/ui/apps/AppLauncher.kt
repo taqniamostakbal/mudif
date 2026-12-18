@@ -77,7 +77,13 @@ object AppLauncher {
         // no translator at runtime). Any other program without a
         // binary cannot launch at all.
         val isWin32 = program.method == "win32" && program.win32 != null
-        val binary = program.binary ?: if (!isWin32) return else ""
+        val binary = program.binary ?: if (!isWin32) {
+            // p151: never a silent return on a tap.
+            MudifDialog.info(fragment.requireContext(), program.name,
+                fragment.getString(R.string.apps_launch_failed, program.name),
+                fragment.getString(R.string.ok))
+            return
+        } else ""
         // Slice 4 (killer build): a Windows program IS the
         // desktop. It launches directly on :6, never through
         // VncActivity and never behind the full desktop boot.
