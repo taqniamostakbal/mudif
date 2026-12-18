@@ -112,7 +112,39 @@ object AppLauncher {
             }
         }
         Thread { try {
-            val liveEarly = GuestSession.alive && GuestSession.booted && X11Session.isTcpDisplayOpen()
+            // p155: a guest/desktop session started before an app
+            // update keeps its old proot bind namespace forever:
+            // detached setsid processes survive the APK update, so
+            // bind-target repairs in prootArgvBase never reach the
+            // live session (owner: /proc not mounted in p154 while
+            // the rig, freshly booted, worked). Probe the LIVE
+            // session's /proc; if empty, kill guest+desktop so the
+            // VncActivity path boots fresh with repaired binds.
+            var liveEarly = GuestSession.alive && GuestSession.booted && X11Session.isTcpDisplayOpen()
+            if (liveEarly) {
+                val probe = File(appCtx.filesDir, "tmp/.mudif_proc_probe")
+                try { probe.delete() } catch (_: Exception) { }
+                val sent = GuestSession.sendCommand(
+                    "ls /proc/self/status >/dev/null 2>&1 && echo ok > /tmp/.mudif_proc_probe || echo bad > /tmp/.mudif_proc_probe")
+                var verdict = ""
+                if (sent) {
+                    val deadline = System.currentTimeMillis() + 4000
+                    while (System.currentTimeMillis() < deadline) {
+                        if (probe.exists()) {
+                            verdict = try { probe.readText().trim() } catch (_: Exception) { "" }
+                            if (verdict.isNotEmpty()) break
+                        }
+                        Thread.sleep(200)
+                    }
+                }
+                Log.w(TAG, "live /proc probe verdict='$verdict'")
+                if (verdict != "ok") {
+                    Log.w(TAG, "live session /proc empty, restarting guest+desktop")
+                    try { DirectDesktop.killDirectSession(appCtx) } catch (_: Exception) { }
+                    GuestSession.stop()
+                    liveEarly = false
+                }
+            }
             // A .desktop file whose Exec runs this binary means a
             // window of its own, EXCEPT when it declares
             // Terminal=true: that is a terminal app (htop), and
