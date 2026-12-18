@@ -677,7 +677,7 @@ class VncActivity : MudifActivity() {
         // p118: one-time keyboard prompt (the Mudif keyboard is
         // ready; the user enables it once in the system settings
         // and it then appears in the viewer instead of Gboard).
-        promptKeyboardOnce()
+        // Floating PC keyboard replaces phone IME prompt.
         // P6.5: launch the desktop AFTER the viewer attaches and
         // resizes the server (RandR). A plain Thread (not
         // lifecycleScope): this activity is only paused by the viewer,

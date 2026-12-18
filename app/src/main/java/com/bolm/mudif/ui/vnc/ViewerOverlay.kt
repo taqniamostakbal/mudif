@@ -33,6 +33,7 @@ import java.io.File
 import com.bolm.mudif.ui.MudifDialog
 import com.bolm.mudif.ui.control.ControlCenterActivity
 import com.bolm.mudif.ui.remote.RemoteControlActivity
+import com.bolm.mudif.ui.keyboard.FloatingPcKeyboard
 
 /**
  * Phase 1d: floating icon controls over the viewer. The VncActivity
@@ -55,6 +56,8 @@ class ViewerOverlay(private val context: Context) {
     private var panelParams: WindowManager.LayoutParams? = null
     private var shown = false
     private var expanded = false
+    private val pcKeyboard = FloatingPcKeyboard(context)
+    private var keyboardButton: View? = null
 
     // F4: performance HUD state.
     private var hudView: TextView? = null
@@ -168,6 +171,19 @@ class ViewerOverlay(private val context: Context) {
                 y = dp(120)
             }
             wm.addView(fab, params)
+            // Reference bottom bar: keyboard button always reachable.
+            val kb = ImageView(context).apply {
+                setImageResource(R.drawable.ic_key)
+                setBackgroundResource(R.drawable.overlay_fab_bg)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                contentDescription = "PC keyboard"
+                setOnClickListener { pcKeyboard.toggle() }
+            }
+            val kbParams = WindowManager.LayoutParams(dp(56), dp(44), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = dp(8)
+            }
+            try { wm.addView(kb, kbParams); keyboardButton = kb } catch (_: Exception) {}
             fabView = fab
             fabParams = params
             shown = true
@@ -196,10 +212,13 @@ class ViewerOverlay(private val context: Context) {
 
     /** Hide the FAB and the panel. */
     fun hide() {
+        pcKeyboard.hide()
         hideHud()
         ExternalDisplay.unregisterListener(context.applicationContext, displayListener)
         displayListener = null
         try { panelView?.let { wm.removeView(it) } } catch (_: Exception) { }
+        try { keyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
+        keyboardButton = null
         try { fabView?.let { wm.removeView(it) } } catch (_: Exception) { }
         panelView = null
         fabView = null
@@ -249,6 +268,7 @@ class ViewerOverlay(private val context: Context) {
             setBackgroundResource(R.drawable.overlay_panel_bg)
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+        panel.addView(iconButton(R.drawable.ic_key, "PC keyboard") { pcKeyboard.toggle() })
         panel.addView(iconButton(R.drawable.ic_record, context.getString(R.string.ui_overlay_record)) { onRecord(panel) })
         panel.addView(iconButton(R.drawable.ic_tv, context.getString(R.string.ui_overlay_tv)) { onTv() })
         panel.addView(iconButton(R.drawable.ic_audio, context.getString(R.string.ui_overlay_audio)) { onAudio(panel) })
@@ -339,7 +359,7 @@ class ViewerOverlay(private val context: Context) {
 
     private fun refreshRecordIcon(panel: LinearLayout, recording: Boolean) {
         (context as? android.app.Activity)?.runOnUiThread {
-            val btn = panel.getChildAt(0) as? ImageButton ?: return@runOnUiThread
+            val btn = panel.getChildAt(1) as? ImageButton ?: return@runOnUiThread
             btn.setImageResource(if (recording) R.drawable.ic_stop else R.drawable.ic_record)
         }
     }
@@ -451,7 +471,7 @@ class ViewerOverlay(private val context: Context) {
                     Toast.LENGTH_SHORT
                 ).show()
                 // Tint the audio icon when enabled (white = on, dim = off).
-                val btn = panel.getChildAt(2) as? ImageButton
+                val btn = panel.getChildAt(3) as? ImageButton
                 btn?.imageTintList = android.content.res.ColorStateList.valueOf(
                     if (nowEnabled) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
                 )
@@ -537,7 +557,7 @@ class ViewerOverlay(private val context: Context) {
     private fun onHud(panel: LinearLayout) {
         if (hudShown) hideHud() else showHud()
         (context as? android.app.Activity)?.runOnUiThread {
-            val btn = panel.getChildAt(4) as? ImageButton
+            val btn = panel.getChildAt(5) as? ImageButton
             btn?.imageTintList = android.content.res.ColorStateList.valueOf(
                 if (hudShown) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
             )

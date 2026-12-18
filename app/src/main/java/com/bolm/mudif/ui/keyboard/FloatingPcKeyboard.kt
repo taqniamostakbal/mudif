@@ -1,0 +1,184 @@
+package com.bolm.mudif.ui.keyboard
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Build
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.bolm.mudif.engine.GuestSession
+import com.bolm.mudif.ui.keyboard.KeyboardLayout.Action
+import com.bolm.mudif.ui.keyboard.KeyboardLayout.Key
+import com.bolm.mudif.ui.keyboard.KeyboardLayout.Language
+import com.bolm.mudif.ui.keyboard.KeyboardLayout.ShiftState
+
+/** Floating real-PC keyboard over the viewer. Not an IME: it never
+ * opens the phone keyboard. Drag header to move, drag corner to
+ * resize, collapse to header. Keys go to guest X via xdotool. */
+class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Listener {
+    private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val prefs = context.getSharedPreferences("floating_pc_keyboard", Context.MODE_PRIVATE)
+    private var root: LinearLayout? = null
+    private var body: LinearLayout? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var language = Language.LATIN
+    private var shift = ShiftState.OFF
+    private var fn = false
+    private var symbols = false
+    private var ctrl = false
+    private var alt = false
+    private lateinit var keys: MudifKeyboardView
+    val shown get() = root != null
+
+    fun toggle() { if (shown) hide() else show() }
+    fun canDraw() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
+
+    fun show() {
+        if (shown || !canDraw()) return
+        Thread { GuestSession.sendCommand("command -v xdotool >/dev/null || (apt-get update && apt-get install -y --no-install-recommends xdotool) >/tmp/mudif-xdotool.log 2>&1") }.start()
+        keys = MudifKeyboardView(context).apply { listener = this@FloatingPcKeyboard }
+        val header = TextView(context).apply {
+            text = "Mudif PC Keyboard        -"
+            setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#593BFE")); setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { collapseToggle() }
+        }
+        drag(header)
+        val resize = TextView(context).apply {
+            text = "Resize"; setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 18f
+            setBackgroundColor(Color.parseColor("#2A2440"))
+        }
+        resizeTouch(resize)
+        body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(keys, LinearLayout.LayoutParams(-1, -2))
+            addView(resize, LinearLayout.LayoutParams(-1, dp(28)))
+        }
+        root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0E0A1F"))
+            addView(header, LinearLayout.LayoutParams(-1, dp(42)))
+            addView(body)
+        }
+        val dm = context.resources.displayMetrics
+        val w = prefs.getInt("w", (dm.widthPixels * 0.96f).toInt()).coerceIn(dp(320), dm.widthPixels)
+        params = WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("x", dp(8)).coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
+            y = prefs.getInt("y", (dm.heightPixels * 0.48f).toInt())
+        }
+        applyState()
+        try { wm.addView(root, params) } catch (_: Exception) { root = null }
+    }
+
+    fun hide() {
+        save()
+        try { root?.let { wm.removeView(it) } } catch (_: Exception) {}
+        root = null; body = null; params = null
+    }
+
+    private fun collapseToggle() {
+        val b = body ?: return
+        b.visibility = if (b.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
+    private fun drag(v: View) {
+        var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var moved = false
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; sx = params?.x ?: 0; sy = params?.y ?: 0; moved = false; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
+                    if (kotlin.math.abs(mx) > dp(5) || kotlin.math.abs(my) > dp(5)) moved = true
+                    params?.let { p ->
+                        val dm = context.resources.displayMetrics
+                        p.x = (sx + mx).coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0))
+                        p.y = (sy + my).coerceIn(0, (dm.heightPixels - dp(48)).coerceAtLeast(0))
+                        try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
+                    }; true
+                }
+                MotionEvent.ACTION_UP -> { if (!moved) view.performClick() else save(); true }
+                else -> true
+            }
+        }
+    }
+
+    private fun resizeTouch(v: View) {
+        var dx = 0f; var sw = 0
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; sw = params?.width ?: dp(360); true }
+                MotionEvent.ACTION_MOVE -> {
+                    params?.let { p ->
+                        val dm = context.resources.displayMetrics
+                        p.width = (sw + (e.rawX - dx).toInt()).coerceIn(dp(320), dm.widthPixels - p.x)
+                        // Height follows width: scale rows proportionally.
+                        val scale = (p.width.toFloat() / dm.widthPixels).coerceIn(0.55f, 1f)
+                        keys.scaleY = scale
+                        keys.pivotY = 0f
+                        keys.layoutParams = LinearLayout.LayoutParams(-1, (dp(330) * scale).toInt())
+                        try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
+                    }; true
+                }
+                MotionEvent.ACTION_UP -> { save(); true }
+                else -> true
+            }
+        }
+    }
+
+    private fun save() { params?.let { prefs.edit().putInt("x", it.x).putInt("y", it.y).putInt("w", it.width).apply() } }
+    private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_DARK)
+    private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
+
+    override fun onKeyPressed(key: Key) {
+        when (key.action) {
+            Action.SHIFT -> { shift = if (shift == ShiftState.OFF) ShiftState.ONCE else if (shift == ShiftState.ONCE) ShiftState.LOCKED else ShiftState.OFF; applyState(); return }
+            Action.CAPS -> { shift = if (shift == ShiftState.LOCKED) ShiftState.OFF else ShiftState.LOCKED; applyState(); return }
+            Action.CTRL -> { ctrl = !ctrl; highlights(); return }
+            Action.ALT -> { alt = !alt; highlights(); return }
+            Action.FN -> { fn = !fn; applyState(); return }
+            Action.LANG -> { language = if (language == Language.LATIN) Language.ARABIC else Language.LATIN; applyState(); return }
+            Action.SYMBOLS -> { symbols = !symbols; applyState(); return }
+            else -> Unit
+        }
+        val mods = mutableListOf<String>()
+        if (ctrl) mods += "ctrl"; if (alt) mods += "alt"
+        if (shift != ShiftState.OFF) mods += "shift"
+        val cmd = when (key.action) {
+            Action.TEXT -> {
+                val text = KeyboardLayout.commitTextFor(key, shift)
+                if (ctrl || alt) keyCommand(mods, xName(text)) else "DISPLAY=127.0.0.1:6 xdotool type --clearmodifiers -- ${shellQuote(text)}"
+            }
+            Action.SPACE -> keyCommand(mods, "space")
+            Action.BACKSPACE -> keyCommand(mods, "BackSpace")
+            Action.ENTER -> keyCommand(mods, "Return")
+            Action.TAB -> keyCommand(mods, "Tab")
+            Action.ESC -> keyCommand(mods, "Escape")
+            Action.ARROW -> keyCommand(mods, when (key.label) { "←" -> "Left"; "→" -> "Right"; "↑" -> "Up"; else -> "Down" })
+            Action.FUNCTION -> keyCommand(mods, key.label)
+            else -> return
+        }
+        Thread { GuestSession.sendCommand(cmd) }.start()
+        if (shift == ShiftState.ONCE) shift = ShiftState.OFF
+        ctrl = false; alt = false; applyState()
+    }
+
+    private fun keyCommand(mods: List<String>, name: String): String {
+        val combo = (mods + name).joinToString("+")
+        return "DISPLAY=127.0.0.1:6 xdotool key --clearmodifiers ${shellQuote(combo)}"
+    }
+    private fun xName(text: String) = when (text.lowercase()) {
+        " " -> "space"; "-" -> "minus"; "=" -> "equal"; "[" -> "bracketleft"; "]" -> "bracketright"
+        ";" -> "semicolon"; "'" -> "apostrophe"; "," -> "comma"; "." -> "period"; "/" -> "slash"; "\\" -> "backslash"; "`" -> "grave"
+        else -> text.lowercase()
+    }
+    private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
+}
