@@ -65,6 +65,7 @@
     <string name="apps_go_to_store">تصفح المتجر</string>
     <string name="apps_launch">تشغيل</string>
     <string name="apps_launching">كنشغّل %1$s…</string>
+    <string name="apps_opening">كنحل %1$s…</string>
     <string name="apps_launched">تشغّل %1$s، شوف سطح المكتب</string>
     <string name="apps_launch_failed">ما تحلش %1$s، البرنامج ما بداش. جرّب مرة أخرى ولا عاود ثبّتو من المتجر.</string>
     <string name="games_subtitle">محاكيات وألعاب مفتوحة المصدر، ثبّتهم بضغطة وحدة</string>
