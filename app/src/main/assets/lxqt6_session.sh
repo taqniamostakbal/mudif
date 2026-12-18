@@ -80,6 +80,77 @@ fi
 mkdir -p /run/user/0
 chmod 700 /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=/run/user/0
+# Firefox must never resurrect the dead Mudif About server tabs
+# (127.0.0.1:8898, pre-p149). Session restore brought them back on
+# every launch even after the opener was fixed, because the tabs
+# live in the profile sessionstore. Before the desktop starts:
+# pin sane startup prefs in user.js (homepage, no session restore,
+# no crash restore) and delete any sessionstore file whose decoded
+# content still references :8898. Skipped while Firefox is running:
+# it would rewrite the files on exit and user.js is read at start.
+if ! pgrep -x firefox-esr >/dev/null 2>&1 && ! pgrep -x firefox >/dev/null 2>&1; then
+  python3 - <<'PYEOF'
+import glob, os, struct
+
+def mozlz4_decode(data):
+    # mozLz40\0 + uint32 LE uncompressed size + raw LZ4 block.
+    if len(data) < 12 or data[:8] != b"mozLz40\x00":
+        return data
+    size = struct.unpack("<I", data[8:12])[0]
+    src, out, i = data[12:], bytearray(), 0
+    while i < len(src) and len(out) < size:
+        token = src[i]; i += 1
+        lit = token >> 4
+        if lit == 15:
+            while True:
+                b = src[i]; i += 1; lit += b
+                if b != 255: break
+        out += src[i:i + lit]; i += lit
+        if i >= len(src):
+            break
+        off = src[i] | (src[i + 1] << 8); i += 2
+        if off == 0:
+            break
+        mlen = token & 15
+        if mlen == 15:
+            while True:
+                b = src[i]; i += 1; mlen += b
+                if b != 255: break
+        mlen += 4
+        start = len(out) - off
+        for k in range(mlen):
+            out.append(out[start + k])
+    return bytes(out)
+
+PREFS = (
+    '// mudif: no dead localhost tab restore\n'
+    'user_pref("browser.startup.page", 1);\n'
+    'user_pref("browser.startup.homepage", "about:home");\n'
+    'user_pref("browser.sessionstore.resume_from_crash", false);\n'
+    'user_pref("browser.sessionstore.max_resumed_crashes", 0);\n'
+)
+for profile in glob.glob("/root/.mozilla/firefox/*"):
+    if not os.path.isdir(profile):
+        continue
+    user_js = os.path.join(profile, "user.js")
+    try:
+        old = open(user_js).read() if os.path.exists(user_js) else ""
+        if "mudif: no dead localhost" not in old:
+            with open(user_js, "a") as f:
+                f.write(PREFS)
+    except OSError:
+        pass
+    targets = [os.path.join(profile, "sessionstore.jsonlz4")]
+    targets += glob.glob(os.path.join(profile, "sessionstore-backups", "*"))
+    for path in targets:
+        try:
+            if os.path.isfile(path) and b"8898" in mozlz4_decode(open(path, "rb").read()):
+                os.remove(path)
+                print("removed polluted sessionstore:", path)
+        except OSError:
+            pass
+PYEOF
+fi
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
