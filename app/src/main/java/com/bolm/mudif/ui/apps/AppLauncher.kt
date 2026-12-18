@@ -88,8 +88,10 @@ object AppLauncher {
         }
         val appCtx = fragment.requireContext().applicationContext
         val uiHandler = Handler(Looper.getMainLooper())
-        uiHandler.post { onBusy?.invoke(true); Toast.makeText(appCtx, appCtx.getString(R.string.apps_launching, program.name), Toast.LENGTH_SHORT).show() }
-        Thread {
+        uiHandler.post { onBusy?.invoke(true); Toast.makeText(appCtx, appCtx.getString(R.string.apps_launching, program.name), Toast.LENGTH_LONG).show() }
+        Thread { try {
+            val liveEarly = GuestSession.alive && GuestSession.booted && X11Session.isTcpDisplayOpen()
+            if (liveEarly) uiHandler.post { if (fragment.isAdded) X11Session.openViewer(fragment.requireContext()) }
             // A .desktop file whose Exec runs this binary means a
             // window of its own, EXCEPT when it declares
             // Terminal=true: that is a terminal app (htop), and
@@ -104,7 +106,7 @@ object AppLauncher {
             // desktop file whose Exec runs this binary, plus its
             // Exec line; field codes (%U, %f, ...) are stripped
             // host-side. No desktop file means a CLI program.
-            val desktopExec: String? = if (isWin32) {
+            val desktopExec: String? = if (isWin32 || !liveEarly) {
                 null
             } else {
                 val guiCheck = TerminalSession.runCommandDebian(
@@ -123,7 +125,7 @@ object AppLauncher {
                 guiCheck.output.lines().map { it.trim() }
                     .firstOrNull {
                         it.isNotBlank() &&
-                            it != appCtx.getString(R.string.ui_no_output)
+                            it != appCtx.getString(R.string.ui_no_output) && it != appCtx.getString(R.string.ui_term_not_ready_mudif)
                     }
                     ?.replace(Regex(" %[fFuUdDnNickvm]"), "")
                     ?.replace("%%", "%")
@@ -150,7 +152,7 @@ object AppLauncher {
             // does not already carry them, so Electron sandbox
             // flags are never duplicated. runAs wraps the whole
             // Exec command in sh -c, environment included.
-            val execCmd = desktopExec?.let { exec ->
+            val execCmd = (desktopExec ?: if (!liveEarly) binary else null)?.let { exec ->
                 val extra = if (flags.isNotBlank() && !exec.contains(flags.trim()))
                     flags else ""
                 if (runPrefix.isBlank()) "$exec$extra"
@@ -241,7 +243,15 @@ object AppLauncher {
                 ).show()
                 fragment.startActivity(intent)
             }
-        }.start()
+        } catch (e: Exception) {
+            Log.e(TAG, "launch failed", e)
+            uiHandler.post {
+                onBusy?.invoke(false)
+                if (fragment.isAdded) MudifDialog.info(fragment.requireContext(), program.name,
+                    fragment.getString(R.string.apps_launch_failed, program.name) + "\n\n" + (e.message ?: e.javaClass.simpleName),
+                    fragment.getString(R.string.ok))
+            }
+        } }.start()
     }
 
     /**
