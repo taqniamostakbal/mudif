@@ -804,3 +804,8 @@ LXQtFancyMenuWindow {
     background: black;
     color: #f9f9f9;
 }
+
+/* p180 taskbar A: icon + purple underline running, active light purple (Win11-like) */
+LXQtTaskButton { border: none; border-radius: 8px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 transparent, stop:0.88 transparent, stop:0.89 #593BFE, stop:1 #593BFE); padding: 4px 8px; }
+LXQtTaskButton:checked { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(89,59,254,0.18), stop:0.85 rgba(89,59,254,0.18), stop:0.86 #593BFE, stop:1 #593BFE); }
+LXQtTaskButton:hover { background: rgba(89,59,254,0.10); }
