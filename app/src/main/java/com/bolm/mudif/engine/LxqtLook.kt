@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p191"
+    const val MARKER_VERSION = "p193"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -1235,10 +1235,14 @@ object LxqtLook {
             // false and the next start retries.
             applyUserSettingsOverrides(context)
             val bashrc = File(rootfs, "root/.bashrc")
-            val bashrcText = if (bashrc.exists()) bashrc.readText() else ""
-            if (!bashrcText.contains("# mudif-clean-terminal")) {
-                bashrc.appendText(BASHRC_BLOCK)
-            }
+            // Always sanitize: old arabic-cli block/banner/PS1 must
+            // not survive (append-only left the Arabic prompt).
+            val raw = if (bashrc.exists()) bashrc.readText() else ""
+            val cleaned = raw.lines().filterNot {
+                it.contains("arabic-cli") || it.contains("نظام مضيف") ||
+                    it.startsWith("PS1=") || it.startsWith("# mudif-")
+            }.joinToString("\n").trimEnd()
+            bashrc.writeText(cleaned + "\n" + BASHRC_BLOCK)
             // P6.6: lxqt-powermanagement crashes on every login in the
             // emulator ("Unsupported extension", TEST-REPORT-P65) and is
             // dead in ps. Disable it with the standard XDG autostart

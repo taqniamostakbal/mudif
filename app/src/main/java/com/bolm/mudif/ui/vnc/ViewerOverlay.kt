@@ -116,7 +116,7 @@ class ViewerOverlay(private val context: Context) {
     // Option B (owner choice 2026-12-19): own slim floating pill
     // bar, 40dp max height (owner: not thick/high), replacing the
     // dark viewer extra-keys bar entirely.
-    private fun pillWidth(): Int = (currentScreenWidth() - dp(24) - dp(88)).coerceAtLeast(dp(280)) // clear right icon column
+    private fun pillWidth(): Int = (currentScreenWidth() - dp(24) - dp(88)).coerceAtLeast(dp(200)) // clear right icon column, even portrait
 
     private fun resizePillBar() {
         val bar = pillBar ?: return

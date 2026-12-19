@@ -178,7 +178,7 @@ for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","
     t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[General]","[General]\n"+k+"="+v,1)
 open(qf,"w").write(t)
 b="/root/.bashrc"; t=open(b).read() if os.path.exists(b) else ""
-t=re.sub(r"# mudif-arabic-cli.*?^PS1=.*$","",t,flags=re.M|re.S); t=re.sub(r"^.*arabic-cli.*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
+t=re.sub(r"^# mudif-(arabic-cli|clean-terminal).*$","",t,flags=re.M); t=re.sub(r"^.*(arabic-cli|نظام مضيف).*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
 open(b,"w").write(t)
 # underline QSS direct to guest themes (marker zip bypass)
 for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
@@ -225,6 +225,18 @@ echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
 pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
 mkdir -p /root/.config/mudif/empty-desktop
+# pcmanfm resolves desktop folder via user-dirs.dirs (glib special
+# dir), NOT the XDG_DESKTOP_DIR env: point it at the empty dir so
+# its icons cannot overlap the Mudif shell column. Wallpaper layer
+# stays. Other user dirs preserved.
+python3 - <<'PYEOF4'
+import os,re
+f="/root/.config/user-dirs.dirs"; os.makedirs(os.path.dirname(f),exist_ok=True)
+t=open(f).read() if os.path.exists(f) else ""
+line='XDG_DESKTOP_DIR="/root/.config/mudif/empty-desktop"'
+t=re.sub(r"^XDG_DESKTOP_DIR=.*$",line,t,flags=re.M) if re.search(r"^XDG_DESKTOP_DIR=",t,re.M) else t+line+"\n"
+open(f,"w").write(t)
+PYEOF4
 python3 - <<'PYEOF3'
 import os,re
 f="/root/.config/pcmanfm-qt/lxqt/settings.conf"; t=open(f).read() if os.path.exists(f) else "[Desktop]\n"
