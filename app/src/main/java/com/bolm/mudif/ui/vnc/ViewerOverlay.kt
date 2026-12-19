@@ -69,6 +69,48 @@ class ViewerOverlay(private val context: Context) {
     private var expanded = false
     private val pcKeyboard = FloatingPcKeyboard(context)
     private var keyboardButton: View? = null
+    private var keyboardParams: WindowManager.LayoutParams? = null
+    // Rotation race: the bottom-left button width was captured once
+    // in show() from displayMetrics. After rotation the extra-keys
+    // cells resized but the button did not, exposing a strip of
+    // the cell beside it. Re-size on every configuration change
+    // from the real current window bounds.
+    private val configCallbacks = object : android.content.ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+            resizeKeyboardButton()
+        }
+        override fun onLowMemory() {}
+    }
+
+    private fun currentScreenWidth(): Int =
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { wm.currentWindowMetrics.bounds.width() }
+            catch (_: Exception) { context.resources.displayMetrics.widthPixels }
+        } else context.resources.displayMetrics.widthPixels
+
+    private fun resizeKeyboardButton() {
+        val kb = keyboardButton ?: return
+        val p = keyboardParams ?: return
+        p.width = currentScreenWidth() / 9
+        p.height = dp(48)
+        p.x = 0
+        p.y = 0
+        try { wm.updateViewLayout(kb, p) } catch (_: Exception) { }
+    }
+
+    private fun hidePhoneIme() {
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            val token = (context as? android.app.Activity)?.window?.decorView?.windowToken
+            imm.hideSoftInputFromWindow(token, 0)
+            // The viewer activity is a different window; a delayed
+            // second hide catches an IME that was still animating in.
+            Handler(Looper.getMainLooper()).postDelayed({
+                try { imm.hideSoftInputFromWindow(token, 0) } catch (_: Exception) { }
+            }, 250)
+        } catch (_: Exception) { }
+    }
 
     // F4: performance HUD state.
     private var hudView: TextView? = null
@@ -193,13 +235,16 @@ class ViewerOverlay(private val context: Context) {
             stalePanel = null
             wm.addView(fab, params)
             staleFab = fab
-            // Owner order 2026-12-19: NO round keyboard icons anywhere.
-            // The only keyboard toggle sits bottom-left, exactly over
-            // the viewer extra-keys bar KEYBOARD cell (the phone-IME
-            // icon, leftmost cell of 9 in RTL), rectangular like the
-            // bar cells, intercepting its touch so the phone keyboard
-            // never opens from there. Remove any stale button from a
-            // previous overlay instance first (duplicates stacked).
+            // Owner order 2026-12-19: the PC keyboard toggle sits
+            // bottom-left, exactly over the viewer extra-keys bar
+            // leftmost cell (of 9 in RTL), rectangular like the bar
+            // cells, intercepting every touch so the phone keyboard
+            // never opens from there. The bar itself no longer has
+            // a KEYBOARD/IME cell (ViewerPrefs replaces it with
+            // SPACE), so even an exposed strip cannot summon IME.
+            // The round circle above it is the viewer's own FAB and
+            // toggles this extra-keys bar shown/hidden. Remove any
+            // stale button from a previous overlay instance first.
             try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
             val kb = ImageView(context).apply {
                 setImageResource(R.drawable.ic_keyboard); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
@@ -210,16 +255,35 @@ class ViewerOverlay(private val context: Context) {
                 }
                 setPadding(dp(14), dp(6), dp(14), dp(6))
                 contentDescription = "PC keyboard"
-                setOnTouchListener { v,e -> if(e.actionMasked==MotionEvent.ACTION_UP) v.performClick(); true }
-                setOnClickListener { try{ val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0)}catch(_:Exception){}; pcKeyboard.toggle() }
+                setOnTouchListener { v, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
+                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    true
+                }
+                setOnClickListener { hidePhoneIme(); pcKeyboard.toggle(); hidePhoneIme() }
             }
-            val screenW = context.resources.displayMetrics.widthPixels
-            val kbParams = WindowManager.LayoutParams(screenW / 9, dp(42), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            val kbParams = WindowManager.LayoutParams(
+                currentScreenWidth() / 9, dp(48),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
                 x = 0
                 y = 0
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
-            try { wm.addView(kb, kbParams); keyboardButton = kb; staleKeyboardButton = kb } catch (_: Exception) {}
+            try {
+                wm.addView(kb, kbParams)
+                keyboardButton = kb
+                keyboardParams = kbParams
+                staleKeyboardButton = kb
+                try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
+                // Re-assert exact geometry after layout settles
+                // (orientation may still be flipping at show time).
+                kb.post { resizeKeyboardButton() }
+            } catch (_: Exception) {}
             fabView = fab
             fabParams = params
             shown = true
@@ -248,6 +312,8 @@ class ViewerOverlay(private val context: Context) {
 
     /** Hide the FAB and the panel. */
     fun hide() {
+        try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
+        keyboardParams = null
         pcKeyboard.hide()
         hideHud()
         ExternalDisplay.unregisterListener(context.applicationContext, displayListener)
