@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <FrameLayout
+        android:id="@+id/frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:layoutDirection="ltr"
+        android:paddingLeft="0dp"
+        android:paddingTop="0dp"
+        android:paddingRight="0dp"
+        android:paddingBottom="0dp"
+        android:background="@android:color/black">
+
+        <com.termux.x11.LorieView
+            android:id="@+id/lorieView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="visible"
+            android:layout_gravity="center" />
+
+        <LinearLayout
+            android:id="@+id/stub"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/black"
+            android:gravity="center_horizontal|center_vertical"
+            android:orientation="vertical"
+            android:visibility="visible">
+
+            <ImageView
+                android:id="@+id/mudif_logo"
+                android:layout_width="130dp"
+                android:layout_height="130dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/logo_mudif"
+                android:contentDescription="شعار مضيف"
+                tools:ignore="HardcodedText" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="20dp" />
+
+            <TextView
+                android:id="@+id/mudif_stub_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal|center_vertical"
+                android:text="سطح المكتب غير متصل"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                tools:ignore="HardcodedText" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="12dp" />
+
+            <TextView
+                android:id="@+id/mudif_stub_subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal|center_vertical"
+                android:text="اضغط تشغيل سطح المكتب لبدء النظام"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                tools:ignore="HardcodedText" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp" />
+
+            <Button
+                android:id="@+id/mudif_start_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#593BFE"
+                android:text="تشغيل سطح المكتب"
+                android:textColor="#FFFFFF"
+                tools:ignore="HardcodedText" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="10dp" />
+
+            <Button
+                android:id="@+id/mudif_back_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="رجوع"
+                tools:ignore="HardcodedText" />
+        </LinearLayout>
+
+
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/mouse_helper_visibility"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/mouse_bar_bg"
+        android:padding="4dp"
+        android:translationX="0px"
+        android:translationY="0px">
+
+        <ImageButton
+            android:id="@+id/button_visibility"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:layout_margin="2dp"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:background="@drawable/mouse_buttons"
+            android:src="@drawable/ic_mouse_left"
+            android:contentDescription="Stylus click mode"
+            tools:ignore="HardcodedText,PxUsage,SmallSp" />
+
+        <LinearLayout
+            android:id="@+id/mouse_helper_secondary_layer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:visibility="visible">
+
+            <ImageButton
+                android:id="@+id/button_left_click"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:src="@drawable/ic_mouse_left"
+                android:contentDescription="Left click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+
+            <ImageButton
+                android:id="@+id/button_middle_click"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:src="@drawable/ic_mouse_middle"
+                android:contentDescription="Middle click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+
+            <ImageButton
+                android:id="@+id/button_right_click"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:src="@drawable/ic_mouse_right"
+                android:contentDescription="Right click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/mouse_buttons"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center"
+        android:orientation="vertical"
+        android:background="@drawable/ic_mouse_body"
+        android:padding="4dp"
+        android:alpha="0.7"
+        android:translationX="0px"
+        android:translationY="0px">
+
+        <LinearLayout
+            android:id="@+id/mouse_buttons_secondary_layer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:visibility="visible">
+
+            <ImageButton
+                android:id="@+id/mouse_button_left_click"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:contentDescription="Left click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+
+            <ImageButton
+                android:id="@+id/mouse_button_middle_click"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:contentDescription="Middle click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+
+            <ImageButton
+                android:id="@+id/mouse_button_right_click"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:layout_margin="2dp"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/mouse_buttons"
+                android:contentDescription="Right click"
+                tools:ignore="HardcodedText,PxUsage,SmallSp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/mouse_buttons_position"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_gear"
+            android:contentDescription="Move or rotate mouse bar"
+            android:layout_gravity="center"
+            android:background="@drawable/mouse_buttons"
+            tools:ignore="HardcodedText,PxUsage,SmallSp" />
+    </LinearLayout>
+
+    <!-- Mudif glass bar: 38dp is the spec pill height (76px at density
+         2.0). NOTE: MainActivity.setTerminalToolbarView in the fork sets
+         this ViewPager height at runtime to 28dp per row, which overrides
+         this value; the live pill is 56px tall until that fork value
+         becomes 38dp per row. -->
+    <androidx.viewpager.widget.ViewPager
+        android:id="@+id/terminal_toolbar_view_pager"
+        android:visibility="gone"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="#D81E1433"
+        android:layout_gravity="bottom|center"/>
+
+    <!-- p171: app resource override of the termux-x11 fork layout.
+         Owner order: no round keyboard icon anywhere. The fork
+         MainActivity still looks this id up and attaches a listener,
+         so the view stays in the layout but gone; the bottom-left
+         rectangular PC keyboard button is the only keyboard toggle. -->
+    <ImageButton
+        android:id="@+id/mudif_keyboard_fab"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="72dp"
+        android:background="@drawable/mudif_fab_bg"
+        android:src="@drawable/ic_extra_key_keyboard"
+        android:scaleType="fitCenter"
+        android:padding="12dp"
+        android:visibility="gone"
+        android:contentDescription="Keyboard" />
+
+    <View
+        android:id="@+id/activity_termux_bottom_space_view"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@android:color/transparent"
+        android:layout_gravity="bottom|center" />
+</FrameLayout>
