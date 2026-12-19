@@ -171,6 +171,9 @@ class MudifKeyboardView @JvmOverloads constructor(
         for ((rowIndex, row) in rows.withIndex()) {
             val rowView = LinearLayout(context).apply {
                 orientation = HORIZONTAL
+                // Exact proportional split of the container:
+                // weightSum is the row total, every key width 0.
+                weightSum = row.sumOf { it.weight.toDouble() }.toFloat()
                 layoutParams = LayoutParams(
                     LayoutParams.MATCH_PARENT, dp(keyHeightDp)
                 ).apply {
@@ -203,6 +206,11 @@ class MudifKeyboardView @JvmOverloads constructor(
             // get a smaller size so they fit on one line.
             textSize = if (key.label.length > 2) 13f else 18f
             setSingleLine(true); includeFontPadding=false; minHeight=0; minimumHeight=0; setPadding(0,0,0,0)
+            // No intrinsic minimum may widen a key past its
+            // weighted share (portrait share is ~21dp at 360dp).
+            minWidth = 0; minimumWidth = 0
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(8, 18, 1, TypedValue.COMPLEX_UNIT_DIP)
             isFocusable = false
             isFocusableInTouchMode = false
             // Tag: refreshHighlights() needs to know whether this
