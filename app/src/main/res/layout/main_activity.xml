@@ -263,10 +263,12 @@
         android:background="#D81E1433"
         android:layout_gravity="bottom|center"/>
 
-    <!-- Owner order 2026-12-19: restore this round keyboard circle.
-         The fork MainActivity listener on this id toggles the bottom
-         extra-keys bar shown/hidden. The separate bottom-left
-         rectangular overlay button remains the PC keyboard toggle. -->
+    <!-- Option A (owner choice 2026-12-19): this big round circle
+         obstructed the desktop, so it is gone. Its function
+         (toggle the bottom extra-keys bar) moved into the tiny
+         collapsible left-edge tab in ViewerOverlay. The view stays
+         in the layout because the fork MainActivity looks the id
+         up; gone is safe (p171 proved it). -->
     <ImageButton
         android:id="@+id/mudif_keyboard_fab"
         android:layout_width="56dp"
@@ -278,7 +280,7 @@
         android:src="@drawable/ic_extra_key_keyboard"
         android:scaleType="fitCenter"
         android:padding="12dp"
-        android:visibility="visible"
+        android:visibility="gone"
         android:contentDescription="Toggle extra keys bar" />
 
     <View
