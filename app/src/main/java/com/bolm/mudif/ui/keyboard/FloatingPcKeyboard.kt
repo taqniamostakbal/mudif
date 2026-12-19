@@ -49,15 +49,27 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     /** Force width/position inside the CURRENT screen. Runs after
      *  the saved size is applied (post-addView) and on rotation,
      *  so a retained oversized width can never clip keys. */
+    /** Real current screen px from WindowManager, never the
+     *  activity metrics: the viewer activity handles orientation
+     *  itself and its metrics can stay landscape (1280) while
+     *  the screen is portrait (720), which kept an ~855px
+     *  window clipped on the rig despite the clamp. */
+    private fun screenW(): Int =
+        if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width()
+        else context.resources.displayMetrics.widthPixels
+    private fun screenH(): Int =
+        if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.height()
+        else context.resources.displayMetrics.heightPixels
+
     private fun clampToScreen() {
         val p = params ?: return
-        val dm = context.resources.displayMetrics
-        val portrait = dm.heightPixels > dm.widthPixels
-        val maxW = (dm.widthPixels * 0.96f).toInt()
+        val sw = screenW(); val sh = screenH()
+        val portrait = sh > sw
+        val maxW = (sw * 0.96f).toInt()
         p.width = p.width.coerceIn(minOf(dp(280), maxW), maxW)
-        p.x = p.x.coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0))
+        p.x = p.x.coerceIn(0, (sw - p.width).coerceAtLeast(0))
         val estH = dp(36 + 30 + 6 * keys.keyHeightDp + 16)
-        p.y = p.y.coerceIn(0, (dm.heightPixels - estH).coerceAtLeast(0))
+        p.y = p.y.coerceIn(0, (sh - estH).coerceAtLeast(0))
         keys.keyHeightDp = if (portrait) 34 else 42
         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
     }
@@ -92,22 +104,25 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0E0A1F"))
             addView(header, LinearLayout.LayoutParams(-1, dp(36)))
-            addView(body)
+            // MATCH_PARENT, never wrap: a wrap body measures the
+            // keys at intrinsic width, wider than the clamped
+            // window, and the right keys clip in portrait.
+            addView(body, LinearLayout.LayoutParams(-1, -2))
         }
-        val dm = context.resources.displayMetrics
-        val portrait = dm.heightPixels > dm.widthPixels
+        val sw = screenW(); val sh = screenH()
+        val portrait = sh > sw
         keys.keyHeightDp = if (portrait) 34 else 42
-        val defW = if (portrait) (dm.widthPixels * 0.94f).toInt() else minOf(dp(680), (dm.widthPixels * 0.72f).toInt())
-        val maxW = (dm.widthPixels * 0.96f).toInt()
+        val defW = if (portrait) (sw * 0.94f).toInt() else minOf(dp(680), (sw * 0.72f).toInt())
+        val maxW = (sw * 0.96f).toInt()
         val w = prefs.getInt(if (portrait) "wp3" else "wl3", defW).coerceIn(minOf(dp(280), maxW), maxW)
         val estH = dp(36 + 30 + 6 * keys.keyHeightDp + 16)
         params = WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = prefs.getInt(if (portrait) "xp3" else "xl3", ((dm.widthPixels - w) / 2).coerceAtLeast(0))
-                .coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
-            y = prefs.getInt(if (portrait) "yp3" else "yl3", (dm.heightPixels - estH).coerceAtLeast(0))
-                .coerceIn(0, (dm.heightPixels - estH).coerceAtLeast(0))
+            x = prefs.getInt(if (portrait) "xp3" else "xl3", ((sw - w) / 2).coerceAtLeast(0))
+                .coerceIn(0, (sw - w).coerceAtLeast(0))
+            y = prefs.getInt(if (portrait) "yp3" else "yl3", (sh - estH).coerceAtLeast(0))
+                .coerceIn(0, (sh - estH).coerceAtLeast(0))
         }
         applyState()
         try { wm.addView(root, params) } catch (_: Exception) { root = null; return }
@@ -115,6 +130,13 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         // Clamp AFTER the saved size is applied and laid out:
         // saved/retained size must never exceed this screen.
         root?.post { clampToScreen() }
+        // Rotation while shown: the activity handles orientation
+        // itself, so also clamp from layout whenever the window
+        // is wider than the current screen allows.
+        root?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val p = params
+            if (p != null && p.width > (screenW() * 0.96f).toInt()) clampToScreen()
+        }
     }
 
     fun hide() {
@@ -138,9 +160,8 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                     val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
                     if (kotlin.math.abs(mx) > dp(5) || kotlin.math.abs(my) > dp(5)) moved = true
                     params?.let { p ->
-                        val dm = context.resources.displayMetrics
-                        p.x = (sx + mx).coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0))
-                        p.y = (sy + my).coerceIn(0, (dm.heightPixels - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
+                        p.x = (sx + mx).coerceIn(0, (screenW() - p.width).coerceAtLeast(0))
+                        p.y = (sy + my).coerceIn(0, (screenH() - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
                 }
@@ -157,11 +178,10 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                 MotionEvent.ACTION_DOWN -> { dx = e.rawX; sw = params?.width ?: dp(360); true }
                 MotionEvent.ACTION_MOVE -> {
                     params?.let { p ->
-                        val dm = context.resources.displayMetrics
-                        p.width = (sw + (e.rawX - dx).toInt()).coerceIn(minOf(dp(280), dm.widthPixels), (dm.widthPixels - p.x).coerceAtLeast(minOf(dp(280), dm.widthPixels)))
+                        p.width = (sw + (e.rawX - dx).toInt()).coerceIn(minOf(dp(280), screenW()), (screenW() - p.x).coerceAtLeast(minOf(dp(280), screenW())))
                         // Height follows width: scale rows proportionally.
-                        keys.keyHeightDp = (42f * p.width / minOf(dp(680), dm.widthPixels)).toInt().coerceIn(30, 56)
-                        p.x = p.x.coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0)); p.y = p.y.coerceIn(0, (dm.heightPixels - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
+                        keys.keyHeightDp = (42f * p.width / minOf(dp(680), screenW())).toInt().coerceIn(30, 56)
+                        p.x = p.x.coerceIn(0, (screenW() - p.width).coerceAtLeast(0)); p.y = p.y.coerceIn(0, (screenH() - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
                 }
@@ -171,7 +191,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         }
     }
 
-    private fun save() { params?.let { val dm = context.resources.displayMetrics; val portrait = dm.heightPixels > dm.widthPixels; val maxW = (dm.widthPixels * 0.96f).toInt(); prefs.edit().putInt(if (portrait) "xp3" else "xl3", it.x.coerceIn(0, (dm.widthPixels - it.width).coerceAtLeast(0))).putInt(if (portrait) "yp3" else "yl3", it.y).putInt(if (portrait) "wp3" else "wl3", it.width.coerceAtMost(maxW)).apply() } }
+    private fun save() { params?.let { val portrait = screenH() > screenW(); val maxW = (screenW() * 0.96f).toInt(); prefs.edit().putInt(if (portrait) "xp3" else "xl3", it.x.coerceIn(0, (screenW() - it.width).coerceAtLeast(0))).putInt(if (portrait) "yp3" else "yl3", it.y).putInt(if (portrait) "wp3" else "wl3", it.width.coerceAtMost(maxW)).apply() } }
     private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_DARK)
     private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
 
