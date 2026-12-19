@@ -329,9 +329,8 @@ object RootfsManager {
             // <external-files>/mudif-shared dir appears in the guest
             // as /mnt/mudif-shared (and /root/shared). Both the boot
             // session and every one-shot see the same files.
-            "--bind=" + sharedDir(context).absolutePath + ":" + SHARED_GUEST_PATH,
-            "-w", "/root"
-        )
+            "--bind=" + sharedDir(context).absolutePath + ":" + SHARED_GUEST_PATH
+        ) + procStubBinds(context, rootfs) + listOf("-w", "/root")
     }
 
     /** Alpine convenience: proot argv for the Alpine rootfs. */
@@ -683,6 +682,43 @@ object RootfsManager {
      * /data and without /dev/fd, and sys/.empty (the SELinux-hiding
      * stub) does not exist either. Non-fatal if it fails.
      */
+
+    // p163 root cause, verified from LibreOffice source
+    // desktop/unx/source/start.c system_checks():
+    // stat("/proc/version") != 0 -> "/proc not mounted", exit(1).
+    // Android SELinux denies /proc/version (and stat/loadavg/
+    // uptime/vmstat) to untrusted_app as side-channel leaks, so
+    // the whole-/proc bind is present but that one stat fails on
+    // owner ARM while the emulator rig allows it. proot-distro
+    // solves exactly this with generated fake files bound over
+    // the blocked entries; Mudif deferred those stubs in P5.22.
+    // Bind order: after --bind=/proc:/proc, so stubs overlay.
+    private fun procStubBinds(context: Context, rootfs: File): List<String> {
+        val stubs = linkedMapOf(
+            "version" to "Linux version 6.17.0 (mudif) #1 SMP PREEMPT\n",
+            "stat" to "cpu  0 0 0 0 0 0 0 0 0 0\ncpu0 0 0 0 0 0 0 0 0 0 0\nintr 0\nctxt 0\nbtime 0\nprocesses 0\nprocs_running 1\nprocs_blocked 0\n",
+            "loadavg" to "0.00 0.00 0.00 1/1 1\n",
+            "uptime" to "0.00 0.00\n",
+            "vmstat" to "nr_free_pages 0\nnr_inactive_anon 0\nnr_active_anon 0\n",
+            "sys/kernel/cap_last_cap" to "40\n",
+            "sys/fs/inotify/max_user_watches" to "65536\n"
+        )
+        val out = mutableListOf<String>()
+        try {
+            val dir = File(context.filesDir, "proc_fakes")
+            for ((name, content) in stubs) {
+                val host = File(dir, name)
+                host.parentFile?.mkdirs()
+                if (!host.exists() || host.readText() != content) host.writeText(content)
+                val target = File(rootfs, "proc/$name")
+                target.parentFile?.mkdirs()
+                if (!target.exists()) target.createNewFile()
+                out.add("--bind=" + host.absolutePath + ":/proc/" + name)
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
     private fun ensureBootBindTargets(rootfs: File) {
         try {
             // p154: owner ARM LibreOffice died with "/proc not
