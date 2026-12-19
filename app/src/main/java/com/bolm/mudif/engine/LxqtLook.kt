@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p92"
+    const val MARKER_VERSION = "p186"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -825,10 +825,7 @@ object LxqtLook {
                         .outputStream().use { out -> input.copyTo(out) }
                 }
             }
-            context.assets.open("mudif-cli/mudif-widget.py").use { input ->
-                File(rootfs, "usr/local/bin/mudif-widget.py").apply { parentFile?.mkdirs() }
-                    .outputStream().use { out -> input.copyTo(out) }
-            }
+            File(rootfs, "usr/local/bin/mudif-widget.py").delete()
             context.assets.open(WALLPAPER_CALM_ASSET).use { input ->
                 File(backgrounds, "mudif-wallpaper-calm.png").outputStream().use { out ->
                     input.copyTo(out)
@@ -1812,7 +1809,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
             if (!overrides.exists()) return
             val settings = parseUserSettings(overrides.readText())
             // pcmanfm [Desktop]: Wallpaper (allowlist: the six
-            // staged paths), DesktopIconSize (48..128), HideItems.
+            // staged paths), DesktopIconSize (24..128), HideItems.
             val desktop = settings["pcmanfm-Desktop"] ?: emptyMap()
             val pcmanfmFile = File(rootfs, "root/.config/pcmanfm-qt/lxqt/settings.conf")
             if (pcmanfmFile.exists()) {
@@ -1844,7 +1841,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
                     }
                 }
                 desktop["DesktopIconSize"]?.toIntOrNull()?.let { n ->
-                    if (n in 48..128) {
+                    if (n in 24..128) {
                         text = setIniKey(text, "Desktop", "DesktopIconSize", n.toString())
                         changed = true
                     } else {
@@ -2090,7 +2087,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
         // dead key, never read, no deletion mechanism).
         val panel1Keys = linkedMapOf(
             "panelSize" to scale.panelPx.toString(),
-            "iconSize" to "36"
+            "iconSize" to "22"
         )
         // P14: the reference panel layout (mockups, mirrored for
         // RTL). Removed from the P13 list: showdesktop,
