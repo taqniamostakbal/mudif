@@ -86,6 +86,7 @@ class ViewerOverlay(private val context: Context) {
     private var tabCollapsedView: View? = null
     private var tabExpandedView: View? = null
     private val pcKeyboard = FloatingPcKeyboard(context)
+    private val desktopShell = DesktopShell(context)
     private var pillBar: View? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillVisible = true
@@ -120,7 +121,7 @@ class ViewerOverlay(private val context: Context) {
     private fun resizePillBar() {
         val bar = pillBar ?: return
         val p = pillParams ?: return
-        p.width = pillWidth(); p.height = dp(40); p.x = dp(12); p.y = dp(8)
+        p.width = pillWidth(); p.height = dp(40); p.x = dp(12); p.y = dp(54)
         try { wm.updateViewLayout(bar, p) } catch (_: Exception) { }
     }
 
@@ -464,7 +465,7 @@ class ViewerOverlay(private val context: Context) {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
-                x = dp(12); y = dp(8)
+                x = dp(12); y = dp(54)
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
             try {
@@ -475,6 +476,7 @@ class ViewerOverlay(private val context: Context) {
             } catch (_: Exception) {}
             fabView = fab
             fabParams = params
+            desktopShell.show()
             shown = true
             // F8 half A: notice a presentation display appearing or
             // disappearing while the viewer is open (plug / unplug,
@@ -504,6 +506,7 @@ class ViewerOverlay(private val context: Context) {
         try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
         pillParams = null
         pcKeyboard.hide()
+        desktopShell.hide()
         hideHud()
         ExternalDisplay.unregisterListener(context.applicationContext, displayListener)
         displayListener = null

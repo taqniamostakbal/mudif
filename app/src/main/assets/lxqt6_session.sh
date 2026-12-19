@@ -226,4 +226,10 @@ gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cac
 pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
+# Mudif shell replaces pcmanfm desktop icons + LXQt panel
+# (owner order 2026-12-19): keep window manager/session only.
+( for i in 1 2 3 4 5 6 7 8 9 10; do sleep 2
+    pkill -f "pcmanfm-qt --desktop" 2>/dev/null
+    pkill -x lxqt-panel 2>/dev/null
+  done ) &
 wait "$(cat /tmp/mudif-lxqt6.pid)"
