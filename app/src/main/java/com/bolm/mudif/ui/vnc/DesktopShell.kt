@@ -11,21 +11,29 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.GuestSession
+import com.bolm.mudif.ui.store.ProgramStore
+import com.bolm.mudif.ui.store.StoreCatalog
+import com.bolm.mudif.ui.store.StoreIconLoader
+import com.bolm.mudif.ui.store.StoreProgram
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Mudif desktop shell (owner order 2026-12-19): our own overlay
- * replacing pcmanfm desktop icons and the LXQt panel, drawn to
- * the approved sample exactly: one right icon column with small
- * Arabic labels, bottom taskbar with centred start/pinned/search,
- * clock+date right, language left, and a Windows-classic start
- * panel (search, pinned grid, recommended, user/power). Guest
- * apps launch through the live session; terminal is qterminal.
+ * replacing pcmanfm desktop icons and the LXQt panel.
+ *
+ * Real installed programs only: the column, taskbar pinned row
+ * and start grid are built from the store catalog filtered by
+ * ProgramStore.batchStatus (dpkg truth), with each program's
+ * real store-icons PNG. No generic glyphs, no invented pinned
+ * apps: when nothing is installed (or the check fails) those
+ * surfaces stay empty instead of showing fake programs.
  */
 class DesktopShell(private val context: Context) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -34,7 +42,8 @@ class DesktopShell(private val context: Context) {
     private var taskbar: View? = null
     private var startPanel: View? = null
     private var clockView: TextView? = null
-    private var runningDot: View? = null
+    private var installed: List<StoreProgram> = emptyList()
+    private val runningDots = HashMap<String, View>()
 
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
     private fun screenW() = if (Build.VERSION.SDK_INT >= 30) {
@@ -52,69 +61,62 @@ class DesktopShell(private val context: Context) {
             if (stroke != 0) setStroke(dp(1), stroke)
         }
 
-    private fun launch(cmd: String) {
+    private fun launchProgram(p: StoreProgram) {
+        val cmd = when {
+            p.method == "win32" -> ProgramStore.win32LaunchCommand(p)
+            p.binary.isNullOrBlank() -> return
+            else -> {
+                val flags = p.flags?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
+                val run = p.runAs?.takeIf { it.isNotBlank() }
+                    ?.let { "runuser -u $it -- " } ?: ""
+                "$run${p.binary}$flags"
+            }
+        }
         try {
             GuestSession.sendCommand(
                 "DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 " +
                     "nohup $cmd >/tmp/mudif-shell.log 2>&1 &")
         } catch (_: Exception) { }
-        runningDot?.visibility = View.VISIBLE
+        runningDots[p.id]?.visibility = View.VISIBLE
     }
 
-    private data class Item(val glyph: String, val label: String,
-                            val color: Int, val cmd: String)
+    private fun launchGuest(cmd: String) {
+        try {
+            GuestSession.sendCommand(
+                "DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 " +
+                    "nohup $cmd >/tmp/mudif-shell.log 2>&1 &")
+        } catch (_: Exception) { }
+    }
 
-    private val desktopItems = listOf(
-        Item("▦", "حاسبي", 0xFF3B82F6.toInt(), "pcmanfm-qt /root"),
-        Item("▤", "المنزل", 0xFFF59E0B.toInt(), "pcmanfm-qt /root"),
-        Item("▤", "المستندات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Documents"),
-        Item("▧", "الصور", 0xFF8B5CF6.toInt(), "pcmanfm-qt /root/Pictures"),
-        Item("♪", "الموسيقى", 0xFFEC4899.toInt(), "pcmanfm-qt /root/Music"),
-        Item("▤", "التنزيلات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Downloads"),
-        Item("◎", "Firefox", 0xFFF97316.toInt(), "firefox-esr"),
-        Item("♻", "سلة المهملات", 0xFF64748B.toInt(), "pcmanfm-qt trash:///"),
-        Item("▭", "قرص محلي", 0xFF94A3B8.toInt(), "pcmanfm-qt /")
-    )
-
-    private val pinned = listOf(
-        Item(">_", "الطرفية", 0xFF1F2937.toInt(), "qterminal"),
-        Item("▤", "ملفات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root"),
-        Item("◎", "Firefox", 0xFFF97316.toInt(), "firefox-esr"),
-        Item("▦", "المتجر", 0xFF593BFE.toInt(), "mudif-store"),
-        Item("⚙", "الإعدادات", 0xFF64748B.toInt(), "lxqt-config"),
-        Item("▭", "Writer", 0xFF2563EB.toInt(), "libreoffice --writer"),
-        Item("▦", "Calc", 0xFF16A34A.toInt(), "libreoffice --calc"),
-        Item("▧", "الصور", 0xFF8B5CF6.toInt(), "pcmanfm-qt /root/Pictures"),
-        Item("♪", "الموسيقى", 0xFFEC4899.toInt(), "pcmanfm-qt /root/Music"),
-        Item("▶", "الفيديو", 0xFFEF4444.toInt(), "vlc"),
-        Item("▤", "المستندات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Documents"),
-        Item("▤", "التنزيلات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Downloads"),
-        Item("✚", "حاسبة", 0xFF0EA5E9.toInt(), "galculator"),
-        Item("◐", "GIMP", 0xFF475569.toInt(), "gimp"),
-        Item("▭", "المنزل", 0xFFF59E0B.toInt(), "pcmanfm-qt /root"),
-        Item("♻", "المهملات", 0xFF64748B.toInt(), "pcmanfm-qt trash:///"),
-        Item("⚙", "النظام", 0xFF593BFE.toInt(), "lxqt-config"),
-        Item(">_", "Shell", 0xFF111827.toInt(), "qterminal")
-    )
-
-    private fun iconCell(item: Item, iconDp: Int, labelSp: Float): LinearLayout =
+    /** Real icon cell: the program's own store-icons PNG only.
+     *  A missing PNG hides the cell, never a generic substitute. */
+    private fun iconCell(p: StoreProgram, iconDp: Int, labelSp: Float,
+                         darkLabel: Boolean = false): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(2), dp(3), dp(2), dp(3))
-            addView(TextView(context).apply {
-                text = item.glyph; gravity = Gravity.CENTER
-                setTextColor(Color.WHITE); textSize = iconDp * 0.42f
-                background = rounded(item.color, 8)
+            val img = ImageView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp))
-            })
+            }
+            addView(img)
+            StoreIconLoader.load(context, p.icon, iconDp, img) { bmp ->
+                if (bmp != null) img.setImageBitmap(bmp)
+                else visibility = View.GONE
+            }
             addView(TextView(context).apply {
-                text = item.label; gravity = Gravity.CENTER; maxLines = 2
-                setTextColor(Color.WHITE); textSize = labelSp; typeface = android.graphics.Typeface.DEFAULT_BOLD
-                background = rounded(0x66000000, 6); setPadding(dp(4), 0, dp(4), 0)
-                setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt())
+                text = p.displayName(context); gravity = Gravity.CENTER; maxLines = 2
+                textSize = labelSp
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                if (darkLabel) {
+                    setTextColor(0xFF1E1B3A.toInt())
+                } else {
+                    setTextColor(Color.WHITE)
+                    background = rounded(0x66000000, 6); setPadding(dp(4), 0, dp(4), 0)
+                    setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt())
+                }
             })
-            setOnClickListener { launch(item.cmd); hideStart() }
+            setOnClickListener { launchProgram(p); hideStart() }
         }
 
     private fun overlayParams(w: Int, h: Int, gravity: Int, x: Int, y: Int) =
@@ -127,19 +129,56 @@ class DesktopShell(private val context: Context) {
 
     fun show() {
         if (column != null) return
-        // Right icon column, sample order, small labels.
+        buildSurfaces()
+        // Real installed state in background (dpkg truth), then
+        // rebuild column/taskbar with only installed programs.
+        val appCtx = context.applicationContext
+        Thread {
+            val found = try {
+                if (!DebianSystem.isReady(appCtx)) emptyList()
+                else {
+                    val catalog = StoreCatalog.load(appCtx)
+                        .filter { !it.binary.isNullOrBlank() || it.method == "win32" }
+                    val states = ProgramStore.batchStatus(appCtx, catalog)
+                    if (states == null) emptyList()
+                    else catalog.filter { states[it.id] == true }
+                }
+            } catch (_: Exception) { emptyList() }
+            handler.post {
+                if (column == null) return@post
+                installed = found
+                hideSurfaces()
+                buildSurfaces()
+            }
+        }.start()
+    }
+
+    private fun hideSurfaces() {
+        hideStart()
+        try { column?.let { wm.removeView(it) } } catch (_: Exception) { }
+        try { taskbar?.let { wm.removeView(it) } } catch (_: Exception) { }
+        column = null; taskbar = null; clockView = null
+        runningDots.clear()
+    }
+
+    private fun buildSurfaces() {
+        // Right icon column: installed programs only, capped so
+        // the column never runs under the pill/taskbar.
+        val hDp = (screenH() / context.resources.displayMetrics.density).toInt()
+        val maxItems = ((hDp - 120) / 56).coerceAtLeast(0)
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            desktopItems.forEach { addView(iconCell(it, 30, 9.5f)) }
+            installed.take(maxItems).forEach { addView(iconCell(it, 30, 9.5f)) }
         }
         try {
             wm.addView(col, overlayParams(dp(76), WindowManager.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.RIGHT, dp(6), dp(4)))
             column = col
         } catch (_: Exception) { }
-        // Bottom taskbar: language left, centred start/pinned/search,
-        // tray + clock/date right. Running app = purple underline.
+        // Bottom taskbar: language left, centred start/pinned/search
+        // (pinned = first installed programs, real icons),
+        // tray + clock/date right. Running = purple underline.
         val bar = LinearLayout(context).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.HORIZONTAL
@@ -156,25 +195,27 @@ class DesktopShell(private val context: Context) {
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(36))
                 setOnClickListener { toggleStart() }
             })
-            pinned.take(5).forEach { item ->
+            installed.take(5).forEach { p ->
                 val cell = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    addView(TextView(context).apply {
-                        text = item.glyph; gravity = Gravity.CENTER; textSize = 13f
-                        setTextColor(Color.WHITE)
-                        background = rounded(item.color, 7)
+                    val img = ImageView(context).apply {
                         layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-                    })
+                    }
+                    addView(img)
+                    StoreIconLoader.load(context, p.icon, 28, img) { bmp ->
+                        if (bmp != null) img.setImageBitmap(bmp)
+                        else visibility = View.GONE
+                    }
                     val dot = View(context).apply {
                         background = rounded(0xFF593BFE.toInt(), 2)
                         layoutParams = LinearLayout.LayoutParams(dp(16), dp(3))
                             .apply { topMargin = dp(2) }
                         visibility = View.INVISIBLE
                     }
-                    if (item.label == "الطرفية") runningDot = dot
+                    runningDots[p.id] = dot
                     addView(dot)
                     layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                    setOnClickListener { launch(item.cmd) }
+                    setOnClickListener { launchProgram(p) }
                 }
                 addView(cell)
             }
@@ -184,7 +225,7 @@ class DesktopShell(private val context: Context) {
                 background = rounded(0xFFF1F0FA.toInt(), 14, 0xFFE2E0F5.toInt())
                 layoutParams = LinearLayout.LayoutParams(dp(110), dp(30))
                     .apply { leftMargin = dp(6) }
-                setOnClickListener { launch("lxqt-runner") }
+                setOnClickListener { launchGuest("lxqt-runner") }
             })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             addView(TextView(context).apply {
@@ -233,34 +274,37 @@ class DesktopShell(private val context: Context) {
                 background = rounded(0xFFF1F0FA.toInt(), 16, 0xFFE2E0F5.toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
-                setOnClickListener { launch("lxqt-runner"); hideStart() }
+                setOnClickListener { launchGuest("lxqt-runner"); hideStart() }
             })
             addView(TextView(context).apply {
                 text = "مثبتة"; textSize = 13f
                 setTextColor(0xFF1E1B3A.toInt())
                 setPadding(0, dp(12), 0, dp(4))
             })
-            addView(GridLayout(context).apply {
-                columnCount = 6
-                pinned.forEach { val c = iconCell(it, 36, 9.5f); c.layoutParams = GridLayout.LayoutParams().apply { width = (minOf(dp(560), screenW() - dp(32)) - dp(36)) / 6 }; addView(c) }
-            })
-            addView(TextView(context).apply {
-                text = "موصى به"; textSize = 13f
-                setTextColor(0xFF1E1B3A.toInt())
-                setPadding(0, dp(10), 0, dp(4))
-            })
-            addView(TextView(context).apply {
-                text = "المستندات          التنزيلات          الصور          الموسيقى"
-                textSize = 11f; setTextColor(0xFF475569.toInt())
-                setOnClickListener { launch("pcmanfm-qt /root/Documents"); hideStart() }
-            })
+            if (installed.isEmpty()) {
+                addView(TextView(context).apply {
+                    text = "لا برامج مثبتة بعد"; textSize = 11f
+                    setTextColor(0xFF475569.toInt())
+                })
+            } else {
+                addView(GridLayout(context).apply {
+                    columnCount = 6
+                    installed.take(18).forEach {
+                        val c = iconCell(it, 36, 9.5f, darkLabel = true)
+                        c.layoutParams = GridLayout.LayoutParams().apply {
+                            width = (minOf(dp(560), screenW() - dp(32)) - dp(36)) / 6
+                        }
+                        addView(c)
+                    }
+                })
+            }
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(14), 0, 0)
                 addView(TextView(context).apply {
-                    text = "⚙   ⏻"; textSize = 16f; setTextColor(0xFF593BFE.toInt())
-                    setOnClickListener { launch("lxqt-config"); hideStart() }
+                    text = "⏻"; textSize = 16f; setTextColor(0xFF593BFE.toInt())
+                    setOnClickListener { hideStart() }
                 })
                 addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(TextView(context).apply {
@@ -270,20 +314,16 @@ class DesktopShell(private val context: Context) {
             })
         }
         val w = minOf(dp(560), screenW() - dp(32))
-        // dp vs px: cap height in dp (taskbar 46 + pill 40 + gaps)
         val hDp = minOf(430, (screenH() / context.resources.displayMetrics.density).toInt() - 160)
         val h = dp(hDp.coerceAtLeast(240))
         try {
             wm.addView(panel, overlayParams(w, h,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(102)) // above pill bar)
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(102)))
             startPanel = panel
         } catch (_: Exception) { }
     }
 
     fun hide() {
-        hideStart()
-        try { column?.let { wm.removeView(it) } } catch (_: Exception) { }
-        try { taskbar?.let { wm.removeView(it) } } catch (_: Exception) { }
-        column = null; taskbar = null; clockView = null; runningDot = null
+        hideSurfaces()
     }
 }
