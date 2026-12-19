@@ -55,12 +55,12 @@ data class DesktopScale(
 object DesktopScaleCalculator {
     const val MIN_GUEST_HEIGHT = 480
     const val MAX_GUEST_HEIGHT = 720
-    const val MIN_FONT_PT = 11
-    const val MAX_FONT_PT = 20
-    const val MIN_PANEL_PX = 48
-    const val MAX_PANEL_PX = 80
-    const val MIN_ICON_PX = 64
-    const val MAX_ICON_PX = 128
+    const val MIN_FONT_PT = 9
+    const val MAX_FONT_PT = 14
+    const val MIN_PANEL_PX = 32
+    const val MAX_PANEL_PX = 40
+    const val MIN_ICON_PX = 28
+    const val MAX_ICON_PX = 36
     const val MIN_TERMINAL_PT = 13
     const val MAX_TERMINAL_PT = 22
     const val MIN_OPENBOX_PADDING = 4
@@ -78,11 +78,11 @@ object DesktopScaleCalculator {
             .coerceIn(MIN_GUEST_HEIGHT, MAX_GUEST_HEIGHT)
         val guestW = roundEven(guestH * longSide.toDouble() / shortSide)
         val scale = shortSide.toFloat() / guestH
-        val fontPt = (0.0886f * dpi / scale).roundToInt()
+        val fontPt = (0.062f * dpi / scale).roundToInt()
             .coerceIn(MIN_FONT_PT, MAX_FONT_PT)
-        val panelPx = (0.315f * dpi / scale).roundToInt()
+        val panelPx = (0.16f * dpi / scale).roundToInt()
             .coerceIn(MIN_PANEL_PX, MAX_PANEL_PX)
-        val iconPx = (0.472f * dpi / scale).roundToInt()
+        val iconPx = (0.14f * dpi / scale).roundToInt()
             .coerceIn(MIN_ICON_PX, MAX_ICON_PX)
         val terminalPt = (fontPt + 2).coerceIn(MIN_TERMINAL_PT, MAX_TERMINAL_PT)
         val openboxPadding = (fontPt * 0.35f).roundToInt()
