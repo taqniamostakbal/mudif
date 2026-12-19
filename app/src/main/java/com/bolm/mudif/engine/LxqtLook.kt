@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p189"
+    const val MARKER_VERSION = "p191"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -2126,7 +2126,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
         // group needs the still-open section 9 decision (pinned
         // favorites vs live task buttons), so it is NOT redesigned
         // here.
-        val pluginsList = "mainmenu, customcommand, quicklaunch, spacer, taskbar, tray, statusnotifier, mount, volume, spacer2, worldclock"
+        val pluginsList = "worldclock, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2"
         // p90 (polish spec section 5): the clock shows the time
         // stacked over the date (Deepin reference), not the time
         // alone. The worldclock plugin's date is off by default
@@ -2466,7 +2466,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
         // real lxqt-runner) + window title beside icon. Appended
         // sections: QSettings last value wins.
         out.append("[customcommand]\ntype=customcommand\ncommand=echo \uD83D\uDD0D ابحث هنا...\nclick=lxqt-runner\n")
-        out.append("[taskbar]\ntype=taskbar\nbuttonStyle=2\nmaxButtonWidth=180\n")
+        out.append("[taskbar]\ntype=taskbar\nbuttonStyle=0\nmaxButtonWidth=180\n")
         return out.toString().trimEnd() + "\n"
     }
 
