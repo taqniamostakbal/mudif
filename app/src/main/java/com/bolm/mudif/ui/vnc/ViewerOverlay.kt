@@ -133,7 +133,15 @@ class ViewerOverlay(private val context: Context) {
                          onClick: (TextView) -> Unit): TextView =
         TextView(context).apply {
             text = label; maxLines = 1; gravity = Gravity.CENTER
-            textSize = if (purple) 12f else 12f
+            ellipsize = null; includeFontPadding = false
+            setPadding(dp(2), 0, dp(2), 0)
+            textSize = 12f
+            if (purple && Build.VERSION.SDK_INT >= 26) {
+                // Full "PC Keyboard" label must never clip: shrink
+                // the glyphs on narrow screens instead of ellipsizing.
+                setAutoSizeTextTypeUniformWithConfiguration(
+                    9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(if (purple) 0xFFFFFFFF.toInt() else 0xFF23233A.toInt())
             if (purple) background = android.graphics.drawable.GradientDrawable().apply {
@@ -177,7 +185,7 @@ class ViewerOverlay(private val context: Context) {
                 setStroke(dp(1), 0xFFD8DAE3.toInt())
             }
         }
-        bar.addView(pillCell("⌨ PC Keyboard", 1.9f, purple = true) { pcKeyboard.toggle() })
+        bar.addView(pillCell("⌨ PC Keyboard", 2.6f, purple = true) { pcKeyboard.toggle() })
         bar.addView(pillCell("ESC", 1f) { sendBarKey("Escape") })
         bar.addView(pillCell("TAB", 1f) { sendBarKey("Tab") })
         altCell = pillCell("ALT", 1f) { stickyAlt = !stickyAlt; paintSticky() }
@@ -258,14 +266,16 @@ class ViewerOverlay(private val context: Context) {
         val collapsed = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = tabBackground(0xFF593BFE.toInt())
+            background = tabBackground(0xFFF7F7FC.toInt())
+            elevation = dp(4).toFloat()
             contentDescription = "Mudif controls"
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_controls)
+                setColorFilter(0xFF593BFE.toInt())
                 layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
             })
             addView(TextView(context).apply {
-                text = "›"; setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
+                text = "›"; setTextColor(0xFF593BFE.toInt()); textSize = 16f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
@@ -273,6 +283,7 @@ class ViewerOverlay(private val context: Context) {
             })
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_keyboard)
+                setColorFilter(0xFF593BFE.toInt())
                 layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
             })
         }
@@ -296,10 +307,12 @@ class ViewerOverlay(private val context: Context) {
             })
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_controls)
+                setColorFilter(0xFF593BFE.toInt())
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
-                    setColor(0xFF593BFE.toInt())
+                    setColor(0xFFFFFFFF.toInt())
+                    setStroke(dp(1), 0xFFD8DAE3.toInt())
                 }
                 setPadding(dp(11), dp(11), dp(11), dp(11))
                 contentDescription = context.getString(R.string.control_center)
@@ -310,9 +323,11 @@ class ViewerOverlay(private val context: Context) {
             })
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_keyboard)
+                setColorFilter(0xFF593BFE.toInt())
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(0xFF593BFE.toInt())
+                    setColor(0xFFFFFFFF.toInt())
+                    setStroke(dp(1), 0xFFD8DAE3.toInt())
                 }
                 setPadding(dp(11), dp(11), dp(11), dp(11))
                 contentDescription = "Toggle extra keys bar"
