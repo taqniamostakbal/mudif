@@ -151,6 +151,9 @@ for profile in glob.glob("/root/.mozilla/firefox/*"):
             pass
 PYEOF
 fi
+# B calm desktop: trust every desktop launcher (red ! badge = untrusted .desktop)
+chmod +x /root/Desktop/*.desktop 2>/dev/null
+python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
