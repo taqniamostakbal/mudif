@@ -263,11 +263,10 @@
         android:background="#D81E1433"
         android:layout_gravity="bottom|center"/>
 
-    <!-- p171: app resource override of the termux-x11 fork layout.
-         Owner order: no round keyboard icon anywhere. The fork
-         MainActivity still looks this id up and attaches a listener,
-         so the view stays in the layout but gone; the bottom-left
-         rectangular PC keyboard button is the only keyboard toggle. -->
+    <!-- Owner order 2026-12-19: restore this round keyboard circle.
+         The fork MainActivity listener on this id toggles the bottom
+         extra-keys bar shown/hidden. The separate bottom-left
+         rectangular overlay button remains the PC keyboard toggle. -->
     <ImageButton
         android:id="@+id/mudif_keyboard_fab"
         android:layout_width="56dp"
@@ -279,8 +278,8 @@
         android:src="@drawable/ic_extra_key_keyboard"
         android:scaleType="fitCenter"
         android:padding="12dp"
-        android:visibility="gone"
-        android:contentDescription="Keyboard" />
+        android:visibility="visible"
+        android:contentDescription="Toggle extra keys bar" />
 
     <View
         android:id="@+id/activity_termux_bottom_space_view"
