@@ -50,6 +50,7 @@ object XKeyInjector {
     private const val KEY_LEFTSHIFT = 42
     private const val KEY_LEFTALT = 56
     private const val KEY_SPACE = 57
+    private const val KEY_DELETE = 111
     private const val KEY_LEFT = 105
     private const val KEY_RIGHT = 106
     private const val KEY_UP = 103
@@ -102,6 +103,7 @@ object XKeyInjector {
             "Return" -> KEY_ENTER
             "BackSpace" -> KEY_BACKSPACE
             "space" -> KEY_SPACE
+            "Delete" -> KEY_DELETE
             "Left" -> KEY_LEFT
             "Right" -> KEY_RIGHT
             "Up" -> KEY_UP

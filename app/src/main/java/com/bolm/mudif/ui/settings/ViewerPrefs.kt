@@ -152,7 +152,8 @@ object ViewerPrefs {
         putBooleanIfAbsent("displayStretch", true)
         putBooleanIfAbsent("fullscreen", true)
         putBooleanIfAbsent("tapToMove", false)
-        putBooleanIfAbsent("additionalKbdVisible", false)
+        // Option B pill bar replaces viewer dark extra-keys: force hidden every launch.
+        e.putBoolean("additionalKbdVisible", false)
         e.apply()
         // Log the effective mode so the rig proves it (MOUSE-PLAN Step 1).
         MudifLog.d("Mudif", "touchMode=" + (p.getString("touchMode", "?") ?: "?"))

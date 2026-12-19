@@ -28,6 +28,7 @@ import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.engine.HudStats
 import com.bolm.mudif.engine.PulseAudio
 import com.bolm.mudif.engine.ScreenRecorder
+import com.bolm.mudif.engine.XKeyInjector
 import com.bolm.mudif.engine.X11Session
 import java.io.File
 import com.bolm.mudif.ui.MudifDialog
@@ -62,7 +63,7 @@ class ViewerOverlay(private val context: Context) {
         private const val TAB_COLLAPSED_H = 88
         private const val TAB_EXPANDED_W = 58
         private const val TAB_EXPANDED_H = 172
-        private var staleKeyboardButton: View? = null
+        private var stalePillBar: View? = null
         private var staleFab: View? = null
         private var stalePanel: View? = null
     }
@@ -85,8 +86,13 @@ class ViewerOverlay(private val context: Context) {
     private var tabCollapsedView: View? = null
     private var tabExpandedView: View? = null
     private val pcKeyboard = FloatingPcKeyboard(context)
-    private var keyboardButton: View? = null
-    private var keyboardParams: WindowManager.LayoutParams? = null
+    private var pillBar: View? = null
+    private var pillParams: WindowManager.LayoutParams? = null
+    private var pillVisible = true
+    private var stickyCtrl = false
+    private var stickyAlt = false
+    private var ctrlCell: TextView? = null
+    private var altCell: TextView? = null
     // Rotation race: the bottom-left button width was captured once
     // in show() from displayMetrics. After rotation the extra-keys
     // cells resized but the button did not, exposing a strip of
@@ -94,7 +100,7 @@ class ViewerOverlay(private val context: Context) {
     // from the real current window bounds.
     private val configCallbacks = object : android.content.ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-            resizeKeyboardButton()
+            resizePillBar()
             clampTabToScreen()
         }
         override fun onLowMemory() {}
@@ -106,27 +112,80 @@ class ViewerOverlay(private val context: Context) {
             catch (_: Exception) { context.resources.displayMetrics.widthPixels }
         } else context.resources.displayMetrics.widthPixels
 
-    // Exact extra-keys cell geometry, measured on the rig
-    // (1280x720, density 2.0): the bar is 76px/38dp tall at the
-    // screen bottom, its 9 cells pitch at screenWidth/9, and
-    // each visible cell is inset 10px/5dp horizontally and
-    // 2px/1dp vertically. The old fixed 132x40dp button covered
-    // almost two cells and hid the buttons under it (owner
-    // screenshot 2026-12-19). One cell only, recomputed from
-    // the real window width on every rotation.
-    private fun keyboardButtonWidth(): Int =
-        (currentScreenWidth() / 9 - dp(10)).coerceAtLeast(dp(44))
+    // Option B (owner choice 2026-12-19): own slim floating pill
+    // bar, 40dp max height (owner: not thick/high), replacing the
+    // dark viewer extra-keys bar entirely.
+    private fun pillWidth(): Int = (currentScreenWidth() - dp(24)).coerceAtLeast(dp(280))
 
-    private fun resizeKeyboardButton() {
-        val kb = keyboardButton ?: return
-        val p = keyboardParams ?: return
-        p.width = keyboardButtonWidth()
-        p.height = dp(36)
-        p.x = dp(5)
-        p.y = dp(1)
-        try { wm.updateViewLayout(kb, p) } catch (_: Exception) { }
+    private fun resizePillBar() {
+        val bar = pillBar ?: return
+        val p = pillParams ?: return
+        p.width = pillWidth(); p.height = dp(40); p.x = dp(12); p.y = dp(8)
+        try { wm.updateViewLayout(bar, p) } catch (_: Exception) { }
     }
 
+    private fun pillCell(label: String, weight: Float, purple: Boolean = false,
+                         onClick: (TextView) -> Unit): TextView =
+        TextView(context).apply {
+            text = label; maxLines = 1; gravity = Gravity.CENTER
+            textSize = if (purple) 12f else 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(if (purple) 0xFFFFFFFF.toInt() else 0xFF23233A.toInt())
+            if (purple) background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+            setOnTouchListener { v, e ->
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
+                if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                true
+            }
+            setOnClickListener { hidePhoneIme(); onClick(this); hidePhoneIme() }
+        }
+
+    private fun paintSticky() {
+        listOf(ctrlCell to stickyCtrl, altCell to stickyAlt).forEach { (cell, on) ->
+            cell?.background = if (on) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
+            } else null
+            cell?.setTextColor(if (on) 0xFFFFFFFF.toInt() else 0xFF23233A.toInt())
+        }
+    }
+
+    private fun sendBarKey(name: String) {
+        XKeyInjector.pressNamed(name, stickyCtrl, stickyAlt, false)
+        stickyCtrl = false; stickyAlt = false; paintSticky()
+    }
+
+    private fun buildPillBar(): View {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            elevation = dp(6).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat(); setColor(0xFFFFFFFF.toInt())
+                setStroke(dp(1), 0xFFD8DAE3.toInt())
+            }
+        }
+        bar.addView(pillCell("⌨ PC Keyboard", 1.9f, purple = true) { pcKeyboard.toggle() })
+        bar.addView(pillCell("ESC", 1f) { sendBarKey("Escape") })
+        bar.addView(pillCell("TAB", 1f) { sendBarKey("Tab") })
+        altCell = pillCell("ALT", 1f) { stickyAlt = !stickyAlt; paintSticky() }
+        bar.addView(altCell)
+        ctrlCell = pillCell("CTRL", 1f) { stickyCtrl = !stickyCtrl; paintSticky() }
+        bar.addView(ctrlCell)
+        bar.addView(pillCell("◀", 0.8f) { sendBarKey("Left") })
+        bar.addView(pillCell("▲", 0.8f) { sendBarKey("Up") })
+        bar.addView(pillCell("▼", 0.8f) { sendBarKey("Down") })
+        bar.addView(pillCell("▶", 0.8f) { sendBarKey("Right") })
+        bar.addView(pillCell("DEL ⌫", 1.1f) { sendBarKey("Delete") })
+        return bar
+    }
 
     private fun currentScreenHeight(): Int =
         if (Build.VERSION.SDK_INT >= 30) {
@@ -294,30 +353,11 @@ class ViewerOverlay(private val context: Context) {
         repositionPanel()
     }
 
-    /** Round-toggle function, moved into the edge tab: show/hide
-     *  the viewer extra-keys bottom bar. Direct call into the
-     *  viewer activity when reachable (same process); fallback
-     *  flips the pref and broadcasts the viewer's own
-     *  preferences-changed action so it re-reads the pref. */
+    /** Edge-tab circle toggles OUR pill bar (option B). The dark
+     *  viewer extra-keys bar stays forced hidden. */
     private fun toggleExtraKeysBar() {
-        try {
-            val cls = Class.forName("com.termux.x11.MainActivity")
-            val instance = cls.getMethod("getInstance").invoke(null)
-            if (instance != null) {
-                cls.getMethod("toggleExtraKeys").invoke(instance)
-                return
-            }
-        } catch (_: Exception) { }
-        try {
-            val prefs = ViewerPrefs.prefs(context)
-            val now = prefs.getBoolean("additionalKbdVisible", false)
-            prefs.edit().putBoolean("additionalKbdVisible", !now).apply()
-            context.sendBroadcast(
-                Intent("com.termux.x11.ACTION_PREFERENCES_CHANGED")
-                    .putExtra("key", "mudifEdgeTab")
-                    .setPackage(context.packageName)
-            )
-        } catch (_: Exception) { }
+        pillVisible = !pillVisible
+        pillBar?.visibility = if (pillVisible) View.VISIBLE else View.GONE
     }
 
     private fun hidePhoneIme() {
@@ -403,60 +443,35 @@ class ViewerOverlay(private val context: Context) {
             stalePanel = null
             wm.addView(fab, params)
             staleFab = fab
-            // Owner order 2026-12-19: the PC keyboard toggle sits
-            // bottom-left, exactly over the viewer extra-keys bar
-            // leftmost cell (of 9 in RTL), rectangular like the bar
-            // cells, intercepting every touch so the phone keyboard
-            // never opens from there. The bar itself no longer has
-            // a KEYBOARD/IME cell (ViewerPrefs replaces it with
-            // SPACE), so even an exposed strip cannot summon IME.
-            // The extra-keys bar itself is toggled from the round
-            // button inside the left edge tab; the viewer's own
-            // round FAB is gone from the layout. Remove any stale
-            // button from a previous overlay instance first.
-            try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
-            val kb = TextView(context).apply {
-                // One bar cell is ~61dp wide in landscape, too
-                // narrow for the full label without covering the
-                // neighbouring cells; icon + PC fits the cell.
-                text = "⌨ PC"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f
-                maxLines = 1
-                typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = dp(8).toFloat()
-                    setColor(0xFF593BFE.toInt())
-                }
-                setPadding(dp(2), 0, dp(2), 0)
-                contentDescription = "PC keyboard"
-                setOnTouchListener { v, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
-                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
-                    true
-                }
-                setOnClickListener { hidePhoneIme(); pcKeyboard.toggle(); hidePhoneIme() }
-            }
-            val kbParams = WindowManager.LayoutParams(
-                keyboardButtonWidth(), dp(36),
+            // Option B pill bar replaces the dark viewer bar:
+            // force viewer extra-keys hidden, show our slim pill.
+            try {
+                ViewerPrefs.prefs(context).edit()
+                    .putBoolean("additionalKbdVisible", false).apply()
+                context.sendBroadcast(
+                    Intent("com.termux.x11.ACTION_PREFERENCES_CHANGED")
+                        .putExtra("key", "mudifPillBar")
+                        .setPackage(context.packageName))
+            } catch (_: Exception) { }
+            try { stalePillBar?.let { wm.removeView(it) } } catch (_: Exception) { }
+            val bar = buildPillBar()
+            bar.visibility = if (pillVisible) View.VISIBLE else View.GONE
+            val barParams = WindowManager.LayoutParams(
+                pillWidth(), dp(40),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
-                x = dp(5)
-                y = dp(1)
+                x = dp(12); y = dp(8)
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
             try {
-                wm.addView(kb, kbParams)
-                keyboardButton = kb
-                keyboardParams = kbParams
-                staleKeyboardButton = kb
+                wm.addView(bar, barParams)
+                pillBar = bar; pillParams = barParams; stalePillBar = bar
                 try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
-                // Re-assert exact geometry after layout settles
-                // (orientation may still be flipping at show time).
-                kb.post { resizeKeyboardButton() }
+                bar.post { resizePillBar() }
             } catch (_: Exception) {}
             fabView = fab
             fabParams = params
@@ -487,17 +502,17 @@ class ViewerOverlay(private val context: Context) {
     /** Hide the FAB and the panel. */
     fun hide() {
         try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
-        keyboardParams = null
+        pillParams = null
         pcKeyboard.hide()
         hideHud()
         ExternalDisplay.unregisterListener(context.applicationContext, displayListener)
         displayListener = null
         try { panelView?.let { wm.removeView(it) } } catch (_: Exception) { }
-        try { keyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
-        if (staleKeyboardButton === keyboardButton) staleKeyboardButton = null
+        try { pillBar?.let { wm.removeView(it) } } catch (_: Exception) { }
+        if (stalePillBar === pillBar) stalePillBar = null
         if (staleFab === fabView) staleFab = null
         if (stalePanel === panelView) stalePanel = null
-        keyboardButton = null
+        pillBar = null; ctrlCell = null; altCell = null
         try { fabView?.let { wm.removeView(it) } } catch (_: Exception) { }
         panelView = null
         fabView = null
