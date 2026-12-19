@@ -58,11 +58,51 @@ def load_apps():
                              a["name"]))
     return apps
 
+_icon_cache = {}
 def icon_for(a, size):
-    ic = a["icon"]
+    # Real icon, robustly: theme lookup alone returns null when the
+    # guest icon theme is unset or Icon carries an extension, which
+    # rendered blank cells. Search the real icon dirs by name.
+    ic = (a.get("icon") or "").strip()
+    key = (ic, size)
+    if key in _icon_cache:
+        return _icon_cache[key]
+    q = QIcon()
     if ic.startswith("/") and os.path.exists(ic):
-        return QIcon(ic)
-    q = QIcon.fromTheme(ic)
+        q = QIcon(ic)
+    else:
+        name = re.sub(r"\.(png|svg|xpm)$", "", os.path.basename(ic))
+        if name:
+            q = QIcon.fromTheme(name)
+            if q.isNull() or q.availableSizes() == []:
+                pats = ["/usr/share/icons/*/*/apps/%s.*" % name,
+                        "/usr/share/icons/*/*/*/apps/%s.*" % name,
+                        "/usr/share/icons/hicolor/*/apps/%s.*" % name,
+                        "/usr/share/pixmaps/%s.*" % name,
+                        "/usr/local/share/icons/*/*/apps/%s.*" % name]
+                hits = []
+                for pat in pats:
+                    hits += [h for h in glob.glob(pat)
+                             if h.rsplit(".", 1)[-1].lower() in ("png", "svg", "xpm")]
+                # Prefer the size closest to what we render.
+                def dist(h):
+                    m = re.search(r"/(\d+)x\d+/", h)
+                    return abs(int(m.group(1)) - size) if m else 999
+                hits.sort(key=dist)
+                if hits:
+                    q = QIcon(hits[0])
+        if q.isNull() or q.availableSizes() == []:
+            for fb in ("application-x-executable", "system-run",
+                       "preferences-system"):
+                q = QIcon.fromTheme(fb)
+                if not q.isNull() and q.availableSizes() != []:
+                    break
+                hits = glob.glob("/usr/share/icons/*/*/apps/%s.*" % fb) + \
+                    glob.glob("/usr/share/icons/hicolor/*/apps/%s.*" % fb)
+                if hits:
+                    q = QIcon(sorted(hits)[0])
+                    break
+    _icon_cache[key] = q
     return q
 
 def launch(a):
@@ -89,9 +129,12 @@ class Cell(QWidget):
         lay.setSpacing(1)
         img = QLabel()
         img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        img.setFixedSize(icon_px, icon_px)
         pix = icon_for(a, icon_px).pixmap(QSize(icon_px, icon_px))
         if not pix.isNull():
-            img.setPixmap(pix)
+            img.setPixmap(pix.scaled(icon_px, icon_px,
+                          Qt.AspectRatioMode.KeepAspectRatio,
+                          Qt.TransformationMode.SmoothTransformation))
         lay.addWidget(img)
         lab = QLabel(a["name"])
         lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -114,11 +157,45 @@ class Shell:
         scr = app.primaryScreen().geometry()
         self.W, self.H = scr.width(), scr.height()
         self.start = None
+        self.column = None
+        self.bar = None
         self.build_column()
         self.build_taskbar()
         t = QTimer()
         t.timeout.connect(self.tick)
         t.start(20000)
+        self.tick()
+        # Rotation: X11 geometry changes on rotate; rebuild every
+        # fixed-position window for the new size. Poll as backup:
+        # geometryChanged is not emitted by every X server resize.
+        self._rot = QTimer()
+        self._rot.setSingleShot(True)
+        self._rot.timeout.connect(self.rebuild)
+        scr = app.primaryScreen()
+        if scr is not None:
+            scr.geometryChanged.connect(lambda _g: self._rot.start(300))
+        app.primaryScreenChanged.connect(lambda _s: self._rot.start(300))
+        poll = QTimer()
+        poll.timeout.connect(self._check_geometry)
+        poll.start(1000)
+    def _check_geometry(self):
+        g = self.app.primaryScreen().geometry()
+        if (g.width(), g.height()) != (self.W, self.H):
+            self._rot.start(200)
+    def rebuild(self):
+        g = self.app.primaryScreen().geometry()
+        if (g.width(), g.height()) == (self.W, self.H) and self.bar is not None:
+            return
+        self.W, self.H = g.width(), g.height()
+        if self.start is not None:
+            self.start.close()
+            self.start = None
+        for w in (self.column, self.bar):
+            if w is not None:
+                w.close()
+                w.deleteLater()
+        self.build_column()
+        self.build_taskbar()
         self.tick()
     def frameless(self, w):
         w.setWindowFlags(Qt.WindowType.FramelessWindowHint |
@@ -163,7 +240,7 @@ class Shell:
         start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         start_btn.clicked.connect(self.toggle_start)
         lay.addWidget(start_btn)
-        for a in self.apps[:5]:
+        for a in self.apps[:5 if self.W >= self.H else 3]:
             b = QPushButton()
             b.setIcon(icon_for(a, 28))
             b.setIconSize(QSize(28, 28))
@@ -179,7 +256,7 @@ class Shell:
             lay.addWidget(b)
         search = QPushButton("⌕  ابحث هنا")
         search.setFont(QFont("Cairo", 10))
-        search.setFixedSize(110, 32)
+        search.setFixedSize(110 if self.W >= 700 else 76, 32)
         search.setStyleSheet("background:#F1F0FA;border:1px solid #E2E0F5;"
                              "border-radius:14px;color:#475569;")
         search.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -226,10 +303,11 @@ class Shell:
         lay.addWidget(title)
         grid = QGridLayout()
         grid.setSpacing(4)
+        cols = 6 if self.W >= self.H else 4
         for i, a in enumerate(self.apps[:12]):
             grid.addWidget(Cell(a, 32, 8, dark=True,
                                 on_click=self.toggle_start),
-                           i // 6, i % 6)
+                           i // cols, i % cols)
         lay.addLayout(grid)
         title2 = QLabel("موصى به")
         title2.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
