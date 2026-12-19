@@ -173,14 +173,14 @@ class ViewerOverlay(private val context: Context) {
             wm.addView(fab, params)
             // Reference bottom bar: keyboard button always reachable.
             val kb = ImageView(context).apply {
-                setImageResource(R.drawable.ic_key); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
+                setImageResource(R.drawable.ic_keyboard); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
                 setBackgroundResource(R.drawable.overlay_fab_bg)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setPadding(dp(18), dp(8), dp(18), dp(8))
                 contentDescription = "PC keyboard"
                 setOnTouchListener { v,e -> if(e.actionMasked==MotionEvent.ACTION_UP) v.performClick(); true }
                 setOnClickListener { try{ val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0)}catch(_:Exception){}; pcKeyboard.toggle() }
             }
-            val kbParams = WindowManager.LayoutParams(dp(72), dp(52), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            val kbParams = WindowManager.LayoutParams(dp(84), dp(48), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 y = dp(8)
             }
@@ -269,7 +269,7 @@ class ViewerOverlay(private val context: Context) {
             setBackgroundResource(R.drawable.overlay_panel_bg)
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-        panel.addView(iconButton(R.drawable.ic_key, "PC keyboard") { pcKeyboard.toggle() })
+        panel.addView(iconButton(R.drawable.ic_keyboard, "PC keyboard") { pcKeyboard.toggle() })
         panel.addView(iconButton(R.drawable.ic_record, context.getString(R.string.ui_overlay_record)) { onRecord(panel) })
         panel.addView(iconButton(R.drawable.ic_tv, context.getString(R.string.ui_overlay_tv)) { onTv() })
         panel.addView(iconButton(R.drawable.ic_audio, context.getString(R.string.ui_overlay_audio)) { onAudio(panel) })
