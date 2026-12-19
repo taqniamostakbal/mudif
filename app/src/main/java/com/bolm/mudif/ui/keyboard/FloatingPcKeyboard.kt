@@ -68,11 +68,17 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         val maxW = (sw * 0.96f).toInt()
         p.width = p.width.coerceIn(minOf(dp(280), maxW), maxW)
         p.x = p.x.coerceIn(0, (sw - p.width).coerceAtLeast(0))
-        val estH = dp(36 + 30 + 6 * keys.keyHeightDp + 16)
-        p.y = p.y.coerceIn(0, (sh - estH).coerceAtLeast(0))
         keys.keyHeightDp = if (portrait) 34 else 42
+        // Exact height, never WRAP_CONTENT: wrap measured against
+        // the viewer activity frame (letterboxed desktop surface
+        // 720x405 portrait) and clipped lower rows at y405 in
+        // both orientations on p167 rig screenshots.
+        p.height = if (body?.visibility == View.GONE) dp(36) else exactHeightDp().let { dp(it) }
+        p.y = p.y.coerceIn(0, (sh - p.height).coerceAtLeast(0))
         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
     }
+
+    private fun exactHeightDp() = 36 + 30 + 16 + 5 * keys.keyHeightDp + 4 * 6
 
     fun toggle() { if (shown) hide() else show() }
     fun canDraw() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
@@ -115,9 +121,11 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         val defW = if (portrait) (sw * 0.94f).toInt() else minOf(dp(680), (sw * 0.72f).toInt())
         val maxW = (sw * 0.96f).toInt()
         val w = prefs.getInt(if (portrait) "wp3" else "wl3", defW).coerceIn(minOf(dp(280), maxW), maxW)
-        val estH = dp(36 + 30 + 6 * keys.keyHeightDp + 16)
-        params = WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+        val estH = dp(exactHeightDp())
+        params = WindowManager.LayoutParams(w, estH, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             x = prefs.getInt(if (portrait) "xp3" else "xl3", ((sw - w) / 2).coerceAtLeast(0))
                 .coerceIn(0, (sw - w).coerceAtLeast(0))
@@ -149,6 +157,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     private fun collapseToggle() {
         val b = body ?: return
         b.visibility = if (b.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        params?.let { it.height = if (b.visibility == View.GONE) dp(36) else dp(exactHeightDp()); try { wm.updateViewLayout(root, it) } catch (_: Exception) {} }
     }
 
     private fun drag(v: View) {
@@ -181,6 +190,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                         p.width = (sw + (e.rawX - dx).toInt()).coerceIn(minOf(dp(280), screenW()), (screenW() - p.x).coerceAtLeast(minOf(dp(280), screenW())))
                         // Height follows width: scale rows proportionally.
                         keys.keyHeightDp = (42f * p.width / minOf(dp(680), screenW())).toInt().coerceIn(30, 56)
+                        p.height = dp(exactHeightDp())
                         p.x = p.x.coerceIn(0, (screenW() - p.width).coerceAtLeast(0)); p.y = p.y.coerceIn(0, (screenH() - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
