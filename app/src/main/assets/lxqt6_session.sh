@@ -161,9 +161,12 @@ done
 for d in /root/Desktop/*.desktop; do b=$(basename "$d"); [ -f "/usr/share/applications/$b" ] && ln -sf "/usr/share/applications/$b" "$d"; done
 chmod +x /root/Desktop/*.desktop 2>/dev/null
 python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
+# p186 exact sample: small icons, right-column grid reset once
+sed -i 's|^DesktopIconSize=.*|DesktopIconSize=32|' /root/.config/pcmanfm-qt/lxqt/settings.conf 2>/dev/null
+if [ ! -f /root/.mudif-grid-p186 ]; then for f in /root/.config/pcmanfm-qt/lxqt/desktop-items*.conf; do [ -f "$f" ] && mv "$f" "$f.p186-bak"; done; touch /root/.mudif-grid-p186; fi
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
-(sleep 8; DISPLAY=127.0.0.1:6 python3 /usr/local/bin/mudif-widget.py >/dev/null 2>&1 &)
+pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
 wait "$(cat /tmp/mudif-lxqt6.pid)"
