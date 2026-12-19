@@ -184,7 +184,7 @@ open(b,"w").write(t)
 for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
     if os.path.exists(q):
         t=open(q).read()
-        if "p189-underline" not in t: open(q,"a").write("\n/* p189-underline */ #TaskBar LXQtTaskButton{border:none;border-radius:8px;background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 transparent,stop:0.86 transparent,stop:0.87 #593BFE,stop:1 #593BFE);} #TaskBar LXQtTaskButton:on{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(89,59,254,0.18),stop:0.84 rgba(89,59,254,0.18),stop:0.85 #593BFE,stop:1 #593BFE);}\n")
+        if "p189-underline" not in t: open(q,"a").write("\n/* p189-underline */ LXQtFancyMenuWindow{max-height:540px;max-width:580px;} LXQtFancyMenuWindow QToolButton{padding:2px;font-size:9pt;} LXQtFancyMenuWindow QListView::item{padding:2px;} #TaskBar LXQtTaskButton{border:none;border-radius:8px;background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 transparent,stop:0.86 transparent,stop:0.87 #593BFE,stop:1 #593BFE);} #TaskBar LXQtTaskButton:on{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(89,59,254,0.18),stop:0.84 rgba(89,59,254,0.18),stop:0.85 #593BFE,stop:1 #593BFE);}\n")
 PYEOF2
 sed -i 's|^font=Cairo,.*|font=Cairo,9|' /root/.config/lxqt/lxqt.conf 2>/dev/null
 W="$W" H="$H" python3 - <<'PYEOF'
@@ -207,11 +207,11 @@ if os.path.exists(pf):
         t=line.strip()
         if t.startswith("[") and t.endswith("]"): sec=t[1:-1]
         if sec in want and t.startswith("alignment="): line="alignment="+want[sec]
-        if sec=="taskbar" and t.startswith("buttonStyle="): line="buttonStyle=2"
+        if sec=="taskbar" and t.startswith("buttonStyle="): line="buttonStyle=0"
         if sec=="mainmenu" and t.startswith("type="): line="type=fancymenu"
         if sec in ("spacer","spacer2") and t.startswith("expandable="): line="expandable=true"
         out.append(line)
-    out=[("plugins=worldclock, tray, volume, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2, kbindicator" if l.startswith("plugins=") else l) for l in out]
+    out=[("plugins=worldclock, kbindicator, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2" if l.startswith("plugins=") else l) for l in out]
     open(pf,"w").write("\n".join(out)+"\n")
 # terminal professional: monospace, sane size, clean prompt
 qf="/root/.config/qterminal.org/qterminal.ini"
