@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 # Mudif desktop widget: real date/time + real weather (IP location, open-meteo, no key)
 import json, urllib.request, datetime
+def weather():
+    try:
+        loc=json.load(urllib.request.urlopen('https://ipapi.co/json/',timeout=6))
+        lat,lon,city=loc['latitude'],loc['longitude'],loc.get('city','')
+        u=f'https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code'
+        cur=json.load(urllib.request.urlopen(u,timeout=6))['current']
+        return f"{city}  {cur['temperature_2m']}°C"
+    except Exception:
+        return "الطقس غير متاح"
 try:
     from PyQt6.QtWidgets import QApplication, QLabel, QWidget, QVBoxLayout
     from PyQt6.QtCore import Qt, QTimer
@@ -17,15 +26,6 @@ except Exception:
     d=tk.Label(r,font=('Sans',14),fg='#593BFE',bg='white'); d.pack()
     tk.Label(r,text=weather(),font=('Sans',14),bg='white').pack(); tick(); r.mainloop(); raise SystemExit
 import sys
-def weather():
-    try:
-        loc=json.load(urllib.request.urlopen('https://ipapi.co/json/',timeout=6))
-        lat,lon,city=loc['latitude'],loc['longitude'],loc.get('city','')
-        u=f'https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code'
-        cur=json.load(urllib.request.urlopen(u,timeout=6))['current']
-        return f"{city}  {cur['temperature_2m']}°C"
-    except Exception:
-        return "الطقس غير متاح"
 app=QApplication(sys.argv)
 w=QWidget(); w.setWindowFlags(Qt.WindowType.FramelessWindowHint|Qt.WindowType.Tool|Qt.WindowType.WindowStaysOnBottomHint)
 w.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
