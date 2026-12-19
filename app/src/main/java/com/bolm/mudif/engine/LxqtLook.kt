@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p83"
+    const val MARKER_VERSION = "p84"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -534,6 +534,7 @@ object LxqtLook {
     private const val WALLPAPER_GRADIENT_ASSET = "mudif-wallpaper-gradient.png"
     private const val WALLPAPER_PREMIUM_ASSET = "mudif-wallpaper-premium.png"
     private const val WALLPAPER_GREEN_ASSET = "mudif-wallpaper-green.png"
+    private const val WALLPAPER_CALM_ASSET = "mudif-wallpaper-calm.png"
     private const val CAIRO_TTF_ASSET = "fonts-cairo/Cairo[slnt,wght].ttf"
     private const val CAIRO_OFL_ASSET = "fonts-cairo/OFL.txt"
     private const val CLI_ASSET = "mudif-cli/arabic-cli.sh"
@@ -628,8 +629,7 @@ object LxqtLook {
 
     /** Desktop wallpaper path for a theme. */
     private fun wallpaperPathFor(tag: String): String =
-        if (tag == AppTheme.TAG_LIGHT) "/usr/share/backgrounds/mudif-wallpaper-green.png"
-        else "/usr/share/backgrounds/mudif-wallpaper-premium.png"
+        "/usr/share/backgrounds/mudif-wallpaper-calm.png"
 
     // p90 (polish spec section 5, headline fix): the panel DROPS
     // ownIcon from [mainmenu] when it rewrites panel.conf on exit.
@@ -815,6 +815,11 @@ object LxqtLook {
             }
             context.assets.open(WALLPAPER_GREEN_ASSET).use { input ->
                 File(backgrounds, "mudif-wallpaper-green.png").outputStream().use { out ->
+                    input.copyTo(out)
+                }
+            }
+            context.assets.open(WALLPAPER_CALM_ASSET).use { input ->
+                File(backgrounds, "mudif-wallpaper-calm.png").outputStream().use { out ->
                     input.copyTo(out)
                 }
             }
@@ -1552,8 +1557,8 @@ Terminal=qterminal
 Wallpaper=/usr/share/backgrounds/mudif-wallpaper-gradient.png
 WallpaperMode=stretch
 DesktopIconSize=93
-FgColor=#B7B7C1
-ShadowColor=#000000
+FgColor=#241B4D
+ShadowColor=#FFFFFF
 
 [FolderView]
 BigIconSize=48
