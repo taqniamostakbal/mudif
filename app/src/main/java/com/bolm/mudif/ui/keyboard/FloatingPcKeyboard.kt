@@ -72,12 +72,16 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         val portrait = dm.heightPixels > dm.widthPixels
         keys.keyHeightDp = if (portrait) 34 else 42
         val defW = if (portrait) (dm.widthPixels * 0.94f).toInt() else minOf(dp(680), (dm.widthPixels * 0.72f).toInt())
-        val w = prefs.getInt(if (portrait) "wp" else "w2", defW).coerceIn(dp(280), (dm.widthPixels*0.96f).toInt())
+        val maxW = (dm.widthPixels * 0.96f).toInt()
+        val w = prefs.getInt(if (portrait) "wp3" else "wl3", defW).coerceIn(minOf(dp(280), maxW), maxW)
+        val estH = dp(36 + 30 + 6 * keys.keyHeightDp + 16)
         params = WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt("x2", ((dm.widthPixels - w) / 2).coerceAtLeast(0)).coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
-            y = prefs.getInt("y2", (dm.heightPixels - dp(300)).coerceAtLeast(0)).coerceIn(0,(dm.heightPixels-dp(300)).coerceAtLeast(0))
+            x = prefs.getInt(if (portrait) "xp3" else "xl3", ((dm.widthPixels - w) / 2).coerceAtLeast(0))
+                .coerceIn(0, (dm.widthPixels - w).coerceAtLeast(0))
+            y = prefs.getInt(if (portrait) "yp3" else "yl3", (dm.heightPixels - estH).coerceAtLeast(0))
+                .coerceIn(0, (dm.heightPixels - estH).coerceAtLeast(0))
         }
         applyState()
         try { wm.addView(root, params) } catch (_: Exception) { root = null }
@@ -105,7 +109,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                     params?.let { p ->
                         val dm = context.resources.displayMetrics
                         p.x = (sx + mx).coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0))
-                        p.y = (sy + my).coerceIn(0, (dm.heightPixels - dp(48)).coerceAtLeast(0))
+                        p.y = (sy + my).coerceIn(0, (dm.heightPixels - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
                 }
@@ -123,10 +127,10 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
                 MotionEvent.ACTION_MOVE -> {
                     params?.let { p ->
                         val dm = context.resources.displayMetrics
-                        p.width = (sw + (e.rawX - dx).toInt()).coerceIn(dp(320), dm.widthPixels - p.x)
+                        p.width = (sw + (e.rawX - dx).toInt()).coerceIn(minOf(dp(280), dm.widthPixels), (dm.widthPixels - p.x).coerceAtLeast(minOf(dp(280), dm.widthPixels)))
                         // Height follows width: scale rows proportionally.
                         keys.keyHeightDp = (42f * p.width / minOf(dp(680), dm.widthPixels)).toInt().coerceIn(30, 56)
-                        p.y = p.y.coerceIn(0, (dm.heightPixels - dp(320)).coerceAtLeast(0))
+                        p.x = p.x.coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0)); p.y = p.y.coerceIn(0, (dm.heightPixels - (root?.height?.takeIf { it > 0 } ?: dp(320))).coerceAtLeast(0))
                         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
                     }; true
                 }
@@ -136,7 +140,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         }
     }
 
-    private fun save() { params?.let { prefs.edit().putInt("x2", it.x).putInt("y2", it.y).putInt(if (context.resources.displayMetrics.heightPixels > context.resources.displayMetrics.widthPixels) "wp" else "w2", it.width).apply() } }
+    private fun save() { params?.let { val portrait = context.resources.displayMetrics.heightPixels > context.resources.displayMetrics.widthPixels; prefs.edit().putInt(if (portrait) "xp3" else "xl3", it.x).putInt(if (portrait) "yp3" else "yl3", it.y).putInt(if (portrait) "wp3" else "wl3", it.width).apply() } }
     private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_DARK)
     private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
 
