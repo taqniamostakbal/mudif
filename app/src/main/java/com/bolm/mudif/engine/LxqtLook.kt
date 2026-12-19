@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p84"
+    const val MARKER_VERSION = "p85"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -629,7 +629,8 @@ object LxqtLook {
 
     /** Desktop wallpaper path for a theme. */
     private fun wallpaperPathFor(tag: String): String =
-        "/usr/share/backgrounds/mudif-wallpaper-calm.png"
+        if (tag == AppTheme.TAG_LIGHT) "/usr/share/backgrounds/mudif-wallpaper-green.png"
+        else "/usr/share/backgrounds/mudif-wallpaper-premium.png"
 
     // p90 (polish spec section 5, headline fix): the panel DROPS
     // ownIcon from [mainmenu] when it rewrites panel.conf on exit.
@@ -817,6 +818,10 @@ object LxqtLook {
                 File(backgrounds, "mudif-wallpaper-green.png").outputStream().use { out ->
                     input.copyTo(out)
                 }
+            }
+            context.assets.open("mudif-cli/mudif-widget.py").use { input ->
+                File(rootfs, "usr/local/bin/mudif-widget.py").apply { parentFile?.mkdirs() }
+                    .outputStream().use { out -> input.copyTo(out) }
             }
             context.assets.open(WALLPAPER_CALM_ASSET).use { input ->
                 File(backgrounds, "mudif-wallpaper-calm.png").outputStream().use { out ->

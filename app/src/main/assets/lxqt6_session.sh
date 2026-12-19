@@ -155,6 +155,8 @@ fi
 chmod +x /root/Desktop/*.desktop 2>/dev/null
 python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
+gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
+(sleep 8; DISPLAY=127.0.0.1:6 python3 /usr/local/bin/mudif-widget.py >/dev/null 2>&1 &)
 DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
 wait "$(cat /tmp/mudif-lxqt6.pid)"
