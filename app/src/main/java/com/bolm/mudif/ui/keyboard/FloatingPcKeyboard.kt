@@ -14,7 +14,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.bolm.mudif.engine.GuestSession
+import com.bolm.mudif.engine.XKeyInjector
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Action
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Key
 import com.bolm.mudif.ui.keyboard.KeyboardLayout.Language
@@ -22,7 +22,9 @@ import com.bolm.mudif.ui.keyboard.KeyboardLayout.ShiftState
 
 /** Floating real-PC keyboard over the viewer. Not an IME: it never
  * opens the phone keyboard. Drag header to move, drag corner to
- * resize, collapse to header. Keys go to guest X via xdotool. */
+ * resize, collapse to header. Keys are injected straight into
+ * the X server via XTEST (XKeyInjector): no xdotool, no apt,
+ * no guest shell in the path. */
 class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Listener {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = context.getSharedPreferences("floating_pc_keyboard", Context.MODE_PRIVATE)
@@ -87,7 +89,6 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         try { val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0) } catch(_:Exception){}
         if (shown || !canDraw()) return
         language = Language.LATIN; symbols = false; fn = false
-        Thread { GuestSession.sendCommand("command -v xdotool >/dev/null || (apt-get update && apt-get install -y --no-install-recommends xdotool) >/tmp/mudif-xdotool.log 2>&1") }.start()
         keys = MudifKeyboardView(context).apply { listener = this@FloatingPcKeyboard }
         val header = TextView(context).apply {
             text = "Mudif PC Keyboard        -"
@@ -216,37 +217,35 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
             Action.SYMBOLS -> { symbols = !symbols; applyState(); return }
             else -> Unit
         }
-        val mods = mutableListOf<String>()
-        if (ctrl) mods += "ctrl"; if (alt) mods += "alt"
-        if (shift != ShiftState.OFF) mods += "shift"
-        val cmd = when (key.action) {
+        val useShift = shift != ShiftState.OFF
+        when (key.action) {
             Action.TEXT -> {
                 val text = KeyboardLayout.commitTextFor(key, shift)
-                if (ctrl || alt) keyCommand(mods, xName(text)) else "DISPLAY=127.0.0.1:6 xdotool type --clearmodifiers -- ${shellQuote(text)}"
+                for (ch in text) XKeyInjector.typeChar(ch, ctrl, alt, useShift)
             }
-            Action.SPACE -> keyCommand(mods, "space")
-            Action.BACKSPACE -> keyCommand(mods, "BackSpace")
-            Action.ENTER -> keyCommand(mods, "Return")
-            Action.TAB -> keyCommand(mods, "Tab")
-            Action.ESC -> keyCommand(mods, "Escape")
-            Action.ARROW -> keyCommand(mods, when (key.label) { "←" -> "Left"; "→" -> "Right"; "↑" -> "Up"; else -> "Down" })
-            Action.FUNCTION -> keyCommand(mods, key.label)
+            Action.SPACE -> XKeyInjector.pressNamed("space", ctrl, alt, useShift)
+            Action.BACKSPACE -> XKeyInjector.pressNamed("BackSpace", ctrl, alt, useShift)
+            Action.ENTER -> XKeyInjector.pressNamed("Return", ctrl, alt, useShift)
+            Action.TAB -> XKeyInjector.pressNamed("Tab", ctrl, alt, useShift)
+            Action.ESC -> XKeyInjector.pressNamed("Escape", ctrl, alt, useShift)
+            Action.ARROW -> XKeyInjector.pressNamed(
+                when (key.label) { "←" -> "Left"; "→" -> "Right"; "↑" -> "Up"; else -> "Down" },
+                ctrl, alt, useShift
+            )
+            Action.FUNCTION -> XKeyInjector.pressNamed(key.label, ctrl, alt, useShift)
             else -> return
         }
-        Thread { GuestSession.sendCommand(cmd) }.start()
         if (shift == ShiftState.ONCE) shift = ShiftState.OFF
-        ctrl = false; alt = false; applyState()
+        ctrl = false; alt = false
+        // Visible press feedback: the pressed key face/glow lives
+        // on the row views, and applyState() rebuilds them. An
+        // immediate rebuild destroyed the pressed view in the same
+        // frame, so keys looked dead even when they fired. Delay
+        // the rebuild so the press is seen; highlights (modifier
+        // release) still update at once.
+        highlights()
+        root?.postDelayed({ if (shown) applyState() }, 160)
     }
 
-    private fun keyCommand(mods: List<String>, name: String): String {
-        val combo = (mods + name).joinToString("+")
-        return "DISPLAY=127.0.0.1:6 xdotool key --clearmodifiers ${shellQuote(combo)}"
-    }
-    private fun xName(text: String) = when (text.lowercase()) {
-        " " -> "space"; "-" -> "minus"; "=" -> "equal"; "[" -> "bracketleft"; "]" -> "bracketright"
-        ";" -> "semicolon"; "'" -> "apostrophe"; "," -> "comma"; "." -> "period"; "/" -> "slash"; "\\" -> "backslash"; "`" -> "grave"
-        else -> text.lowercase()
-    }
-    private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
 }
