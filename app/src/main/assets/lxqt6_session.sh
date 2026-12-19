@@ -245,6 +245,10 @@ for k,v in [("Wallpaper","/usr/share/backgrounds/mudif-wallpaper-green.png"),("W
 open(f,"w").write(t)
 PYEOF3
 XDG_DESKTOP_DIR=/root/.config/mudif/empty-desktop DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
+# p201: Mudif shell inside the guest (same X11 layer as cursor).
+( sleep 4; pkill -f mudif-shell.py 2>/dev/null; sleep 1
+  DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 \
+    nohup python3 /usr/local/bin/mudif-shell.py >/tmp/mudif-shell.log 2>&1 & ) &
 echo $! > /tmp/mudif-lxqt6.pid
 # Mudif shell replaces LXQt panel; pcmanfm desktop stays ONLY as
 # penguin wallpaper layer (killing it = black background, p192).
