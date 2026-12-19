@@ -1236,7 +1236,7 @@ object LxqtLook {
             applyUserSettingsOverrides(context)
             val bashrc = File(rootfs, "root/.bashrc")
             val bashrcText = if (bashrc.exists()) bashrc.readText() else ""
-            if (!bashrcText.contains("# mudif-arabic-cli")) {
+            if (!bashrcText.contains("# mudif-clean-terminal")) {
                 bashrc.appendText(BASHRC_BLOCK)
             }
             // P6.6: lxqt-powermanagement crashes on every login in the
@@ -1646,11 +1646,8 @@ RememberWindowSize=true
     // shows "نظام مضيف" in purple, the current directory in cyan,
     // then the ❯ prompt mark (ARABIC-CLI-DESIGN §3.3).
     private const val BASHRC_BLOCK = """
-# mudif-arabic-cli
-if [ -f /root/.config/mudif/arabic-cli.sh ]; then
-  . /root/.config/mudif/arabic-cli.sh
-fi
-PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
+# mudif-clean-terminal
+PS1='\[\e[35m\]mudif\[\e[0m\] \[\e[36m\]\w\[\e[0m\] $ '
 """
 
     // P8 - merge the four qterminal keys into [General], preserving

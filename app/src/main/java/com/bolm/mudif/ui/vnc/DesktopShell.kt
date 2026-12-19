@@ -82,7 +82,19 @@ class DesktopShell(private val context: Context) {
         Item("◎", "Firefox", 0xFFF97316.toInt(), "firefox-esr"),
         Item("▦", "المتجر", 0xFF593BFE.toInt(), "mudif-store"),
         Item("⚙", "الإعدادات", 0xFF64748B.toInt(), "lxqt-config"),
-        Item("▭", "Writer", 0xFF2563EB.toInt(), "libreoffice --writer")
+        Item("▭", "Writer", 0xFF2563EB.toInt(), "libreoffice --writer"),
+        Item("▦", "Calc", 0xFF16A34A.toInt(), "libreoffice --calc"),
+        Item("▧", "الصور", 0xFF8B5CF6.toInt(), "pcmanfm-qt /root/Pictures"),
+        Item("♪", "الموسيقى", 0xFFEC4899.toInt(), "pcmanfm-qt /root/Music"),
+        Item("▶", "الفيديو", 0xFFEF4444.toInt(), "vlc"),
+        Item("▤", "المستندات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Documents"),
+        Item("▤", "التنزيلات", 0xFFF59E0B.toInt(), "pcmanfm-qt /root/Downloads"),
+        Item("✚", "حاسبة", 0xFF0EA5E9.toInt(), "galculator"),
+        Item("◐", "GIMP", 0xFF475569.toInt(), "gimp"),
+        Item("▭", "المنزل", 0xFFF59E0B.toInt(), "pcmanfm-qt /root"),
+        Item("♻", "المهملات", 0xFF64748B.toInt(), "pcmanfm-qt trash:///"),
+        Item("⚙", "النظام", 0xFF593BFE.toInt(), "lxqt-config"),
+        Item(">_", "Shell", 0xFF111827.toInt(), "qterminal")
     )
 
     private fun iconCell(item: Item, iconDp: Int, labelSp: Float): LinearLayout =
@@ -98,8 +110,9 @@ class DesktopShell(private val context: Context) {
             })
             addView(TextView(context).apply {
                 text = item.label; gravity = Gravity.CENTER; maxLines = 2
-                setTextColor(0xFF1E1B3A.toInt()); textSize = labelSp
-                setShadowLayer(3f, 0f, 1f, 0xCCFFFFFF.toInt())
+                setTextColor(Color.WHITE); textSize = labelSp; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                background = rounded(0x66000000, 6); setPadding(dp(4), 0, dp(4), 0)
+                setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt())
             })
             setOnClickListener { launch(item.cmd); hideStart() }
         }
@@ -118,16 +131,17 @@ class DesktopShell(private val context: Context) {
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            desktopItems.forEach { addView(iconCell(it, 34, 9f)) }
+            desktopItems.forEach { addView(iconCell(it, 30, 9.5f)) }
         }
         try {
             wm.addView(col, overlayParams(dp(76), WindowManager.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.RIGHT, dp(6), dp(10)))
+                Gravity.TOP or Gravity.RIGHT, dp(6), dp(4)))
             column = col
         } catch (_: Exception) { }
         // Bottom taskbar: language left, centred start/pinned/search,
         // tray + clock/date right. Running app = purple underline.
         val bar = LinearLayout(context).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(0xF2FFFFFF.toInt(), 0, 0xFFE2E0F5.toInt())
@@ -208,6 +222,7 @@ class DesktopShell(private val context: Context) {
 
     private fun showStart() {
         val panel = LinearLayout(context).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
             background = rounded(0xF7FFFFFF.toInt(), 16, 0xFFE2E0F5.toInt())
             setPadding(dp(18), dp(14), dp(18), dp(12))
@@ -227,7 +242,7 @@ class DesktopShell(private val context: Context) {
             })
             addView(GridLayout(context).apply {
                 columnCount = 6
-                pinned.forEach { addView(iconCell(it, 38, 10f)) }
+                pinned.forEach { val c = iconCell(it, 36, 9.5f); c.layoutParams = GridLayout.LayoutParams().apply { width = dp(82) }; addView(c) }
             })
             addView(TextView(context).apply {
                 text = "موصى به"; textSize = 13f
@@ -235,7 +250,7 @@ class DesktopShell(private val context: Context) {
                 setPadding(0, dp(10), 0, dp(4))
             })
             addView(TextView(context).apply {
-                text = "المستندات        التنزيلات        الصور"
+                text = "المستندات          التنزيلات          الصور          الموسيقى"
                 textSize = 11f; setTextColor(0xFF475569.toInt())
                 setOnClickListener { launch("pcmanfm-qt /root/Documents"); hideStart() }
             })
