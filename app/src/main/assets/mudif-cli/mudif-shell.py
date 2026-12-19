@@ -218,7 +218,8 @@ class Shell:
             win.set_visual(visual)
         return win
     def build_column(self):
-        col = self.window()
+        col = self.window(dock=True)
+        col.set_accept_focus(False)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         max_items = max(0, (self.H - 120) // 64)
         for a in self.apps[:max_items]:
@@ -242,6 +243,7 @@ class Shell:
         col.show_all()
         col.resize(84, self.H - 52)
         col.move(self.W - 90, 0)
+        col.present()
         self.column = col
     def _shape_column(self, win, _alloc):
         # No compositor in the guest X11: an RGBA window renders
@@ -382,11 +384,17 @@ class Shell:
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
         w = min(560, self.W - 24)
+        # Fixed height above taskbar (48) + pill (~52): preferred
+        # size underestimated the panel and the footer hid behind
+        # the pill on p203 rig. Footer is last in lay, always in.
+        h = min(440, max(300, self.H - 112))
         panel.set_gravity(Gdk.Gravity.STATIC)
-        panel.set_size_request(w, -1)
+        panel.set_resizable(False)
+        panel.set_size_request(w, h)
         panel.show_all()
-        _min, nat = panel.get_preferred_size()
-        panel.move((self.W - w) // 2, max(4, self.H - 112 - nat.height))
+        panel.resize(w, h)
+        panel.move((self.W - w) // 2, max(4, self.H - 104 - h))
+        panel.present()
         self.start = panel
 
 def main():
