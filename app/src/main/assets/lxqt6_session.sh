@@ -161,9 +161,45 @@ done
 for d in /root/Desktop/*.desktop; do b=$(basename "$d"); [ -f "/usr/share/applications/$b" ] && ln -sf "/usr/share/applications/$b" "$d"; done
 chmod +x /root/Desktop/*.desktop 2>/dev/null
 python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
-# p186 exact sample: small icons, right-column grid reset once
-sed -i 's|^DesktopIconSize=.*|DesktopIconSize=32|' /root/.config/pcmanfm-qt/lxqt/settings.conf 2>/dev/null
-if [ ! -f /root/.mudif-grid-p186 ]; then for f in /root/.config/pcmanfm-qt/lxqt/desktop-items*.conf; do [ -f "$f" ] && mv "$f" "$f.p186-bak"; done; touch /root/.mudif-grid-p186; fi
+# p188: force sample layout EVERY boot before startlxqt. Root cause
+# p187: desktop-items-0.conf absent in guest (marker-gated staging
+# stuck at p88), so pcmanfm auto-laid icons in 3 columns.
+sed -i 's|^DesktopIconSize=.*|DesktopIconSize=28|; s|^Font="Cairo,[0-9]*|Font="Cairo,7|; s|^WorkAreaMargins=.*|WorkAreaMargins=4, 4, 4, 4|; s|^DesktopCellMargins=.*|DesktopCellMargins=@Size(1 1)|' /root/.config/pcmanfm-qt/lxqt/settings.conf 2>/dev/null
+sed -i 's|^font=Cairo,.*|font=Cairo,9|' /root/.config/lxqt/lxqt.conf 2>/dev/null
+W="$W" H="$H" python3 - <<'PYEOF'
+import os, glob
+W=int(os.environ.get("W","1280")); H=int(os.environ.get("H","720"))
+order=["pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-launcher.desktop","ai.storyteller.craft-anything.desktop","galculator.desktop"]
+have=[os.path.basename(p) for p in glob.glob("/root/Desktop/*.desktop")]
+names=[n for n in order if n in have]+sorted(n for n in have if n not in order)
+step=max(56,(H-52)//max(1,len(names)))
+x=max(0,W-118)
+d="/root/.config/pcmanfm-qt/lxqt"; os.makedirs(d,exist_ok=True)
+open(d+"/desktop-items-0.conf","w").write("\n".join(f"[{n}]\npos=@Point({x} {8+i*step})\n" for i,n in enumerate(names)))
+# panel: RTL flips alignment; clock physical right = alignment Left,
+# start/quicklaunch/taskbar physical left = alignment Right.
+pf="/root/.config/lxqt/panel.conf"
+if os.path.exists(pf):
+    want={"mainmenu":"Right","customcommand":"Right","quicklaunch":"Right","taskbar":"Right","tray":"Left","statusnotifier":"Left","mount":"Left","volume":"Left","worldclock":"Left","kbindicator":"Left"}
+    sec=None; out=[]
+    for line in open(pf).read().splitlines():
+        t=line.strip()
+        if t.startswith("[") and t.endswith("]"): sec=t[1:-1]
+        if sec in want and t.startswith("alignment="): line="alignment="+want[sec]
+        if sec=="taskbar" and t.startswith("buttonStyle="): line="buttonStyle=2"
+        if sec=="mainmenu" and t.startswith("type="): line="type=mainmenu"
+        if sec in ("spacer","spacer2") and t.startswith("expandable="): line="expandable=true"
+        out.append(line)
+    out=[("plugins=worldclock, tray, volume, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2, kbindicator" if l.startswith("plugins=") else l) for l in out]
+    open(pf,"w").write("\n".join(out)+"\n")
+# terminal professional: monospace, sane size, clean prompt
+qf="/root/.config/qterminal.org/qterminal.ini"
+if os.path.exists(qf):
+    t=open(qf).read()
+    for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","Mudif"),("TerminalMargin","8"),("HideTabBarWithOneTab","true")]:
+        t=__import__("re").sub(rf"^{k}=.*$",f"{k}={v}",t,flags=__import__("re").M)
+    open(qf,"w").write(t)
+PYEOF
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
 pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
