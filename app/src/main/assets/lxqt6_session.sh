@@ -178,7 +178,7 @@ for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","
     t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[General]","[General]\n"+k+"="+v,1)
 open(qf,"w").write(t)
 b="/root/.bashrc"; t=open(b).read() if os.path.exists(b) else ""
-t=re.sub(r"^PS1=.*$","PS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '",t,flags=re.M)
+t=re.sub(r"^.*arabic-cli.*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
 open(b,"w").write(t)
 # underline QSS direct to guest themes (marker zip bypass)
 for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
@@ -194,7 +194,7 @@ order=["pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-
 have=[os.path.basename(p) for p in glob.glob("/root/Desktop/*.desktop")]
 names=[n for n in order if n in have]
 step=max(56,(H-52)//max(1,len(names)))
-x=max(0,W-118)
+x=8  # pcmanfm RTL mirrors x: 8 = physical right column
 d="/root/.config/pcmanfm-qt/lxqt"; os.makedirs(d,exist_ok=True)
 open(d+"/desktop-items-0.conf","w").write("\n".join(f"[{n}]\npos=@Point({x} {8+i*step})\n" for i,n in enumerate(names)))
 # panel: RTL flips alignment; clock physical right = alignment Left,
@@ -211,7 +211,7 @@ if os.path.exists(pf):
         if sec=="mainmenu" and t.startswith("type="): line="type=fancymenu"
         if sec in ("spacer","spacer2") and t.startswith("expandable="): line="expandable=true"
         out.append(line)
-    out=[("plugins=worldclock, kbindicator, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2" if l.startswith("plugins=") else l) for l in out]
+    out=[("plugins=worldclock, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2" if l.startswith("plugins=") else l) for l in out]
     open(pf,"w").write("\n".join(out)+"\n")
 # terminal professional: monospace, sane size, clean prompt
 qf="/root/.config/qterminal.org/qterminal.ini"
