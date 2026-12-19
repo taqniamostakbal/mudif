@@ -67,9 +67,25 @@ object ViewerPrefs {
         if (!p.getBoolean("extraKeysMigratedToCompact", false)) {
             e.putString(
                 "extra_keys_config",
-                "[['ESC','CTRL','ALT','TAB','LEFT','UP','DOWN','RIGHT','KEYBOARD']]"
+                "[['ESC','CTRL','ALT','TAB','LEFT','UP','DOWN','RIGHT','SPACE']]"
             )
             e.putBoolean("extraKeysMigratedToCompact", true)
+        }
+        // PC-keyboard-only fix (2026-12-19, owner defect): the old
+        // KEYBOARD cell is the phone-IME toggle. The bottom-left
+        // overlay button covers it only when its captured width
+        // matches the current orientation; after rotation a strip
+        // of that cell stayed exposed beside the PC button and
+        // opened Android's keyboard. Remove the IME cell at the
+        // source: SPACE keeps the 9-cell geometry (so the overlay
+        // still covers the leftmost cell) and is harmless if a
+        // strip is ever exposed. Runs on every launch, not once:
+        // a settings-screen edit must not resurrect the IME cell.
+        run {
+            val cfg = p.getString("extra_keys_config", null)
+            if (cfg != null && cfg.contains("KEYBOARD")) {
+                e.putString("extra_keys_config", cfg.replace("KEYBOARD", "SPACE"))
+            }
         }
         // Portrait fix (2026-11-16, p65, Anas's image-410): the viewer
         // opened in portrait and the landscape desktop (1170x540) was
