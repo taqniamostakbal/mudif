@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p85"
+    const val MARKER_VERSION = "p86"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -817,6 +817,12 @@ object LxqtLook {
             context.assets.open(WALLPAPER_GREEN_ASSET).use { input ->
                 File(backgrounds, "mudif-wallpaper-green.png").outputStream().use { out ->
                     input.copyTo(out)
+                }
+            }
+            for (icon in listOf("files","browser","terminal","settings","store","music","photos","documents","launcher","shared")) {
+                context.assets.open("mudif-icons/$icon.png").use { input ->
+                    File(rootfs, "usr/share/icons/mudif-sample/$icon.png").apply { parentFile?.mkdirs() }
+                        .outputStream().use { out -> input.copyTo(out) }
                 }
             }
             context.assets.open("mudif-cli/mudif-widget.py").use { input ->

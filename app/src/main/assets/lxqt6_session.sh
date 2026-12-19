@@ -151,6 +151,11 @@ for profile in glob.glob("/root/.mozilla/firefox/*"):
             pass
 PYEOF
 fi
+# sample glass icons on desktop launchers
+for pair in "pcmanfm-qt:files" "firefox-esr:browser" "qterminal:terminal" "lxqt-config:settings" "mudif-launcher:launcher"; do
+  f="/root/Desktop/${pair%%:*}.desktop"; ic="${pair##*:}"
+  [ -f "$f" ] && sed -i "s|^Icon=.*|Icon=/usr/share/icons/mudif-sample/$ic.png|" "$f"
+done
 # B calm desktop: trust every desktop launcher (red ! badge = untrusted .desktop)
 chmod +x /root/Desktop/*.desktop 2>/dev/null
 python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
