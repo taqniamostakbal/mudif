@@ -178,7 +178,7 @@ for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","
     t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[General]","[General]\n"+k+"="+v,1)
 open(qf,"w").write(t)
 b="/root/.bashrc"; t=open(b).read() if os.path.exists(b) else ""
-t=re.sub(r"^.*arabic-cli.*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
+t=re.sub(r"# mudif-arabic-cli.*?^PS1=.*$","",t,flags=re.M|re.S); t=re.sub(r"^.*arabic-cli.*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
 open(b,"w").write(t)
 # underline QSS direct to guest themes (marker zip bypass)
 for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
@@ -224,12 +224,20 @@ PYEOF
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
 gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
 pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
-DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
+mkdir -p /root/.config/mudif/empty-desktop
+python3 - <<'PYEOF3'
+import os,re
+f="/root/.config/pcmanfm-qt/lxqt/settings.conf"; t=open(f).read() if os.path.exists(f) else "[Desktop]\n"
+for k,v in [("Wallpaper","/usr/share/backgrounds/mudif-wallpaper-green.png"),("WallpaperMode","stretch"),("HideDesktopItems","true"),("ShowHome","false"),("ShowTrash","false"),("ShowComputer","false"),("ShowNetwork","false")]:
+    t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[Desktop]","[Desktop]\n"+k+"="+v,1)
+open(f,"w").write(t)
+PYEOF3
+XDG_DESKTOP_DIR=/root/.config/mudif/empty-desktop DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 echo $! > /tmp/mudif-lxqt6.pid
-# Mudif shell replaces pcmanfm desktop icons + LXQt panel
-# (owner order 2026-12-19): keep window manager/session only.
-( for i in 1 2 3 4 5 6 7 8 9 10; do sleep 2
-    pkill -f "pcmanfm-qt --desktop" 2>/dev/null
+# Mudif shell replaces LXQt panel; pcmanfm desktop stays ONLY as
+# penguin wallpaper layer (killing it = black background, p192).
+# Its icons are hidden: empty XDG desktop dir + hide keys below.
+( while true; do sleep 3
     pkill -x lxqt-panel 2>/dev/null
   done ) &
 wait "$(cat /tmp/mudif-lxqt6.pid)"
