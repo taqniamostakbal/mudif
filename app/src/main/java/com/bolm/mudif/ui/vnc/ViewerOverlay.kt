@@ -49,6 +49,12 @@ import com.bolm.mudif.ui.keyboard.FloatingPcKeyboard
  */
 class ViewerOverlay(private val context: Context) {
 
+    companion object {
+        // Last keyboard toggle added by any overlay instance, so a
+        // recreated activity never stacks duplicate keyboard icons.
+        private var staleKeyboardButton: View? = null
+    }
+
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var fabView: View? = null
     private var panelView: View? = null
@@ -171,20 +177,33 @@ class ViewerOverlay(private val context: Context) {
                 y = dp(120)
             }
             wm.addView(fab, params)
-            // Reference bottom bar: keyboard button always reachable.
+            // Owner order 2026-12-19: NO round keyboard icons anywhere.
+            // The only keyboard toggle sits bottom-left, exactly over
+            // the viewer extra-keys bar KEYBOARD cell (the phone-IME
+            // icon, leftmost cell of 9 in RTL), rectangular like the
+            // bar cells, intercepting its touch so the phone keyboard
+            // never opens from there. Remove any stale button from a
+            // previous overlay instance first (duplicates stacked).
+            try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
             val kb = ImageView(context).apply {
                 setImageResource(R.drawable.ic_keyboard); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
-                setBackgroundResource(R.drawable.overlay_fab_bg)
-                setPadding(dp(18), dp(8), dp(18), dp(8))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(0xFF593BFE.toInt())
+                }
+                setPadding(dp(14), dp(6), dp(14), dp(6))
                 contentDescription = "PC keyboard"
                 setOnTouchListener { v,e -> if(e.actionMasked==MotionEvent.ACTION_UP) v.performClick(); true }
                 setOnClickListener { try{ val imm=context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; imm.hideSoftInputFromWindow((context as? android.app.Activity)?.window?.decorView?.windowToken,0)}catch(_:Exception){}; pcKeyboard.toggle() }
             }
-            val kbParams = WindowManager.LayoutParams(dp(84), dp(48), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = dp(8)
+            val screenW = context.resources.displayMetrics.widthPixels
+            val kbParams = WindowManager.LayoutParams(screenW / 9, dp(42), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.LEFT
+                x = 0
+                y = 0
             }
-            try { wm.addView(kb, kbParams); keyboardButton = kb } catch (_: Exception) {}
+            try { wm.addView(kb, kbParams); keyboardButton = kb; staleKeyboardButton = kb } catch (_: Exception) {}
             fabView = fab
             fabParams = params
             shown = true
@@ -219,6 +238,7 @@ class ViewerOverlay(private val context: Context) {
         displayListener = null
         try { panelView?.let { wm.removeView(it) } } catch (_: Exception) { }
         try { keyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
+        if (staleKeyboardButton === keyboardButton) staleKeyboardButton = null
         keyboardButton = null
         try { fabView?.let { wm.removeView(it) } } catch (_: Exception) { }
         panelView = null
