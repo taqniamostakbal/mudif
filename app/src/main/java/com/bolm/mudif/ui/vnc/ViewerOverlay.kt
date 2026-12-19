@@ -142,7 +142,7 @@ class ViewerOverlay(private val context: Context) {
                 setAutoSizeTextTypeUniformWithConfiguration(
                     9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             }
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = ResourcesCompat.getFont(context, R.font.cairo)
             setTextColor(if (purple) 0xFFFFFFFF.toInt() else 0xFF23233A.toInt())
             if (purple) background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
