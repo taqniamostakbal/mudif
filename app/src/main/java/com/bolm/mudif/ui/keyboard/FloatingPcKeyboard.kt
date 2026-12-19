@@ -90,13 +90,31 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         if (shown || !canDraw()) return
         language = Language.LATIN; symbols = false; fn = false
         keys = MudifKeyboardView(context).apply { listener = this@FloatingPcKeyboard }
-        val header = TextView(context).apply {
-            text = "PC Keyboard  ·  Physical layout • EN        ⠿   −   ×"
-            setTextColor(Color.parseColor("#171923")); textSize = 13f; gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
-            setBackgroundColor(Color.WHITE); setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { collapseToggle() }
+        // Separate − (collapse) and × (close/hide) buttons: one
+        // header click only collapsed, leaving the header strip
+        // on screen after the close tap (p203 rig).
+        val headerTitle = TextView(context).apply {
+            text = "PC Keyboard  ·  Physical layout • EN   ⠿"
+            setTextColor(Color.parseColor("#171923")); textSize = 13f
+            gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            setPadding(dp(12), dp(8), dp(4), dp(8))
         }
-        drag(header)
+        drag(headerTitle)
+        fun headerBtn(label: String, action: () -> Unit) = TextView(context).apply {
+            text = label; textSize = 18f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#171923"))
+            setOnClickListener { action() }
+        }
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(Color.WHITE)
+            addView(headerTitle, LinearLayout.LayoutParams(0, dp(36), 1f))
+            addView(headerBtn("−") { collapseToggle() },
+                LinearLayout.LayoutParams(dp(44), dp(36)))
+            addView(headerBtn("×") { hide() },
+                LinearLayout.LayoutParams(dp(44), dp(36)))
+        }
         val resize = TextView(context).apply {
             text = "↘ Resize"; setTextColor(Color.parseColor("#5B21B6")); gravity = Gravity.CENTER; textSize = 12f
             setBackgroundColor(Color.parseColor("#F1F2F6"))

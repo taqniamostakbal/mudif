@@ -178,7 +178,28 @@ for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","
     t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[General]","[General]\n"+k+"="+v,1)
 open(qf,"w").write(t)
 b="/root/.bashrc"; t=open(b).read() if os.path.exists(b) else ""
-t=re.sub(r"^# mudif-(arabic-cli|clean-terminal).*$","",t,flags=re.M); t=re.sub(r"^.*(arabic-cli|نظام مضيف).*$","",t,flags=re.M); t=re.sub(r"^PS1=.*$","",t,flags=re.M); t+="\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
+# Remove the whole arabic-cli if..fi block: line removal left an
+# orphan `fi` (bashrc:24 syntax error on p203 rig).
+lines=t.splitlines(); out=[]; skip=False
+for ln in lines:
+    if skip:
+        if ln.strip()=="fi": skip=False
+        continue
+    if "arabic-cli" in ln and ln.strip().startswith("if"):
+        skip=True; continue
+    if "arabic-cli" in ln or "نظام مضيف" in ln or ln.startswith("PS1=") or ln.startswith("# mudif-"):
+        continue
+    out.append(ln)
+# Drop a lone orphan fi left by older line-removal if unbalanced.
+depth=0; fixed=[]
+for ln in out:
+    st=ln.strip()
+    if st.startswith("if ") or st=="if": depth+=1
+    if st=="fi":
+        if depth==0: continue
+        depth-=1
+    fixed.append(ln)
+t="\n".join(fixed).rstrip()+"\nPS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\n"
 open(b,"w").write(t)
 # underline QSS direct to guest themes (marker zip bypass)
 for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
@@ -222,7 +243,7 @@ if os.path.exists(qf):
     open(qf,"w").write(t)
 PYEOF
 echo "direct desktop :6 at ${W}x${H} (server size set by the viewer)"
-gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null
+( gtk-update-icon-cache -f /usr/share/icons/mudif 2>/dev/null; gtk-update-icon-cache -f /usr/share/icons/bloom-dark 2>/dev/null ) &
 pkill -f mudif-widget.py 2>/dev/null; rm -f /usr/local/bin/mudif-widget.py
 mkdir -p /root/.config/mudif/empty-desktop
 # pcmanfm resolves desktop folder via user-dirs.dirs (glib special
@@ -250,7 +271,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # p201: Mudif shell inside the guest (same X11 layer as cursor).
 # p202: capture LXQT_PID before this subshell; echo $! after it
 # waited on the subshell and the session died ~5s after start.
-( sleep 4; pkill -f mudif-shell.py 2>/dev/null; sleep 1
+( pkill -f mudif-shell.py 2>/dev/null
+  for i in $(seq 1 120); do
+    [ -S /tmp/.X11-unix/X6 ] && break; sleep 0.25
+  done
   DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 \
     nohup python3 /usr/local/bin/mudif-shell.py >/tmp/mudif-shell.log 2>&1 & ) &
 # Mudif shell replaces LXQt panel; pcmanfm desktop stays ONLY as

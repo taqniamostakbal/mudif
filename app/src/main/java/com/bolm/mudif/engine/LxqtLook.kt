@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p203"
+    const val MARKER_VERSION = "p204"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -1246,9 +1246,31 @@ object LxqtLook {
             // Always sanitize: old arabic-cli block/banner/PS1 must
             // not survive (append-only left the Arabic prompt).
             val raw = if (bashrc.exists()) bashrc.readText() else ""
-            val cleaned = raw.lines().filterNot {
-                it.contains("arabic-cli") || it.contains("نظام مضيف") ||
-                    it.startsWith("PS1=") || it.startsWith("# mudif-")
+            // Remove the whole arabic-cli if..fi block: line
+            // removal left an orphan `fi` (bashrc syntax error).
+            val kept = mutableListOf<String>()
+            var skipping = false
+            for (ln in raw.lines()) {
+                if (skipping) {
+                    if (ln.trim() == "fi") skipping = false
+                    continue
+                }
+                if (ln.contains("arabic-cli") && ln.trim().startsWith("if")) {
+                    skipping = true; continue
+                }
+                if (ln.contains("arabic-cli") || ln.contains("نظام مضيف") ||
+                    ln.startsWith("PS1=") || ln.startsWith("# mudif-")) continue
+                kept.add(ln)
+            }
+            var depth = 0
+            val cleaned = kept.filter { ln ->
+                val st = ln.trim()
+                if (st.startsWith("if ") || st == "if") depth++
+                if (st == "fi") {
+                    if (depth == 0) return@filter false
+                    depth--
+                }
+                true
             }.joinToString("\n").trimEnd()
             bashrc.writeText(cleaned + "\n" + BASHRC_BLOCK)
             // P6.6: lxqt-powermanagement crashes on every login in the
