@@ -5,8 +5,17 @@ try:
     from PyQt6.QtWidgets import QApplication, QLabel, QWidget, QVBoxLayout
     from PyQt6.QtCore import Qt, QTimer
 except Exception:
+  try:
     from PyQt5.QtWidgets import QApplication, QLabel, QWidget, QVBoxLayout
     from PyQt5.QtCore import Qt, QTimer
+  except Exception:
+    import tkinter as tk
+    r=tk.Tk(); r.overrideredirect(True); r.geometry('300x170+40+40'); r.configure(bg='white')
+    def tick():
+        n=datetime.datetime.now(); c.config(text=n.strftime('%H:%M')); d.config(text=n.strftime('%A %d/%m/%Y')); r.after(1000,tick)
+    c=tk.Label(r,font=('Sans',42,'bold'),fg='#241B4D',bg='white'); c.pack()
+    d=tk.Label(r,font=('Sans',14),fg='#593BFE',bg='white'); d.pack()
+    tk.Label(r,text=weather(),font=('Sans',14),bg='white').pack(); tick(); r.mainloop(); raise SystemExit
 import sys
 def weather():
     try:
