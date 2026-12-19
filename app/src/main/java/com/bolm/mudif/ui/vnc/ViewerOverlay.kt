@@ -34,14 +34,17 @@ import com.bolm.mudif.ui.MudifDialog
 import com.bolm.mudif.ui.control.ControlCenterActivity
 import com.bolm.mudif.ui.remote.RemoteControlActivity
 import com.bolm.mudif.ui.keyboard.FloatingPcKeyboard
+import com.bolm.mudif.ui.settings.ViewerPrefs
 
 /**
  * Phase 1d: floating icon controls over the viewer. The VncActivity
  * status screen auto-opens the viewer in 2-4 s, so its text buttons
  * (record / TV / audio) are effectively unreachable. This overlay is
- * the reachable replacement: a draggable purple FAB that floats over
- * the Termux:X11 viewer, expanding to four professional icon
- * buttons (record, TV, audio, control center). No foreground service: the overlay is
+ * the reachable replacement: a tiny collapsible tab pinned to
+ * the left edge (option A, owner choice 2026-12-19) holding the
+ * menu button and the round extra-keys toggle; the menu opens
+ * the icon panel (record, TV, audio, control center, HUD,
+ * remote). No foreground service: the overlay is
  * added through the application WindowManager and removed when the
  * VncActivity is destroyed, so it lives exactly as long as the
  * desktop session. Requires SYSTEM_ALERT_WINDOW; when it is not
@@ -55,6 +58,10 @@ class ViewerOverlay(private val context: Context) {
         // the old instance's FAB/panel/keyboard button are removed
         // before the new ones are added. (p169 only tracked the
         // keyboard button, so stale 56dp FABs kept stacking.)
+        private const val TAB_COLLAPSED_W = 22
+        private const val TAB_COLLAPSED_H = 88
+        private const val TAB_EXPANDED_W = 58
+        private const val TAB_EXPANDED_H = 172
         private var staleKeyboardButton: View? = null
         private var staleFab: View? = null
         private var stalePanel: View? = null
@@ -67,6 +74,16 @@ class ViewerOverlay(private val context: Context) {
     private var panelParams: WindowManager.LayoutParams? = null
     private var shown = false
     private var expanded = false
+    // Option A (owner choice 2026-12-19): tiny left-edge tab,
+    // collapsible, holding the menu button and the round
+    // extra-keys toggle. Replaces the two big floating buttons
+    // (56dp menu square + 56dp round keyboard circle) that
+    // obstructed the desktop. Collapsed it is a 22dp sliver on
+    // the left edge; a tap expands the strip, the chevron (or a
+    // second tap on the handle) collapses it back.
+    private var tabExpanded = false
+    private var tabCollapsedView: View? = null
+    private var tabExpandedView: View? = null
     private val pcKeyboard = FloatingPcKeyboard(context)
     private var keyboardButton: View? = null
     private var keyboardParams: WindowManager.LayoutParams? = null
@@ -78,6 +95,7 @@ class ViewerOverlay(private val context: Context) {
     private val configCallbacks = object : android.content.ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
             resizeKeyboardButton()
+            clampTabToScreen()
         }
         override fun onLowMemory() {}
     }
@@ -107,6 +125,199 @@ class ViewerOverlay(private val context: Context) {
         p.x = dp(5)
         p.y = dp(1)
         try { wm.updateViewLayout(kb, p) } catch (_: Exception) { }
+    }
+
+
+    private fun currentScreenHeight(): Int =
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { wm.currentWindowMetrics.bounds.height() }
+            catch (_: Exception) { context.resources.displayMetrics.heightPixels }
+        } else context.resources.displayMetrics.heightPixels
+
+    private fun tabBackground(color: Int): android.graphics.drawable.GradientDrawable {
+        val r = dp(12).toFloat()
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            // Rounded on the right side only: the tab is flush
+            // with the left screen edge.
+            cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            setColor(color)
+        }
+    }
+
+    /** Vertical drag along the left edge + tap + long-press hide,
+     *  shared by the collapsed sliver and the expanded strip. */
+    private fun attachTabTouch(view: View, onTap: () -> Unit) {
+        var downY = 0f
+        var downTime = 0L
+        var startY = 0
+        var moved = false
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.rawY
+                    downTime = System.currentTimeMillis()
+                    startY = fabParams?.y ?: 0
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = (event.rawY - downY).toInt()
+                    if (kotlin.math.abs(dy) > dp(6)) moved = true
+                    if (moved) {
+                        fabParams?.let { p ->
+                            p.x = 0
+                            p.y = (startY + dy).coerceIn(
+                                0, (currentScreenHeight() - p.height).coerceAtLeast(0)
+                            )
+                            try { wm.updateViewLayout(fabView, p) } catch (_: Exception) { }
+                        }
+                        repositionPanel()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved && System.currentTimeMillis() - downTime > 600) {
+                        hide()
+                    } else if (!moved) {
+                        onTap()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun buildEdgeTab(): View {
+        // Collapsed sliver: mini menu + keyboard glyphs + chevron.
+        val collapsed = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = tabBackground(0xFF593BFE.toInt())
+            contentDescription = "Mudif controls"
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_controls)
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
+            })
+            addView(TextView(context).apply {
+                text = "›"; setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                )
+            })
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_keyboard)
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
+            })
+        }
+        attachTabTouch(collapsed) { setTabExpanded(true) }
+        // Expanded strip: chevron, menu button, round extra-keys
+        // toggle (the circle that used to float over the desktop).
+        val expandedStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = tabBackground(0xFFF1F2F6.toInt())
+            setPadding(dp(6), dp(4), dp(6), dp(6))
+            visibility = View.GONE
+            addView(TextView(context).apply {
+                text = "‹"; setTextColor(0xFF593BFE.toInt()); textSize = 20f
+                gravity = Gravity.CENTER
+                contentDescription = "Collapse controls"
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(34)
+                )
+                setOnClickListener { setTabExpanded(false) }
+            })
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_controls)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(0xFF593BFE.toInt())
+                }
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+                contentDescription = context.getString(R.string.control_center)
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                    topMargin = dp(4)
+                }
+                setOnClickListener { togglePanel() }
+            })
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_keyboard)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0xFF593BFE.toInt())
+                }
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+                contentDescription = "Toggle extra keys bar"
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                    topMargin = dp(10)
+                }
+                setOnClickListener { toggleExtraKeysBar() }
+            })
+        }
+        attachTabTouch(expandedStrip) { }
+        tabCollapsedView = collapsed
+        tabExpandedView = expandedStrip
+        return android.widget.FrameLayout(context).apply {
+            addView(collapsed, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(expandedStrip, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+    }
+
+    private fun setTabExpanded(expandedTab: Boolean) {
+        tabExpanded = expandedTab
+        tabCollapsedView?.visibility = if (expandedTab) View.GONE else View.VISIBLE
+        tabExpandedView?.visibility = if (expandedTab) View.VISIBLE else View.GONE
+        val p = fabParams ?: return
+        p.width = dp(if (expandedTab) TAB_EXPANDED_W else TAB_COLLAPSED_W)
+        p.height = dp(if (expandedTab) TAB_EXPANDED_H else TAB_COLLAPSED_H)
+        p.x = 0
+        p.y = p.y.coerceIn(0, (currentScreenHeight() - p.height).coerceAtLeast(0))
+        try { wm.updateViewLayout(fabView, p) } catch (_: Exception) { }
+        repositionPanel()
+    }
+
+    private fun clampTabToScreen() {
+        val p = fabParams ?: return
+        p.x = 0
+        p.y = p.y.coerceIn(0, (currentScreenHeight() - p.height).coerceAtLeast(0))
+        try { wm.updateViewLayout(fabView, p) } catch (_: Exception) { }
+        repositionPanel()
+    }
+
+    /** Round-toggle function, moved into the edge tab: show/hide
+     *  the viewer extra-keys bottom bar. Direct call into the
+     *  viewer activity when reachable (same process); fallback
+     *  flips the pref and broadcasts the viewer's own
+     *  preferences-changed action so it re-reads the pref. */
+    private fun toggleExtraKeysBar() {
+        try {
+            val cls = Class.forName("com.termux.x11.MainActivity")
+            val instance = cls.getMethod("getInstance").invoke(null)
+            if (instance != null) {
+                cls.getMethod("toggleExtraKeys").invoke(instance)
+                return
+            }
+        } catch (_: Exception) { }
+        try {
+            val prefs = ViewerPrefs.prefs(context)
+            val now = prefs.getBoolean("additionalKbdVisible", false)
+            prefs.edit().putBoolean("additionalKbdVisible", !now).apply()
+            context.sendBroadcast(
+                Intent("com.termux.x11.ACTION_PREFERENCES_CHANGED")
+                    .putExtra("key", "mudifEdgeTab")
+                    .setPackage(context.packageName)
+            )
+        } catch (_: Exception) { }
     }
 
     private fun hidePhoneIme() {
@@ -165,82 +376,28 @@ class ViewerOverlay(private val context: Context) {
         if (shown) return
         if (!canDraw()) return
         try {
-            // Owner order: no round icons anywhere. The controls
-            // button is a rounded rectangle like the keyboard
-            // button, never the old circular FAB background.
-            val fab = ImageView(context).apply {
-                setImageResource(R.drawable.ic_controls)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = dp(10).toFloat()
-                    setColor(0xFF593BFE.toInt())
-                }
-                setPadding(dp(14), dp(14), dp(14), dp(14))
-                setOnClickListener { togglePanel() }
-            }
-            // Draggable: a drag moves the FAB (the open panel follows
-            // it, so the two can never overlap). A tap toggles the
-            // panel; a long-press hides the overlay entirely (it
-            // returns when the viewer screen is re-entered). On
-            // release the FAB snaps to the nearest screen edge.
-            var downX = 0f
-            var downY = 0f
-            var downTime = 0L
-            var startX = 0
-            var startY = 0
-            var moved = false
-            fab.setOnTouchListener { _, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX
-                        downY = event.rawY
-                        downTime = System.currentTimeMillis()
-                        startX = fabParams?.x ?: 0
-                        startY = fabParams?.y ?: 0
-                        moved = false
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt()
-                        val dy = (event.rawY - downY).toInt()
-                        if (kotlin.math.abs(dx) > dp(6) || kotlin.math.abs(dy) > dp(6)) moved = true
-                        fabParams?.let { p ->
-                            p.x = startX + dx
-                            p.y = startY + dy
-                            try { wm.updateViewLayout(fab, p) } catch (_: Exception) { }
-                        }
-                        repositionPanel()
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (!moved && System.currentTimeMillis() - downTime > 600) {
-                            hide()
-                        } else {
-                            if (!moved) fab.performClick()
-                            // Snap to the nearest edge; the panel follows.
-                            fabParams?.let { p ->
-                                val screenW = context.resources.displayMetrics.widthPixels
-                                p.x = if (p.x + dp(28) < screenW / 2) dp(16)
-                                    else screenW - dp(56) - dp(16)
-                                try { wm.updateViewLayout(fab, p) } catch (_: Exception) { }
-                            }
-                            repositionPanel()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
+            // Option A edge tab (owner choice 2026-12-19): the
+            // two big floating buttons are gone. One tiny tab is
+            // pinned to the left edge, vertically centred;
+            // collapsed it is a 22dp sliver with mini menu and
+            // keyboard glyphs, a tap expands a narrow strip with
+            // the menu button and the round extra-keys toggle,
+            // the chevron collapses it again. Vertical drag
+            // slides it along the edge; long-press hides the
+            // overlay entirely (returns on viewer re-entry).
+            val tab = buildEdgeTab()
             val params = WindowManager.LayoutParams(
-                dp(56), dp(56),
+                dp(TAB_COLLAPSED_W), dp(TAB_COLLAPSED_H),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                x = dp(16)
-                y = dp(120)
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = 0
+                y = (currentScreenHeight() - dp(TAB_COLLAPSED_H)) / 2
             }
+            val fab = tab
             try { staleFab?.let { wm.removeView(it) } } catch (_: Exception) { }
             try { stalePanel?.let { wm.removeView(it) } } catch (_: Exception) { }
             stalePanel = null
@@ -253,9 +410,10 @@ class ViewerOverlay(private val context: Context) {
             // never opens from there. The bar itself no longer has
             // a KEYBOARD/IME cell (ViewerPrefs replaces it with
             // SPACE), so even an exposed strip cannot summon IME.
-            // The round circle above it is the viewer's own FAB and
-            // toggles this extra-keys bar shown/hidden. Remove any
-            // stale button from a previous overlay instance first.
+            // The extra-keys bar itself is toggled from the round
+            // button inside the left edge tab; the viewer's own
+            // round FAB is gone from the layout. Remove any stale
+            // button from a previous overlay instance first.
             try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
             val kb = TextView(context).apply {
                 // One bar cell is ~61dp wide in landscape, too
@@ -345,6 +503,9 @@ class ViewerOverlay(private val context: Context) {
         fabView = null
         panelParams = null
         fabParams = null
+        tabCollapsedView = null
+        tabExpandedView = null
+        tabExpanded = false
         shown = false
         expanded = false
     }
@@ -354,18 +515,19 @@ class ViewerOverlay(private val context: Context) {
      *  not sit over the home screen blocking icons. */
     fun collapsePanel() {
         if (expanded) hidePanel()
+        if (tabExpanded) setTabExpanded(false)
     }
 
     /** Panel position next to the FAB: right of it when there is room,
      *  left of it near the right edge (so it never runs off-screen).
      *  The panel is ~344dp wide (6 x 48dp buttons + margins/padding). */
     private fun panelPosition(): Pair<Int, Int> {
-        val fx = fabParams?.x ?: dp(16)
-        val fy = fabParams?.y ?: dp(120)
-        val screenW = context.resources.displayMetrics.widthPixels
-        val panelW = dp(344)
-        val x = if (fx + dp(64) + panelW > screenW) fx - panelW else fx + dp(64)
-        return Pair(x, fy)
+        // Right of the edge tab, vertically aligned with it.
+        val tabW = fabParams?.width ?: dp(TAB_COLLAPSED_W)
+        val fy = (fabParams?.y ?: dp(120)).coerceIn(
+            0, (currentScreenHeight() - dp(72)).coerceAtLeast(0)
+        )
+        return Pair(tabW + dp(8), fy)
     }
 
     /** Move the open panel to follow the FAB (drag / edge snap). */
