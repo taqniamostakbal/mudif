@@ -99,7 +99,8 @@ class DesktopShell(private val context: Context) {
     /** Real icon cell: the program's own store-icons PNG only.
      *  A missing PNG hides the cell, never a generic substitute. */
     private fun iconCell(p: StoreProgram, iconDp: Int, labelSp: Float,
-                         darkLabel: Boolean = false): LinearLayout =
+                         darkLabel: Boolean = false, labelHeightDp: Int = 26,
+                         labelMaxLines: Int = 2): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -113,11 +114,11 @@ class DesktopShell(private val context: Context) {
                 else visibility = View.GONE
             }
             addView(TextView(context).apply {
-                text = p.displayName(context); gravity = Gravity.CENTER; maxLines = 2
+                text = p.displayName(context); gravity = Gravity.CENTER; maxLines = labelMaxLines
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(26))
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(labelHeightDp))
                 textSize = labelSp
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 if (darkLabel) {
@@ -191,76 +192,107 @@ class DesktopShell(private val context: Context) {
         // Bottom taskbar: language left, centred start/pinned/search
         // (pinned = first installed programs, real icons),
         // tray + clock/date right. Running = purple underline.
+        val screenDpW = (screenW() / context.resources.displayMetrics.density).toInt()
+        val pinnedCount = when {
+            screenDpW >= 600 -> 5
+            screenDpW >= 480 -> 4
+            else -> 3
+        }
+        val searchW = when {
+            screenDpW >= 600 -> 96
+            screenDpW >= 480 -> 80
+            else -> 64
+        }
         val bar = LinearLayout(context).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(0xF2FFFFFF.toInt(), 0, 0xFFE2E0F5.toInt())
-            setPadding(dp(10), dp(2), dp(10), dp(2))
-            addView(TextView(context).apply {
-                text = "عربي"; textSize = 11f; setTextColor(0xFF1E1B3A.toInt())
-            })
-            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(ImageView(context).apply {
-                setImageResource(R.mipmap.ic_launcher)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                contentDescription = "مضيف"
-                setOnClickListener { toggleStart() }
-            })
-            installed.take(5).forEach { p ->
-                val cell = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    val img = ImageView(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-                    }
-                    addView(img)
-                    StoreIconLoader.load(context, p.icon, 28, img) { bmp ->
-                        if (bmp != null) img.setImageBitmap(bmp)
-                        else visibility = View.GONE
-                    }
-                    val dot = View(context).apply {
-                        background = rounded(0xFF593BFE.toInt(), 2)
-                        layoutParams = LinearLayout.LayoutParams(dp(16), dp(3))
-                            .apply { topMargin = dp(2) }
-                        visibility = View.INVISIBLE
-                    }
-                    runningDots[p.id] = dot
-                    addView(dot)
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                    setOnClickListener { launchProgram(p) }
-                }
-                addView(cell)
-            }
-            addView(TextView(context).apply {
-                text = "⌕  ابحث هنا"; gravity = Gravity.CENTER; textSize = 11f
-                setTextColor(0xFF475569.toInt())
-                background = rounded(0xFFF1F0FA.toInt(), 14, 0xFFE2E0F5.toInt())
-                layoutParams = LinearLayout.LayoutParams(dp(110), dp(30))
-                    .apply { leftMargin = dp(6) }
-                setOnClickListener { launchGuest("lxqt-runner") }
-            })
-            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            listOf(
-                android.R.drawable.stat_sys_data_bluetooth,
-                android.R.drawable.ic_lock_silent_mode_off,
-                android.R.drawable.ic_lock_idle_low_battery
-            ).forEach { res ->
-                addView(ImageView(context).apply {
-                    setImageResource(res)
-                    setColorFilter(0xFF475569.toInt())
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-                        .apply { leftMargin = dp(4) }
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            // Equal-weight sides: centre group stays centred
+            // whatever language/tray/clock widths are.
+            val leftBox = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = "عربي"; textSize = 11f; setTextColor(0xFF1E1B3A.toInt())
                 })
             }
-            clockView = TextView(context).apply {
-                gravity = Gravity.CENTER; textSize = 11f
-                setTextColor(0xFF1E1B3A.toInt())
-                layoutParams = LinearLayout.LayoutParams(dp(92), dp(40))
+            addView(leftBox, LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            val centerGroup = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(ImageView(context).apply {
+                    setImageResource(R.mipmap.ic_launcher)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(3), dp(3), dp(3), dp(3))
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                    contentDescription = "مضيف"
+                    setOnClickListener { toggleStart() }
+                })
+                installed.take(pinnedCount).forEach { p ->
+                    val cell = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                        val img = ImageView(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                        }
+                        addView(img)
+                        StoreIconLoader.load(context, p.icon, 26, img) { bmp ->
+                            if (bmp != null) img.setImageBitmap(bmp)
+                            else visibility = View.GONE
+                        }
+                        val dot = View(context).apply {
+                            background = rounded(0xFF593BFE.toInt(), 2)
+                            layoutParams = LinearLayout.LayoutParams(dp(16), dp(3))
+                                .apply { topMargin = dp(2) }
+                            visibility = View.INVISIBLE
+                        }
+                        runningDots[p.id] = dot
+                        addView(dot)
+                        layoutParams = LinearLayout.LayoutParams(dp(36), dp(40))
+                        setOnClickListener { launchProgram(p) }
+                    }
+                    addView(cell)
+                }
+                addView(TextView(context).apply {
+                    text = "⌕  ابحث هنا"; gravity = Gravity.CENTER; textSize = 11f
+                    setTextColor(0xFF475569.toInt())
+                    background = rounded(0xFFF1F0FA.toInt(), 14, 0xFFE2E0F5.toInt())
+                    layoutParams = LinearLayout.LayoutParams(dp(searchW), dp(30))
+                        .apply { leftMargin = dp(6) }
+                    setOnClickListener { launchGuest("lxqt-runner") }
+                })
             }
-            addView(clockView)
+            addView(centerGroup, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT))
+            val rightBox = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                listOf(
+                    android.R.drawable.stat_sys_data_bluetooth,
+                    android.R.drawable.ic_lock_silent_mode_off,
+                    android.R.drawable.ic_lock_idle_low_battery
+                ).forEach { res ->
+                    addView(ImageView(context).apply {
+                        setImageResource(res)
+                        setColorFilter(0xFF475569.toInt())
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                            .apply { leftMargin = dp(3) }
+                    })
+                }
+                val clock = TextView(context).apply {
+                    gravity = Gravity.CENTER; textSize = 11f
+                    setTextColor(0xFF1E1B3A.toInt())
+                    layoutParams = LinearLayout.LayoutParams(dp(78), dp(40))
+                }
+                clockView = clock
+                addView(clock)
+            }
+            addView(rightBox, LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
         try {
             applyCairo(bar)
@@ -287,18 +319,20 @@ class DesktopShell(private val context: Context) {
     }
 
     private fun showStart() {
+        val panelW = minOf(dp(500), maxOf(dp(340), screenW() * 62 / 100),
+            screenW() - dp(24))
         val panel = LinearLayout(context).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
             background = rounded(0xF7FFFFFF.toInt(), 16, 0xFFE2E0F5.toInt())
-            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setPadding(dp(16), dp(10), dp(16), dp(8))
             addView(TextView(context).apply {
                 text = "⌕   ابحث في التطبيقات والملفات والإعدادات"
                 gravity = Gravity.CENTER; textSize = 12f
                 setTextColor(0xFF475569.toInt())
                 background = rounded(0xFFF1F0FA.toInt(), 16, 0xFFE2E0F5.toInt())
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(32))
                 setOnClickListener { launchGuest("lxqt-runner"); hideStart() }
             })
             val scroll = ScrollView(context).apply {
@@ -311,10 +345,10 @@ class DesktopShell(private val context: Context) {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
             }
             body.addView(TextView(context).apply {
-                text = "مثبتة"; textSize = 13f
+                text = "مثبتة"; textSize = 12f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(0xFF1E1B3A.toInt())
-                setPadding(0, dp(10), 0, dp(2))
+                setPadding(0, dp(6), 0, dp(2))
             })
             if (installed.isEmpty()) {
                 body.addView(TextView(context).apply {
@@ -324,55 +358,54 @@ class DesktopShell(private val context: Context) {
             } else {
                 body.addView(GridLayout(context).apply {
                     columnCount = 6
-                    installed.take(18).forEach {
-                        val c = iconCell(it, 34, 9f, darkLabel = true)
+                    installed.take(12).forEach {
+                        val c = iconCell(it, 28, 9f, darkLabel = true,
+                                labelHeightDp = 16, labelMaxLines = 1)
                         c.layoutParams = GridLayout.LayoutParams().apply {
-                            width = (minOf(dp(560), screenW() - dp(32)) - dp(36)) / 6
-                            height = dp(68)
+                            width = (panelW - dp(32)) / 6
+                            height = dp(52)
                         }
                         addView(c)
                     }
                 })
-                val recommended = installed.drop(6).take(4)
+                val recommended = installed.drop(12).take(4)
+                    .ifEmpty { installed.drop(6).take(4) }
                     .ifEmpty { installed.take(4) }
                 body.addView(TextView(context).apply {
-                    text = "موصى به"; textSize = 13f
+                    text = "موصى به"; textSize = 12f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(0xFF1E1B3A.toInt())
-                    setPadding(0, dp(10), 0, dp(4))
+                    setPadding(0, dp(6), 0, dp(2))
                 })
-                recommended.chunked(2).forEach { rowApps ->
-                    body.addView(LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        rowApps.forEach { p ->
-                            addView(LinearLayout(context).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
-                                val img = ImageView(context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-                                }
-                                addView(img)
-                                StoreIconLoader.load(context, p.icon, 30, img) { bmp ->
-                                    if (bmp != null) img.setImageBitmap(bmp)
-                                    else visibility = View.GONE
-                                }
-                                addView(TextView(context).apply {
-                                    text = p.displayName(context)
-                                    textSize = 11f; maxLines = 2
-                                    ellipsize = android.text.TextUtils.TruncateAt.END
-                                    setTextColor(0xFF1E1B3A.toInt())
-                                    setPadding(dp(8), 0, dp(4), 0)
-                                    layoutParams = LinearLayout.LayoutParams(0,
-                                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                                })
-                                setOnClickListener { launchProgram(p); hideStart() }
+                body.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    recommended.forEach { p ->
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                            val img = ImageView(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                            }
+                            addView(img)
+                            StoreIconLoader.load(context, p.icon, 22, img) { bmp ->
+                                if (bmp != null) img.setImageBitmap(bmp)
+                                else visibility = View.GONE
+                            }
+                            addView(TextView(context).apply {
+                                text = p.displayName(context)
+                                textSize = 9f; maxLines = 1
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                                gravity = Gravity.CENTER
+                                includeFontPadding = false
+                                setTextColor(0xFF1E1B3A.toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT, dp(14))
                             })
-                        }
-                        if (rowApps.size == 1) addView(View(context),
-                            LinearLayout.LayoutParams(0, 1, 1f))
-                    })
-                }
+                            setOnClickListener { launchProgram(p); hideStart() }
+                        })
+                    }
+                })
             }
             scroll.addView(body)
             addView(scroll)
@@ -380,10 +413,10 @@ class DesktopShell(private val context: Context) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = rounded(0xFFF1F0FA.toInt(), 12)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setPadding(dp(12), dp(4), dp(12), dp(4))
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
-                    topMargin = dp(8)
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                    topMargin = dp(6)
                 }
                 addView(TextView(context).apply {
                     text = "⏻  طاقة"; textSize = 13f
@@ -399,16 +432,17 @@ class DesktopShell(private val context: Context) {
                 })
             })
         }
-        val w = minOf(dp(560), screenW() - dp(32))
+        val w = panelW
         val screenDp = (screenH() / context.resources.displayMetrics.density).toInt()
-        // Fit above taskbar+pill; inner ScrollView keeps pinned,
-        // recommended and labels reachable, footer stays pinned.
-        val hDp = minOf(540, screenDp - 108)
+        // Above the taskbar like Windows (covers the pill while
+        // open); sized so pinned rows + recommended fit without
+        // scrolling in landscape, ScrollView is only a fallback.
+        val hDp = minOf(460, screenDp - 64)
         val h = dp(hDp.coerceAtLeast(260))
         try {
             applyCairo(panel)
             wm.addView(panel, overlayParams(w, h,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(100)))
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(54)))
             startPanel = panel
         } catch (_: Exception) { }
     }
