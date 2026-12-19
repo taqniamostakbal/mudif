@@ -75,10 +75,10 @@ class MudifKeyboardView @JvmOverloads constructor(
             glow = Color.parseColor("#593BFE")
         )
         val PALETTE_LIGHT = Palette(
-            background = Color.parseColor("#EDE9FB"),
-            face = Color.WHITE,
-            base = Color.parseColor("#D9D2F5"),
-            text = Color.parseColor("#120C27"),
+            background = Color.WHITE,
+            face = Color.parseColor("#F1F2F6"),
+            base = Color.parseColor("#D8DAE3"),
+            text = Color.parseColor("#171923"),
             accentFace = Color.parseColor("#593BFE"),
             accentText = Color.WHITE,
             glow = Color.parseColor("#593BFE")
