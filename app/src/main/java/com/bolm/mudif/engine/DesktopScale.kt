@@ -56,7 +56,7 @@ object DesktopScaleCalculator {
     const val MIN_GUEST_HEIGHT = 480
     const val MAX_GUEST_HEIGHT = 720
     const val MIN_FONT_PT = 9
-    const val MAX_FONT_PT = 14
+    const val MAX_FONT_PT = 10
     const val MIN_PANEL_PX = 32
     const val MAX_PANEL_PX = 40
     const val MIN_ICON_PX = 28
@@ -78,7 +78,7 @@ object DesktopScaleCalculator {
             .coerceIn(MIN_GUEST_HEIGHT, MAX_GUEST_HEIGHT)
         val guestW = roundEven(guestH * longSide.toDouble() / shortSide)
         val scale = shortSide.toFloat() / guestH
-        val fontPt = (0.062f * dpi / scale).roundToInt()
+        val fontPt = (0.045f * dpi / scale).roundToInt()
             .coerceIn(MIN_FONT_PT, MAX_FONT_PT)
         val panelPx = (0.16f * dpi / scale).roundToInt()
             .coerceIn(MIN_PANEL_PX, MAX_PANEL_PX)

@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p186"
+    const val MARKER_VERSION = "p187"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -1218,6 +1218,12 @@ object LxqtLook {
             val desktopFiles = File(rootfs, "root/Desktop/pcmanfm-qt.desktop")
             desktopFiles.writeText(FILES_DESKTOP)
             desktopFiles.setExecutable(true, false)
+            // p187: one right column, sample order, small labels.
+            val itemsDir = File(rootfs, "root/.config/pcmanfm-qt/lxqt")
+            itemsDir.mkdirs()
+            val order = listOf("pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-launcher.desktop","ai.storyteller.craft-anything.desktop","galculator.desktop")
+            val x = (scale.guestWidth - 92).coerceAtLeast(0)
+            File(itemsDir, "desktop-items-0.conf").writeText(order.mapIndexed { i, n -> "[$n]\npos=@Point($x ${8 + i * 62})\n" }.joinToString("\n"))
             val qterminalIni = File(rootfs, "root/.config/qterminal.org/qterminal.ini")
             qterminalIni.parentFile?.mkdirs()
             val existingIni = if (qterminalIni.exists()) qterminalIni.readText() else null
@@ -2120,7 +2126,7 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
         // group needs the still-open section 9 decision (pinned
         // favorites vs live task buttons), so it is NOT redesigned
         // here.
-        val pluginsList = "mainmenu, quicklaunch, spacer, taskbar, tray, statusnotifier, mount, volume, spacer2, worldclock"
+        val pluginsList = "mainmenu, customcommand, quicklaunch, spacer, taskbar, tray, statusnotifier, mount, volume, spacer2, worldclock"
         // p90 (polish spec section 5): the clock shows the time
         // stacked over the date (Deepin reference), not the time
         // alone. The worldclock plugin's date is off by default
@@ -2456,8 +2462,11 @@ PS1='\[\e[35m\]نظام مضيف\[\e[0m\] \[\e[36m\]\w\[\e[0m\] ❯ '
             out.append("type=spacer\n")
             for ((k, v) in spacer2Keys) out.append("$k=$v\n")
         }
-        // Normalize the ending: exactly one trailing newline, so a
-        // re-merge of an already-merged file is byte-identical.
+        // p187 sample taskbar: search chip (customcommand runs the
+        // real lxqt-runner) + window title beside icon. Appended
+        // sections: QSettings last value wins.
+        out.append("[customcommand]\ntype=customcommand\ncommand=echo \uD83D\uDD0D ابحث هنا...\nclick=lxqt-runner\n")
+        out.append("[taskbar]\ntype=taskbar\nbuttonStyle=2\nmaxButtonWidth=180\n")
         return out.toString().trimEnd() + "\n"
     }
 
