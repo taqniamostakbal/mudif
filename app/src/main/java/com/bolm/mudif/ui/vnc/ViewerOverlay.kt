@@ -50,9 +50,14 @@ import com.bolm.mudif.ui.keyboard.FloatingPcKeyboard
 class ViewerOverlay(private val context: Context) {
 
     companion object {
-        // Last keyboard toggle added by any overlay instance, so a
-        // recreated activity never stacks duplicate keyboard icons.
+        // Last overlay windows added by any instance, so a
+        // recreated activity never stacks duplicate round icons:
+        // the old instance's FAB/panel/keyboard button are removed
+        // before the new ones are added. (p169 only tracked the
+        // keyboard button, so stale 56dp FABs kept stacking.)
         private var staleKeyboardButton: View? = null
+        private var staleFab: View? = null
+        private var stalePanel: View? = null
     }
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -107,9 +112,16 @@ class ViewerOverlay(private val context: Context) {
         if (shown) return
         if (!canDraw()) return
         try {
+            // Owner order: no round icons anywhere. The controls
+            // button is a rounded rectangle like the keyboard
+            // button, never the old circular FAB background.
             val fab = ImageView(context).apply {
                 setImageResource(R.drawable.ic_controls)
-                setBackgroundResource(R.drawable.overlay_fab_bg)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(0xFF593BFE.toInt())
+                }
                 setPadding(dp(14), dp(14), dp(14), dp(14))
                 setOnClickListener { togglePanel() }
             }
@@ -176,7 +188,11 @@ class ViewerOverlay(private val context: Context) {
                 x = dp(16)
                 y = dp(120)
             }
+            try { staleFab?.let { wm.removeView(it) } } catch (_: Exception) { }
+            try { stalePanel?.let { wm.removeView(it) } } catch (_: Exception) { }
+            stalePanel = null
             wm.addView(fab, params)
+            staleFab = fab
             // Owner order 2026-12-19: NO round keyboard icons anywhere.
             // The only keyboard toggle sits bottom-left, exactly over
             // the viewer extra-keys bar KEYBOARD cell (the phone-IME
@@ -239,6 +255,8 @@ class ViewerOverlay(private val context: Context) {
         try { panelView?.let { wm.removeView(it) } } catch (_: Exception) { }
         try { keyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
         if (staleKeyboardButton === keyboardButton) staleKeyboardButton = null
+        if (staleFab === fabView) staleFab = null
+        if (stalePanel === panelView) stalePanel = null
         keyboardButton = null
         try { fabView?.let { wm.removeView(it) } } catch (_: Exception) { }
         panelView = null
@@ -311,6 +329,7 @@ class ViewerOverlay(private val context: Context) {
         try {
             wm.addView(panel, params)
             panelView = panel
+            stalePanel = panel
             panelParams = params
             expanded = true
         } catch (_: Exception) {
