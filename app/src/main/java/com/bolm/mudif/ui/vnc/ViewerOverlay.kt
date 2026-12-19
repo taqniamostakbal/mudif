@@ -91,10 +91,10 @@ class ViewerOverlay(private val context: Context) {
     private fun resizeKeyboardButton() {
         val kb = keyboardButton ?: return
         val p = keyboardParams ?: return
-        p.width = currentScreenWidth() / 9
-        p.height = dp(48)
-        p.x = 0
-        p.y = 0
+        p.width = dp(132)
+        p.height = dp(40)
+        p.x = dp(6)
+        p.y = dp(4)
         try { wm.updateViewLayout(kb, p) } catch (_: Exception) { }
     }
 
@@ -246,14 +246,15 @@ class ViewerOverlay(private val context: Context) {
             // toggles this extra-keys bar shown/hidden. Remove any
             // stale button from a previous overlay instance first.
             try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
-            val kb = ImageView(context).apply {
-                setImageResource(R.drawable.ic_keyboard); imageTintList=android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()); scaleType=ImageView.ScaleType.CENTER_INSIDE
+            val kb = TextView(context).apply {
+                text = "⌨  PC Keyboard"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = dp(10).toFloat()
+                    cornerRadius = dp(8).toFloat()
                     setColor(0xFF593BFE.toInt())
                 }
-                setPadding(dp(14), dp(6), dp(14), dp(6))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
                 contentDescription = "PC keyboard"
                 setOnTouchListener { v, e ->
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
@@ -263,15 +264,15 @@ class ViewerOverlay(private val context: Context) {
                 setOnClickListener { hidePhoneIme(); pcKeyboard.toggle(); hidePhoneIme() }
             }
             val kbParams = WindowManager.LayoutParams(
-                currentScreenWidth() / 9, dp(48),
+                dp(132), dp(40),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
-                x = 0
-                y = 0
+                x = dp(6)
+                y = dp(4)
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
             try {

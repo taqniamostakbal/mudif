@@ -91,15 +91,15 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         language = Language.LATIN; symbols = false; fn = false
         keys = MudifKeyboardView(context).apply { listener = this@FloatingPcKeyboard }
         val header = TextView(context).apply {
-            text = "Mudif PC Keyboard        -"
-            setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#593BFE")); setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = "PC Keyboard  ·  Physical layout • EN        ⠿   −   ×"
+            setTextColor(Color.parseColor("#171923")); textSize = 13f; gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            setBackgroundColor(Color.WHITE); setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener { collapseToggle() }
         }
         drag(header)
         val resize = TextView(context).apply {
-            text = "Resize"; setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 18f
-            setBackgroundColor(Color.parseColor("#2A2440"))
+            text = "↘ Resize"; setTextColor(Color.parseColor("#5B21B6")); gravity = Gravity.CENTER; textSize = 12f
+            setBackgroundColor(Color.parseColor("#F1F2F6"))
         }
         resizeTouch(resize)
         body = LinearLayout(context).apply {
@@ -109,7 +109,11 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         }
         root = LinearLayout(context).apply { layoutDirection=View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0E0A1F"))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat(); setColor(Color.WHITE)
+                setStroke(dp(1), Color.parseColor("#D8DAE3"))
+            }
             addView(header, LinearLayout.LayoutParams(-1, dp(36)))
             // MATCH_PARENT, never wrap: a wrap body measures the
             // keys at intrinsic width, wider than the clamped
@@ -121,16 +125,16 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         keys.keyHeightDp = if (portrait) 34 else 42
         val defW = if (portrait) (sw * 0.94f).toInt() else minOf(dp(680), (sw * 0.72f).toInt())
         val maxW = (sw * 0.96f).toInt()
-        val w = prefs.getInt(if (portrait) "wp3" else "wl3", defW).coerceIn(minOf(dp(280), maxW), maxW)
+        val w = prefs.getInt(if (portrait) "wp4" else "wl4", defW).coerceIn(minOf(dp(280), maxW), maxW)
         val estH = dp(exactHeightDp())
         params = WindowManager.LayoutParams(w, estH, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = prefs.getInt(if (portrait) "xp3" else "xl3", ((sw - w) / 2).coerceAtLeast(0))
+            x = prefs.getInt(if (portrait) "xp4" else "xl4", (sw - w - dp(16)).coerceAtLeast(0))
                 .coerceIn(0, (sw - w).coerceAtLeast(0))
-            y = prefs.getInt(if (portrait) "yp3" else "yl3", (sh - estH).coerceAtLeast(0))
+            y = prefs.getInt(if (portrait) "yp4" else "yl4", (sh - estH - dp(56)).coerceAtLeast(0))
                 .coerceIn(0, (sh - estH).coerceAtLeast(0))
         }
         applyState()
@@ -202,8 +206,8 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         }
     }
 
-    private fun save() { params?.let { val portrait = screenH() > screenW(); val maxW = (screenW() * 0.96f).toInt(); prefs.edit().putInt(if (portrait) "xp3" else "xl3", it.x.coerceIn(0, (screenW() - it.width).coerceAtLeast(0))).putInt(if (portrait) "yp3" else "yl3", it.y).putInt(if (portrait) "wp3" else "wl3", it.width.coerceAtMost(maxW)).apply() } }
-    private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_DARK)
+    private fun save() { params?.let { val portrait = screenH() > screenW(); val maxW = (screenW() * 0.96f).toInt(); prefs.edit().putInt(if (portrait) "xp4" else "xl4", it.x.coerceIn(0, (screenW() - it.width).coerceAtLeast(0))).putInt(if (portrait) "yp4" else "yl4", it.y).putInt(if (portrait) "wp4" else "wl4", it.width.coerceAtMost(maxW)).apply() } }
+    private fun applyState() = keys.setLayoutState(language, shift, shift == ShiftState.LOCKED, fn, symbols, ctrl, alt, MudifKeyboardView.PALETTE_LIGHT)
     private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
 
     override fun onKeyPressed(key: Key) {
