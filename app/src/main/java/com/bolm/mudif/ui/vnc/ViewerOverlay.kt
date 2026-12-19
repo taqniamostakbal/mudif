@@ -116,12 +116,16 @@ class ViewerOverlay(private val context: Context) {
     // Option B (owner choice 2026-12-19): own slim floating pill
     // bar, 40dp max height (owner: not thick/high), replacing the
     // dark viewer extra-keys bar entirely.
-    private fun pillWidth(): Int = (currentScreenWidth() - dp(24) - dp(88)).coerceAtLeast(dp(200)) // clear right icon column, even portrait
+    // Centred pill (owner order): capped so its right edge
+    // clears the right icon column, x centred on screen.
+    private fun pillWidth(): Int =
+        minOf(dp(640), currentScreenWidth() - dp(176)).coerceAtLeast(dp(200))
+    private fun pillX(): Int = ((currentScreenWidth() - pillWidth()) / 2).coerceAtLeast(0)
 
     private fun resizePillBar() {
         val bar = pillBar ?: return
         val p = pillParams ?: return
-        p.width = pillWidth(); p.height = dp(40); p.x = dp(12); p.y = dp(54)
+        p.width = pillWidth(); p.height = dp(40); p.x = pillX(); p.y = dp(54)
         try { wm.updateViewLayout(bar, p) } catch (_: Exception) { }
     }
 
@@ -465,7 +469,7 @@ class ViewerOverlay(private val context: Context) {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
-                x = dp(12); y = dp(54)
+                x = pillX(); y = dp(54)
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
             try {
