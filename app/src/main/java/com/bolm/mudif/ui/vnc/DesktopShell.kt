@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.GuestSession
@@ -106,6 +107,10 @@ class DesktopShell(private val context: Context) {
             }
             addView(TextView(context).apply {
                 text = p.displayName(context); gravity = Gravity.CENTER; maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(26))
                 textSize = labelSp
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 if (darkLabel) {
@@ -276,49 +281,113 @@ class DesktopShell(private val context: Context) {
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
                 setOnClickListener { launchGuest("lxqt-runner"); hideStart() }
             })
-            addView(TextView(context).apply {
+            val scroll = ScrollView(context).apply {
+                isFillViewport = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+            val body = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            body.addView(TextView(context).apply {
                 text = "مثبتة"; textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(0xFF1E1B3A.toInt())
-                setPadding(0, dp(12), 0, dp(4))
+                setPadding(0, dp(10), 0, dp(2))
             })
             if (installed.isEmpty()) {
-                addView(TextView(context).apply {
+                body.addView(TextView(context).apply {
                     text = "لا برامج مثبتة بعد"; textSize = 11f
                     setTextColor(0xFF475569.toInt())
                 })
             } else {
-                addView(GridLayout(context).apply {
+                body.addView(GridLayout(context).apply {
                     columnCount = 6
                     installed.take(18).forEach {
-                        val c = iconCell(it, 36, 9.5f, darkLabel = true)
+                        val c = iconCell(it, 34, 9f, darkLabel = true)
                         c.layoutParams = GridLayout.LayoutParams().apply {
                             width = (minOf(dp(560), screenW() - dp(32)) - dp(36)) / 6
+                            height = dp(68)
                         }
                         addView(c)
                     }
                 })
+                val recommended = installed.drop(6).take(4)
+                    .ifEmpty { installed.take(4) }
+                body.addView(TextView(context).apply {
+                    text = "موصى به"; textSize = 13f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(0xFF1E1B3A.toInt())
+                    setPadding(0, dp(10), 0, dp(4))
+                })
+                recommended.chunked(2).forEach { rowApps ->
+                    body.addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        rowApps.forEach { p ->
+                            addView(LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+                                val img = ImageView(context).apply {
+                                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                                }
+                                addView(img)
+                                StoreIconLoader.load(context, p.icon, 30, img) { bmp ->
+                                    if (bmp != null) img.setImageBitmap(bmp)
+                                    else visibility = View.GONE
+                                }
+                                addView(TextView(context).apply {
+                                    text = p.displayName(context)
+                                    textSize = 11f; maxLines = 2
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                    setTextColor(0xFF1E1B3A.toInt())
+                                    setPadding(dp(8), 0, dp(4), 0)
+                                    layoutParams = LinearLayout.LayoutParams(0,
+                                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                })
+                                setOnClickListener { launchProgram(p); hideStart() }
+                            })
+                        }
+                        if (rowApps.size == 1) addView(View(context),
+                            LinearLayout.LayoutParams(0, 1, 1f))
+                    })
+                }
             }
+            scroll.addView(body)
+            addView(scroll)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(14), 0, 0)
+                background = rounded(0xFFF1F0FA.toInt(), 12)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                    topMargin = dp(8)
+                }
                 addView(TextView(context).apply {
-                    text = "⏻"; textSize = 16f; setTextColor(0xFF593BFE.toInt())
+                    text = "⏻  طاقة"; textSize = 13f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(0xFF593BFE.toInt())
                     setOnClickListener { hideStart() }
                 })
                 addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(TextView(context).apply {
-                    text = "مستخدم مضيف"; textSize = 12f
+                    text = "مستخدم مضيف  ●"; textSize = 12f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(0xFF1E1B3A.toInt())
                 })
             })
         }
         val w = minOf(dp(560), screenW() - dp(32))
-        val hDp = minOf(430, (screenH() / context.resources.displayMetrics.density).toInt() - 160)
-        val h = dp(hDp.coerceAtLeast(240))
+        val screenDp = (screenH() / context.resources.displayMetrics.density).toInt()
+        // Fit above taskbar+pill; inner ScrollView keeps pinned,
+        // recommended and labels reachable, footer stays pinned.
+        val hDp = minOf(540, screenDp - 108)
+        val h = dp(hDp.coerceAtLeast(260))
         try {
             wm.addView(panel, overlayParams(w, h,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(102)))
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(100)))
             startPanel = panel
         } catch (_: Exception) { }
     }
