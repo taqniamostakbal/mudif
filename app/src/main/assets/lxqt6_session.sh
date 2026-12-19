@@ -164,14 +164,35 @@ python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p
 # p188: force sample layout EVERY boot before startlxqt. Root cause
 # p187: desktop-items-0.conf absent in guest (marker-gated staging
 # stuck at p88), so pcmanfm auto-laid icons in 3 columns.
-sed -i 's|^DesktopIconSize=.*|DesktopIconSize=28|; s|^Font="Cairo,[0-9]*|Font="Cairo,7|; s|^WorkAreaMargins=.*|WorkAreaMargins=4, 4, 4, 4|; s|^DesktopCellMargins=.*|DesktopCellMargins=@Size(1 1)|' /root/.config/pcmanfm-qt/lxqt/settings.conf 2>/dev/null
+python3 - <<'PYEOF2'
+import os,re
+f="/root/.config/pcmanfm-qt/lxqt/settings.conf"; os.makedirs(os.path.dirname(f),exist_ok=True)
+t=open(f).read() if os.path.exists(f) else "[Desktop]\n"
+for k,v in [("DesktopIconSize","28"),("Font",'"Cairo,7,-1,5,50,0,0,0,0,0"'),("WorkAreaMargins","4, 4, 4, 4"),("DesktopCellMargins","@Size(1 1)")]:
+    t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[Desktop]","[Desktop]\n"+k+"="+v,1)
+open(f,"w").write(t)
+# qterminal insert-if-absent + clean professional prompt
+qf="/root/.config/qterminal.org/qterminal.ini"; os.makedirs(os.path.dirname(qf),exist_ok=True)
+t=open(qf).read() if os.path.exists(qf) else "[General]\n"
+for k,v in [("fontFamily","DejaVu Sans Mono"),("fontSize","11"),("colorScheme","Mudif"),("TerminalMargin","8"),("HideTabBarWithOneTab","true")]:
+    t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[General]","[General]\n"+k+"="+v,1)
+open(qf,"w").write(t)
+b="/root/.bashrc"; t=open(b).read() if os.path.exists(b) else ""
+t=re.sub(r"^PS1=.*$","PS1='\\[\\e[35m\\]mudif\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ '",t,flags=re.M)
+open(b,"w").write(t)
+# underline QSS direct to guest themes (marker zip bypass)
+for q in ["/usr/share/lxqt/themes/mudif/lxqt-panel.qss"]:
+    if os.path.exists(q):
+        t=open(q).read()
+        if "p189-underline" not in t: open(q,"a").write("\n/* p189-underline */ #TaskBar LXQtTaskButton{border:none;border-radius:8px;background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 transparent,stop:0.86 transparent,stop:0.87 #593BFE,stop:1 #593BFE);} #TaskBar LXQtTaskButton:on{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(89,59,254,0.18),stop:0.84 rgba(89,59,254,0.18),stop:0.85 #593BFE,stop:1 #593BFE);}\n")
+PYEOF2
 sed -i 's|^font=Cairo,.*|font=Cairo,9|' /root/.config/lxqt/lxqt.conf 2>/dev/null
 W="$W" H="$H" python3 - <<'PYEOF'
 import os, glob
 W=int(os.environ.get("W","1280")); H=int(os.environ.get("H","720"))
 order=["pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-launcher.desktop","ai.storyteller.craft-anything.desktop","galculator.desktop"]
 have=[os.path.basename(p) for p in glob.glob("/root/Desktop/*.desktop")]
-names=[n for n in order if n in have]+sorted(n for n in have if n not in order)
+names=[n for n in order if n in have]
 step=max(56,(H-52)//max(1,len(names)))
 x=max(0,W-118)
 d="/root/.config/pcmanfm-qt/lxqt"; os.makedirs(d,exist_ok=True)
@@ -187,7 +208,7 @@ if os.path.exists(pf):
         if t.startswith("[") and t.endswith("]"): sec=t[1:-1]
         if sec in want and t.startswith("alignment="): line="alignment="+want[sec]
         if sec=="taskbar" and t.startswith("buttonStyle="): line="buttonStyle=2"
-        if sec=="mainmenu" and t.startswith("type="): line="type=mainmenu"
+        if sec=="mainmenu" and t.startswith("type="): line="type=fancymenu"
         if sec in ("spacer","spacer2") and t.startswith("expandable="): line="expandable=true"
         out.append(line)
     out=[("plugins=worldclock, tray, volume, spacer, taskbar, quicklaunch, customcommand, mainmenu, spacer2, kbindicator" if l.startswith("plugins=") else l) for l in out]
