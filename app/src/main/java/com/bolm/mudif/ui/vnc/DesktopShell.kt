@@ -245,7 +245,7 @@ class DesktopShell(private val context: Context) {
             listOf(
                 android.R.drawable.stat_sys_data_bluetooth,
                 android.R.drawable.ic_lock_silent_mode_off,
-                android.R.drawable.stat_sys_battery
+                android.R.drawable.ic_lock_idle_low_battery
             ).forEach { res ->
                 addView(ImageView(context).apply {
                     setImageResource(res)
