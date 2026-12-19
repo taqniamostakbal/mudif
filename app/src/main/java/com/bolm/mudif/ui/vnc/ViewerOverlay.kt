@@ -269,7 +269,6 @@ class ViewerOverlay(private val context: Context) {
             setBackgroundResource(R.drawable.overlay_panel_bg)
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-        panel.addView(iconButton(R.drawable.ic_keyboard, "PC keyboard") { pcKeyboard.toggle() })
         panel.addView(iconButton(R.drawable.ic_record, context.getString(R.string.ui_overlay_record)) { onRecord(panel) })
         panel.addView(iconButton(R.drawable.ic_tv, context.getString(R.string.ui_overlay_tv)) { onTv() })
         panel.addView(iconButton(R.drawable.ic_audio, context.getString(R.string.ui_overlay_audio)) { onAudio(panel) })
