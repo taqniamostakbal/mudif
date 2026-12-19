@@ -27,6 +27,30 @@ PREFER = ["firefox-esr", "firefox", "chromium", "libreoffice-writer",
           "libreoffice-startcenter", "vlc", "pcmanfm-qt", "qterminal",
           "galculator", "okular", "geany"]
 
+# Arabic labels (owner order): .desktop Name[ar] wins when present,
+# otherwise this map by desktop id, so the column/start grid never
+# show truncated English for the programs he actually has.
+AR_NAMES = {
+    "firefox-esr": "فايرفوكس", "firefox": "فايرفوكس",
+    "chromium": "كروميوم", "chromium-browser": "كروميوم",
+    "libreoffice-writer": "ليبر أوفيس",
+    "libreoffice-startcenter": "ليبر أوفيس",
+    "libreoffice-calc": "جداول ليبر", "libreoffice-impress": "عروض ليبر",
+    "libreoffice-draw": "رسم ليبر", "libreoffice-base": "قواعد ليبر",
+    "libreoffice-math": "رياضيات ليبر",
+    "vlc": "في إل سي", "pcmanfm-qt": "الملفات",
+    "qterminal": "الطرفية", "galculator": "الآلة الحاسبة",
+    "okular": "أوكولار", "geany": "جني",
+    "htop": "مراقب العمليات", "l3afpad": "المفكرة",
+    "imagemagick": "معالج الصور", "gimp": "جيمب",
+    "blender": "بلندر", "krita": "كريتا", "qbittorrent": "كيو بت تورنت",
+    "org.qbittorrent.qBittorrent": "كيو بت تورنت",
+    "lxqt-config": "الإعدادات", "lxqt-runner": "تشغيل",
+    "pavucontrol-qt": "الصوت", "qps": "مراقب النظام",
+    "lximage-qt": "عارض الصور", "lxqt-archiver": "الأرشيف",
+    "com.github.lxqt.qterminal": "الطرفية",
+}
+
 CSS = b"""
 * { font-family: Cairo, sans-serif; }
 window { background: transparent; }
@@ -65,14 +89,15 @@ def parse_desktop(path):
         return None
     if d.get("Type", "Application") != "Application":
         return None
-    name = d.get("Name[ar]") or d.get("Name")
+    app_id = os.path.basename(path)[:-8]
+    name = AR_NAMES.get(app_id) or d.get("Name[ar]") or d.get("Name")
     exe = d.get("Exec")
     if not name or not exe:
         return None
     exe = re.sub(r"\s*%[fFuUdDnNickvm]", "", exe).replace("%%", "%")
     if d.get("Terminal", "").lower() == "true":
         exe = "qterminal -e " + exe
-    return {"id": os.path.basename(path)[:-8], "name": name,
+    return {"id": app_id, "name": name,
             "icon": d.get("Icon", ""), "exec": exe}
 
 def load_apps():
@@ -133,6 +158,11 @@ def icon_pixbuf(a, size):
                     break
                 except Exception:
                     continue
+    if pix is not None and (pix.get_width() > size or pix.get_height() > size):
+        # Theme/file icons can arrive far larger than requested;
+        # an unscaled pixbuf inflated start-grid/recommended cells
+        # and pushed the footer/recommended row out (p204/p205 rig).
+        pix = pix.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
     _icon_cache[key] = pix
     return pix
 
@@ -160,7 +190,7 @@ def cell(a, icon_px, dark=False, on_click=None):
     lab = Gtk.Label(label=a["name"])
     lab.set_line_wrap(False)
     lab.set_ellipsize(3)  # Pango.EllipsizeMode.END
-    lab.set_max_width_chars(11)
+    lab.set_max_width_chars(15)
     lab.set_justify(Gtk.Justification.CENTER)
     lab.get_style_context().add_class("cell-dark" if dark else "col-label")
     box.pack_start(lab, False, False, 0)
@@ -234,15 +264,15 @@ class Shell:
                 ("window { background-image: url('file://%s');"
                  " background-size: %dpx %dpx;"
                  " background-position: -%dpx 0px; }"
-                 % (wp, self.W, self.H, self.W - 90)).encode())
+                 % (wp, self.W, self.H, self.W - 96)).encode())
             col.get_style_context().add_provider(
                 prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         col.set_gravity(Gdk.Gravity.STATIC)
         col.set_resizable(False)
-        col.set_size_request(84, self.H - 52)
+        col.set_size_request(92, self.H - 52)
         col.show_all()
-        col.resize(84, self.H - 52)
-        col.move(self.W - 90, 0)
+        col.resize(92, self.H - 52)
+        col.move(self.W - 96, 0)
         col.present()
         self.column = col
     def _shape_column(self, win, _alloc):
@@ -274,7 +304,9 @@ class Shell:
         center.set_direction(Gtk.TextDirection.LTR)
         start_btn = Gtk.Button()
         start_btn.set_relief(Gtk.ReliefStyle.NONE)
-        logo = "/usr/share/icons/mudif-sample/launcher.png"
+        # Real Mudif app icon (penguin), staged by LxqtLook p205.
+        # launcher.png is only an M glyph sample icon.
+        logo = "/usr/share/icons/mudif-sample/mudif-app.png"
         if os.path.exists(logo):
             try:
                 pix = GdkPixbuf.Pixbuf.new_from_file_at_size(logo, 30, 30)
@@ -346,7 +378,7 @@ class Shell:
         lay.set_margin_bottom(8)
         search = Gtk.Button(label="⌕   ابحث في التطبيقات والملفات والإعدادات")
         search.get_style_context().add_class("search")
-        search.set_size_request(-1, 34)
+        search.set_size_request(-1, 30)
         def do_search(_b):
             launch({"exec": "lxqt-runner"})
             self.toggle_start()
@@ -359,9 +391,10 @@ class Shell:
         grid = Gtk.Grid()
         grid.set_column_spacing(4)
         grid.set_row_spacing(4)
+        grid.set_column_homogeneous(True)
         cols = 6 if self.W >= self.H else 4
         for i, a in enumerate(self.apps[:12]):
-            grid.attach(cell(a, 28, dark=True, on_click=self.toggle_start),
+            grid.attach(cell(a, 20, dark=True, on_click=self.toggle_start),
                         i % cols, i // cols, 1, 1)
         lay.pack_start(grid, False, False, 0)
         title2 = Gtk.Label(label="موصى به")
@@ -370,30 +403,58 @@ class Shell:
         lay.pack_start(title2, False, False, 0)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         for a in (self.apps[12:16] or self.apps[:4]):
-            row.pack_start(cell(a, 20, dark=True,
+            row.pack_start(cell(a, 16, dark=True,
                                 on_click=self.toggle_start), False, False, 0)
         lay.pack_start(row, False, False, 0)
-        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        # Footer FIXED at panel bottom (p204 rig: it never showed,
+        # the body preferred height pushed it out of the fixed
+        # panel). Body scrolls, footer always visible: Mudif user
+        # with the real penguin icon + power, Arabic labels.
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for child in list(lay.get_children()):
+            lay.remove(child)
+            body.pack_start(child, False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(body)
+        lay.pack_start(scroll, True, True, 0)
+        lay.pack_start(Gtk.Separator(
+            orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        foot.set_direction(Gtk.TextDirection.LTR)
         power = Gtk.Button(label="⏻  طاقة")
         power.set_relief(Gtk.ReliefStyle.NONE)
+        power.get_style_context().add_class("title")
         power.connect("clicked", lambda _b: self.toggle_start())
         foot.pack_start(power, False, False, 0)
-        user = Gtk.Label(label="مستخدم مضيف  ●")
+        user_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        user_box.set_direction(Gtk.TextDirection.LTR)
+        user = Gtk.Label(label="مستخدم مضيف")
         user.get_style_context().add_class("title")
-        foot.pack_end(user, False, False, 0)
+        user_box.pack_start(user, False, False, 0)
+        logo = "/usr/share/icons/mudif-sample/mudif-app.png"
+        if os.path.exists(logo):
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_size(logo, 26, 26)
+                user_box.pack_start(Gtk.Image.new_from_pixbuf(pix),
+                                    False, False, 0)
+            except Exception:
+                pass
+        foot.pack_end(user_box, False, False, 0)
+        foot.set_size_request(-1, 36)
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
         w = min(560, self.W - 24)
         # Fixed height above taskbar (48) + pill (~52): preferred
         # size underestimated the panel and the footer hid behind
         # the pill on p203 rig. Footer is last in lay, always in.
-        h = min(440, max(300, self.H - 112))
+        h = min(440, max(280, self.H - 140))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
         panel.show_all()
         panel.resize(w, h)
-        panel.move((self.W - w) // 2, max(4, self.H - 104 - h))
+        panel.move((self.W - w) // 2, max(4, self.H - 132 - h))
         panel.present()
         self.start = panel
 
