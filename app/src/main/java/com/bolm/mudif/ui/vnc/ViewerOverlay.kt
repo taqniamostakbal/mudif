@@ -495,7 +495,10 @@ class ViewerOverlay(private val context: Context) {
             } catch (_: Exception) {}
             fabView = fab
             fabParams = params
-            desktopShell.show()
+            // p201: shell lives INSIDE the guest now (mudif-shell.py);
+            // the Android overlay column/taskbar sat above the X11
+            // cursor and ate the mouse. Overlay keeps only edge
+            // tab, pill bar and PC keyboard.
             shown = true
             // F8 half A: notice a presentation display appearing or
             // disappearing while the viewer is open (plug / unplug,
@@ -525,7 +528,6 @@ class ViewerOverlay(private val context: Context) {
         try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
         pillParams = null
         pcKeyboard.hide()
-        desktopShell.hide()
         hideHud()
         ExternalDisplay.unregisterListener(context.applicationContext, displayListener)
         displayListener = null
