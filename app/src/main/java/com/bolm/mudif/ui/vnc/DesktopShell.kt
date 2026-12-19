@@ -242,7 +242,7 @@ class DesktopShell(private val context: Context) {
             })
             addView(GridLayout(context).apply {
                 columnCount = 6
-                pinned.forEach { val c = iconCell(it, 36, 9.5f); c.layoutParams = GridLayout.LayoutParams().apply { width = dp(82) }; addView(c) }
+                pinned.forEach { val c = iconCell(it, 36, 9.5f); c.layoutParams = GridLayout.LayoutParams().apply { width = (minOf(dp(560), screenW() - dp(32)) - dp(36)) / 6 }; addView(c) }
             })
             addView(TextView(context).apply {
                 text = "موصى به"; textSize = 13f
@@ -270,10 +270,12 @@ class DesktopShell(private val context: Context) {
             })
         }
         val w = minOf(dp(560), screenW() - dp(32))
-        val h = minOf(dp(430), screenH() - dp(110))
+        // dp vs px: cap height in dp (taskbar 46 + pill 40 + gaps)
+        val hDp = minOf(430, (screenH() / context.resources.displayMetrics.density).toInt() - 160)
+        val h = dp(hDp.coerceAtLeast(240))
         try {
             wm.addView(panel, overlayParams(w, h,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(54)))
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(102)) // above pill bar)
             startPanel = panel
         } catch (_: Exception) { }
     }
