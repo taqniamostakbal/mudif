@@ -88,13 +88,24 @@ class ViewerOverlay(private val context: Context) {
             catch (_: Exception) { context.resources.displayMetrics.widthPixels }
         } else context.resources.displayMetrics.widthPixels
 
+    // Exact extra-keys cell geometry, measured on the rig
+    // (1280x720, density 2.0): the bar is 76px/38dp tall at the
+    // screen bottom, its 9 cells pitch at screenWidth/9, and
+    // each visible cell is inset 10px/5dp horizontally and
+    // 2px/1dp vertically. The old fixed 132x40dp button covered
+    // almost two cells and hid the buttons under it (owner
+    // screenshot 2026-12-19). One cell only, recomputed from
+    // the real window width on every rotation.
+    private fun keyboardButtonWidth(): Int =
+        (currentScreenWidth() / 9 - dp(10)).coerceAtLeast(dp(44))
+
     private fun resizeKeyboardButton() {
         val kb = keyboardButton ?: return
         val p = keyboardParams ?: return
-        p.width = dp(132)
-        p.height = dp(40)
-        p.x = dp(6)
-        p.y = dp(4)
+        p.width = keyboardButtonWidth()
+        p.height = dp(36)
+        p.x = dp(5)
+        p.y = dp(1)
         try { wm.updateViewLayout(kb, p) } catch (_: Exception) { }
     }
 
@@ -247,14 +258,18 @@ class ViewerOverlay(private val context: Context) {
             // stale button from a previous overlay instance first.
             try { staleKeyboardButton?.let { wm.removeView(it) } } catch (_: Exception) { }
             val kb = TextView(context).apply {
-                text = "⌨  PC Keyboard"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f
+                // One bar cell is ~61dp wide in landscape, too
+                // narrow for the full label without covering the
+                // neighbouring cells; icon + PC fits the cell.
+                text = "⌨ PC"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f
+                maxLines = 1
                 typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                     cornerRadius = dp(8).toFloat()
                     setColor(0xFF593BFE.toInt())
                 }
-                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setPadding(dp(2), 0, dp(2), 0)
                 contentDescription = "PC keyboard"
                 setOnTouchListener { v, e ->
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
@@ -264,15 +279,15 @@ class ViewerOverlay(private val context: Context) {
                 setOnClickListener { hidePhoneIme(); pcKeyboard.toggle(); hidePhoneIme() }
             }
             val kbParams = WindowManager.LayoutParams(
-                dp(132), dp(40),
+                keyboardButtonWidth(), dp(36),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.LEFT
-                x = dp(6)
-                y = dp(4)
+                x = dp(5)
+                y = dp(1)
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
             try {
