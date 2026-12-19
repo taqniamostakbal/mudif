@@ -7,20 +7,47 @@ so nothing was clickable with the mouse, and portrait broke.
 This shell is a real guest X11 program: cursor, icons, taskbar
 and start menu live in the same layer, clicks are real.
 
+Gtk3 via PyGObject: the guest rootfs has python3-gi + Gtk-3.0
+typelib but NO PyQt6 (p202 death log: ModuleNotFoundError:
+No module named 'PyQt6'), so no apt install is needed.
+
 Real installed programs only: parsed from
 /usr/share/applications/*.desktop (NoDisplay skipped), real
 icons via the icon theme / Icon path, launched by their Exec.
 """
-import os, re, subprocess, sys, glob
-from PyQt6.QtWidgets import (QApplication, QWidget, QLabel, QVBoxLayout,
-                             QHBoxLayout, QGridLayout, QPushButton, QFrame)
-from PyQt6.QtCore import Qt, QTimer, QSize
-from PyQt6.QtGui import QIcon, QFont
+import os, re, subprocess, sys, glob, datetime
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk, Gdk, GLib, GdkPixbuf
+import cairo
 
 PURPLE = "#593BFE"
 PREFER = ["firefox-esr", "firefox", "chromium", "libreoffice-writer",
           "libreoffice-startcenter", "vlc", "pcmanfm-qt", "qterminal",
           "galculator", "okular", "geany"]
+
+CSS = b"""
+* { font-family: Cairo, sans-serif; }
+window { background: transparent; }
+.col-label { color: white; font-size: 11px; font-weight: bold;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+.bar { background: rgba(255,255,255,0.97);
+  border-top: 1px solid #E2E0F5; }
+.bar button { background: transparent; border: none; box-shadow: none;
+  padding: 2px; }
+.bar button:hover { background: rgba(89,59,254,0.10); }
+.bar button.running { border-bottom: 3px solid #593BFE;
+  background: rgba(89,59,254,0.12); }
+.search { background: #F1F0FA; border: 1px solid #E2E0F5;
+  border-radius: 14px; color: #475569; padding: 4px 14px; }
+.panel { background: rgba(255,255,255,0.98);
+  border: 1px solid #E2E0F5; border-radius: 16px; }
+.cell-dark { color: #1E1B3A; font-size: 11px; font-weight: bold; }
+.title { color: #1E1B3A; font-size: 14px; font-weight: bold; }
+.clock { font-size: 11px; color: #1E1B3A; }
+.lang { font-size: 12px; color: #1E1B3A; }
+"""
 
 def parse_desktop(path):
     d = {}
@@ -59,22 +86,26 @@ def load_apps():
     return apps
 
 _icon_cache = {}
-def icon_for(a, size):
-    # Real icon, robustly: theme lookup alone returns null when the
-    # guest icon theme is unset or Icon carries an extension, which
-    # rendered blank cells. Search the real icon dirs by name.
+def icon_pixbuf(a, size):
     ic = (a.get("icon") or "").strip()
     key = (ic, size)
     if key in _icon_cache:
         return _icon_cache[key]
-    q = QIcon()
+    pix = None
     if ic.startswith("/") and os.path.exists(ic):
-        q = QIcon(ic)
+        try:
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_size(ic, size, size)
+        except Exception:
+            pix = None
     else:
         name = re.sub(r"\.(png|svg|xpm)$", "", os.path.basename(ic))
+        theme = Gtk.IconTheme.get_default()
         if name:
-            q = QIcon.fromTheme(name)
-            if q.isNull() or q.availableSizes() == []:
+            try:
+                pix = theme.load_icon(name, size, 0)
+            except Exception:
+                pix = None
+            if pix is None:
                 pats = ["/usr/share/icons/*/*/apps/%s.*" % name,
                         "/usr/share/icons/*/*/*/apps/%s.*" % name,
                         "/usr/share/icons/hicolor/*/apps/%s.*" % name,
@@ -84,30 +115,30 @@ def icon_for(a, size):
                 for pat in pats:
                     hits += [h for h in glob.glob(pat)
                              if h.rsplit(".", 1)[-1].lower() in ("png", "svg", "xpm")]
-                # Prefer the size closest to what we render.
                 def dist(h):
                     m = re.search(r"/(\d+)x\d+/", h)
                     return abs(int(m.group(1)) - size) if m else 999
                 hits.sort(key=dist)
-                if hits:
-                    q = QIcon(hits[0])
-        if q.isNull() or q.availableSizes() == []:
+                for h in hits:
+                    try:
+                        pix = GdkPixbuf.Pixbuf.new_from_file_at_size(h, size, size)
+                        break
+                    except Exception:
+                        continue
+        if pix is None:
             for fb in ("application-x-executable", "system-run",
                        "preferences-system"):
-                q = QIcon.fromTheme(fb)
-                if not q.isNull() and q.availableSizes() != []:
+                try:
+                    pix = theme.load_icon(fb, size, 0)
                     break
-                hits = glob.glob("/usr/share/icons/*/*/apps/%s.*" % fb) + \
-                    glob.glob("/usr/share/icons/hicolor/*/apps/%s.*" % fb)
-                if hits:
-                    q = QIcon(sorted(hits)[0])
-                    break
-    _icon_cache[key] = q
-    return q
+                except Exception:
+                    continue
+    _icon_cache[key] = pix
+    return pix
 
 def launch(a):
     env = dict(os.environ)
-    env.setdefault("DISPLAY", "127.0.0.1:6")
+    env.setdefault("DISPLAY", ":6")
     env["HOME"] = "/root"
     env.setdefault("XDG_RUNTIME_DIR", "/run/user/0")
     try:
@@ -118,228 +149,254 @@ def launch(a):
     except Exception:
         pass
 
-class Cell(QWidget):
-    def __init__(self, a, icon_px, label_pt, dark=False, on_click=None):
-        super().__init__()
-        self.a = a
-        self.on_click = on_click
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(2, 3, 2, 3)
-        lay.setSpacing(1)
-        img = QLabel()
-        img.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        img.setFixedSize(icon_px, icon_px)
-        pix = icon_for(a, icon_px).pixmap(QSize(icon_px, icon_px))
-        if not pix.isNull():
-            img.setPixmap(pix.scaled(icon_px, icon_px,
-                          Qt.AspectRatioMode.KeepAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation))
-        lay.addWidget(img)
-        lab = QLabel(a["name"])
-        lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lab.setWordWrap(True)
-        f = QFont("Cairo", label_pt)
-        f.setBold(True)
-        lab.setFont(f)
-        lab.setStyleSheet("color:%s;" % ("#1E1B3A" if dark else "white"))
-        lay.addWidget(lab)
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton:
-            launch(self.a)
-            if self.on_click:
-                self.on_click()
+def cell(a, icon_px, dark=False, on_click=None):
+    btn = Gtk.Button()
+    btn.set_relief(Gtk.ReliefStyle.NONE)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    pix = icon_pixbuf(a, icon_px)
+    img = Gtk.Image.new_from_pixbuf(pix) if pix is not None else Gtk.Image()
+    img.set_size_request(icon_px, icon_px)
+    box.pack_start(img, False, False, 0)
+    lab = Gtk.Label(label=a["name"])
+    lab.set_line_wrap(False)
+    lab.set_ellipsize(3)  # Pango.EllipsizeMode.END
+    lab.set_max_width_chars(11)
+    lab.set_justify(Gtk.Justification.CENTER)
+    lab.get_style_context().add_class("cell-dark" if dark else "col-label")
+    box.pack_start(lab, False, False, 0)
+    btn.add(box)
+    def clicked(_b):
+        launch(a)
+        if on_click:
+            on_click()
+    btn.connect("clicked", clicked)
+    return btn
 
 class Shell:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self):
         self.apps = load_apps()
-        scr = app.primaryScreen().geometry()
-        self.W, self.H = scr.width(), scr.height()
         self.start = None
         self.column = None
         self.bar = None
+        self.clock = None
+        self.W, self.H = self.geometry()
         self.build_column()
         self.build_taskbar()
-        t = QTimer()
-        t.timeout.connect(self.tick)
-        t.start(20000)
+        GLib.timeout_add_seconds(20, self.tick)
         self.tick()
-        # Rotation: X11 geometry changes on rotate; rebuild every
-        # fixed-position window for the new size. Poll as backup:
-        # geometryChanged is not emitted by every X server resize.
-        self._rot = QTimer()
-        self._rot.setSingleShot(True)
-        self._rot.timeout.connect(self.rebuild)
-        scr = app.primaryScreen()
-        if scr is not None:
-            scr.geometryChanged.connect(lambda _g: self._rot.start(300))
-        app.primaryScreenChanged.connect(lambda _s: self._rot.start(300))
-        poll = QTimer()
-        poll.timeout.connect(self._check_geometry)
-        poll.start(1000)
+        GLib.timeout_add(1000, self._check_geometry)
+    def geometry(self):
+        disp = Gdk.Display.get_default()
+        mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        g = mon.get_geometry()
+        return g.width, g.height
     def _check_geometry(self):
-        g = self.app.primaryScreen().geometry()
-        if (g.width(), g.height()) != (self.W, self.H):
-            self._rot.start(200)
-    def rebuild(self):
-        g = self.app.primaryScreen().geometry()
-        if (g.width(), g.height()) == (self.W, self.H) and self.bar is not None:
-            return
-        self.W, self.H = g.width(), g.height()
-        if self.start is not None:
-            self.start.close()
-            self.start = None
-        for w in (self.column, self.bar):
-            if w is not None:
-                w.close()
-                w.deleteLater()
-        self.build_column()
-        self.build_taskbar()
-        self.tick()
-    def frameless(self, w):
-        w.setWindowFlags(Qt.WindowType.FramelessWindowHint |
-                         Qt.WindowType.WindowStaysOnTopHint |
-                         Qt.WindowType.Tool)
-        w.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        w, h = self.geometry()
+        if (w, h) != (self.W, self.H):
+            self.W, self.H = w, h
+            if self.start is not None:
+                self.start.destroy()
+                self.start = None
+            for win in (self.column, self.bar):
+                if win is not None:
+                    win.destroy()
+            self.build_column()
+            self.build_taskbar()
+            self.tick()
+        return True
+    def window(self, dock=False):
+        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        win.set_decorated(False)
+        win.set_skip_taskbar_hint(True)
+        win.set_skip_pager_hint(True)
+        win.set_keep_above(dock)
+        if dock:
+            win.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        screen = win.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual is not None:
+            win.set_visual(visual)
+        return win
     def build_column(self):
-        col = QWidget()
-        self.frameless(col)
-        lay = QVBoxLayout(col)
-        lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(2)
+        col = self.window()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         max_items = max(0, (self.H - 120) // 64)
         for a in self.apps[:max_items]:
-            lay.addWidget(Cell(a, 34, 8))
-        lay.addStretch()
-        col.setFixedWidth(84)
-        col.move(self.W - 90, 0)
+            box.pack_start(cell(a, 34), False, False, 0)
+        col.add(box)
+        # No compositor in guest X11: RGBA renders black. Paint
+        # the column with the exact wallpaper crop behind it.
+        wp = "/usr/share/backgrounds/mudif-wallpaper-green.png"
+        if os.path.exists(wp):
+            prov = Gtk.CssProvider()
+            prov.load_from_data(
+                ("window { background-image: url('file://%s');"
+                 " background-size: %dpx %dpx;"
+                 " background-position: -%dpx 0px; }"
+                 % (wp, self.W, self.H, self.W - 90)).encode())
+            col.get_style_context().add_provider(
+                prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        col.set_gravity(Gdk.Gravity.STATIC)
+        col.set_resizable(False)
+        col.set_size_request(84, self.H - 52)
+        col.show_all()
         col.resize(84, self.H - 52)
-        col.show()
+        col.move(self.W - 90, 0)
         self.column = col
+    def _shape_column(self, win, _alloc):
+        # No compositor in the guest X11: an RGBA window renders
+        # black. Shape the column to its cells so the wallpaper
+        # shows between icons, real transparency via X shape.
+        try:
+            region = cairo.Region()
+            for child in self._col_box.get_children():
+                a = child.get_allocation()
+                if a.width > 1 and a.height > 1:
+                    region.union(cairo.RectangleInt(a.x, a.y,
+                                                    a.width, a.height))
+            if not region.is_empty():
+                win.shape_combine_region(region)
+        except Exception:
+            pass
     def build_taskbar(self):
-        bar = QWidget()
-        self.frameless(bar)
-        bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        bar.setStyleSheet("background:rgba(255,255,255,242);"
-                          "border-top:1px solid #E2E0F5;")
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(10, 2, 10, 2)
-        lang = QLabel("عربي")
-        lang.setFont(QFont("Cairo", 10))
-        lay.addWidget(lang)
-        lay.addStretch()
-        start_btn = QPushButton()
-        logo = "/usr/share/backgrounds/mudif-wallpaper-green.png"
-        start_btn.setIcon(QIcon("/usr/share/icons/mudif-sample/launcher.png")
-                          if os.path.exists("/usr/share/icons/mudif-sample/launcher.png")
-                          else QIcon.fromTheme("start-here"))
-        start_btn.setIconSize(QSize(30, 30))
-        start_btn.setFixedSize(40, 40)
-        start_btn.setStyleSheet("border:none;background:transparent;")
-        start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        start_btn.clicked.connect(self.toggle_start)
-        lay.addWidget(start_btn)
+        bar = self.window(dock=True)
+        bar.get_style_context().add_class("bar")
+        lay = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        lay.set_margin_start(10)
+        lay.set_margin_end(10)
+        lang = Gtk.Label(label="عربي")
+        lang.get_style_context().add_class("lang")
+        lay.pack_start(lang, False, False, 0)
+        center = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        center.set_direction(Gtk.TextDirection.LTR)
+        start_btn = Gtk.Button()
+        start_btn.set_relief(Gtk.ReliefStyle.NONE)
+        logo = "/usr/share/icons/mudif-sample/launcher.png"
+        if os.path.exists(logo):
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_size(logo, 30, 30)
+                start_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
+            except Exception:
+                start_btn.set_label("مضيف")
+        else:
+            theme = Gtk.IconTheme.get_default()
+            try:
+                pix = theme.load_icon("start-here", 30, 0)
+                start_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
+            except Exception:
+                start_btn.set_label("مضيف")
+        start_btn.set_size_request(40, 40)
+        start_btn.connect("clicked", lambda _b: self.toggle_start())
+        center.pack_start(start_btn, False, False, 0)
         for a in self.apps[:5 if self.W >= self.H else 3]:
-            b = QPushButton()
-            b.setIcon(icon_for(a, 28))
-            b.setIconSize(QSize(28, 28))
-            b.setFixedSize(40, 40)
-            b.setToolTip(a["name"])
-            b.setStyleSheet("border:none;background:transparent;"
-                            "border-bottom:3px solid transparent;")
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _=False, a=a, b=b: (
-                launch(a),
-                b.setStyleSheet("border:none;background:rgba(89,59,254,0.12);"
-                                "border-bottom:3px solid %s;" % PURPLE)))
-            lay.addWidget(b)
-        search = QPushButton("⌕  ابحث هنا")
-        search.setFont(QFont("Cairo", 10))
-        search.setFixedSize(110 if self.W >= 700 else 76, 32)
-        search.setStyleSheet("background:#F1F0FA;border:1px solid #E2E0F5;"
-                             "border-radius:14px;color:#475569;")
-        search.setCursor(Qt.CursorShape.PointingHandCursor)
-        search.clicked.connect(lambda: launch({"exec": "lxqt-runner"}))
-        lay.addWidget(search)
-        lay.addStretch()
-        self.clock = QLabel()
-        self.clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.clock.setFont(QFont("Cairo", 10))
-        lay.addWidget(self.clock)
-        bar.setFixedSize(self.W, 48)
+            b = Gtk.Button()
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            pix = icon_pixbuf(a, 28)
+            if pix is not None:
+                b.set_image(Gtk.Image.new_from_pixbuf(pix))
+            b.set_size_request(40, 40)
+            b.set_tooltip_text(a["name"])
+            def clicked(_b, a=a, b=b):
+                launch(a)
+                b.get_style_context().add_class("running")
+            b.connect("clicked", clicked)
+            center.pack_start(b, False, False, 0)
+        search = Gtk.Button(label="⌕  ابحث هنا")
+        search.get_style_context().add_class("search")
+        search.set_size_request(110 if self.W >= 700 else 76, 32)
+        search.connect("clicked",
+                       lambda _b: launch({"exec": "lxqt-runner"}))
+        center.pack_start(search, False, False, 0)
+        lay.pack_start(center, True, False, 0)
+        self.clock = Gtk.Label()
+        self.clock.get_style_context().add_class("clock")
+        self.clock.set_justify(Gtk.Justification.CENTER)
+        lay.pack_end(self.clock, False, False, 0)
+        bar.add(lay)
+        bar.set_gravity(Gdk.Gravity.STATIC)
+        bar.set_resizable(False)
+        bar.set_size_request(self.W, 48)
+        bar.show_all()
+        bar.resize(self.W, 48)
         bar.move(0, self.H - 48)
-        bar.show()
         self.bar = bar
     def tick(self):
-        import datetime
         now = datetime.datetime.now()
         days = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس",
                 "الجمعة", "السبت", "الأحد"]
-        self.clock.setText("%02d:%02d\n%s %d" % (
-            now.hour, now.minute, days[now.weekday()], now.day))
+        if self.clock is not None:
+            self.clock.set_text("%02d:%02d\n%s %d" % (
+                now.hour, now.minute, days[now.weekday()], now.day))
+        return True
     def toggle_start(self):
         if self.start is not None:
-            self.start.close()
+            self.start.destroy()
             self.start = None
             return
-        panel = QWidget()
-        self.frameless(panel)
-        panel.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        panel.setStyleSheet("background:rgba(255,255,255,247);"
-                            "border:1px solid #E2E0F5;border-radius:16px;")
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(16, 10, 16, 8)
-        search = QPushButton("⌕   ابحث في التطبيقات والملفات والإعدادات")
-        search.setFont(QFont("Cairo", 11))
-        search.setFixedHeight(34)
-        search.setStyleSheet("background:#F1F0FA;border:1px solid #E2E0F5;"
-                             "border-radius:16px;color:#475569;")
-        search.clicked.connect(lambda: (launch({"exec": "lxqt-runner"}),
-                                        self.toggle_start()))
-        lay.addWidget(search)
-        title = QLabel("مثبتة")
-        title.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
-        lay.addWidget(title)
-        grid = QGridLayout()
-        grid.setSpacing(4)
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        lay.set_margin_start(16)
+        lay.set_margin_end(16)
+        lay.set_margin_top(10)
+        lay.set_margin_bottom(8)
+        search = Gtk.Button(label="⌕   ابحث في التطبيقات والملفات والإعدادات")
+        search.get_style_context().add_class("search")
+        search.set_size_request(-1, 34)
+        def do_search(_b):
+            launch({"exec": "lxqt-runner"})
+            self.toggle_start()
+        search.connect("clicked", do_search)
+        lay.pack_start(search, False, False, 0)
+        title = Gtk.Label(label="مثبتة")
+        title.get_style_context().add_class("title")
+        title.set_xalign(1.0)
+        lay.pack_start(title, False, False, 0)
+        grid = Gtk.Grid()
+        grid.set_column_spacing(4)
+        grid.set_row_spacing(4)
         cols = 6 if self.W >= self.H else 4
         for i, a in enumerate(self.apps[:12]):
-            grid.addWidget(Cell(a, 32, 8, dark=True,
-                                on_click=self.toggle_start),
-                           i // cols, i % cols)
-        lay.addLayout(grid)
-        title2 = QLabel("موصى به")
-        title2.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
-        lay.addWidget(title2)
-        row = QHBoxLayout()
+            grid.attach(cell(a, 28, dark=True, on_click=self.toggle_start),
+                        i % cols, i // cols, 1, 1)
+        lay.pack_start(grid, False, False, 0)
+        title2 = Gtk.Label(label="موصى به")
+        title2.get_style_context().add_class("title")
+        title2.set_xalign(1.0)
+        lay.pack_start(title2, False, False, 0)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         for a in (self.apps[12:16] or self.apps[:4]):
-            row.addWidget(Cell(a, 24, 8, dark=True,
-                               on_click=self.toggle_start))
-        lay.addLayout(row)
-        foot = QHBoxLayout()
-        power = QPushButton("⏻  طاقة")
-        power.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
-        power.setStyleSheet("border:none;color:%s;" % PURPLE)
-        power.clicked.connect(self.toggle_start)
-        foot.addWidget(power)
-        foot.addStretch()
-        user = QLabel("مستخدم مضيف  ●")
-        user.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
-        foot.addWidget(user)
-        lay.addLayout(foot)
+            row.pack_start(cell(a, 20, dark=True,
+                                on_click=self.toggle_start), False, False, 0)
+        lay.pack_start(row, False, False, 0)
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        power = Gtk.Button(label="⏻  طاقة")
+        power.set_relief(Gtk.ReliefStyle.NONE)
+        power.connect("clicked", lambda _b: self.toggle_start())
+        foot.pack_start(power, False, False, 0)
+        user = Gtk.Label(label="مستخدم مضيف  ●")
+        user.get_style_context().add_class("title")
+        foot.pack_end(user, False, False, 0)
+        lay.pack_start(foot, False, False, 0)
+        panel.add(lay)
         w = min(560, self.W - 24)
-        panel.setFixedWidth(w)
-        panel.adjustSize()
-        panel.move((self.W - w) // 2, self.H - 56 - panel.height())
-        panel.show()
+        panel.set_gravity(Gdk.Gravity.STATIC)
+        panel.set_size_request(w, -1)
+        panel.show_all()
+        _min, nat = panel.get_preferred_size()
+        panel.move((self.W - w) // 2, max(4, self.H - 112 - nat.height))
         self.start = panel
 
 def main():
-    app = QApplication(sys.argv)
-    app.setFont(QFont("Cairo", 10))
-    shell = Shell(app)
-    sys.exit(app.exec())
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    shell = Shell()
+    Gtk.main()
 
 if __name__ == "__main__":
     main()
