@@ -15,6 +15,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import com.bolm.mudif.R
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.ui.store.ProgramStore
@@ -46,6 +48,11 @@ class DesktopShell(private val context: Context) {
     private var installed: List<StoreProgram> = emptyList()
     private val runningDots = HashMap<String, View>()
 
+    private val cairo by lazy { ResourcesCompat.getFont(context, R.font.cairo) }
+    private fun applyCairo(v: View) {
+        if (v is TextView) v.typeface = cairo
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) applyCairo(v.getChildAt(i))
+    }
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
     private fun screenW() = if (Build.VERSION.SDK_INT >= 30) {
         try { wm.currentWindowMetrics.bounds.width() }
@@ -117,7 +124,6 @@ class DesktopShell(private val context: Context) {
                     setTextColor(0xFF1E1B3A.toInt())
                 } else {
                     setTextColor(Color.WHITE)
-                    background = rounded(0x66000000, 6); setPadding(dp(4), 0, dp(4), 0)
                     setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt())
                 }
             })
@@ -177,6 +183,7 @@ class DesktopShell(private val context: Context) {
             installed.take(maxItems).forEach { addView(iconCell(it, 30, 9.5f)) }
         }
         try {
+            applyCairo(col)
             wm.addView(col, overlayParams(dp(76), WindowManager.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.RIGHT, dp(6), dp(4)))
             column = col
@@ -194,10 +201,12 @@ class DesktopShell(private val context: Context) {
                 text = "عربي"; textSize = 11f; setTextColor(0xFF1E1B3A.toInt())
             })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(TextView(context).apply {
-                text = "⊞"; gravity = Gravity.CENTER; textSize = 20f
-                setTextColor(0xFF593BFE.toInt())
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(36))
+            addView(ImageView(context).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                contentDescription = "مضيف"
                 setOnClickListener { toggleStart() }
             })
             installed.take(5).forEach { p ->
@@ -233,9 +242,19 @@ class DesktopShell(private val context: Context) {
                 setOnClickListener { launchGuest("lxqt-runner") }
             })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(TextView(context).apply {
-                text = "⌃  ♪  ▭"; textSize = 12f; setTextColor(0xFF475569.toInt())
-            })
+            listOf(
+                android.R.drawable.stat_sys_data_bluetooth,
+                android.R.drawable.ic_lock_silent_mode_off,
+                android.R.drawable.stat_sys_battery
+            ).forEach { res ->
+                addView(ImageView(context).apply {
+                    setImageResource(res)
+                    setColorFilter(0xFF475569.toInt())
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                        .apply { leftMargin = dp(4) }
+                })
+            }
             clockView = TextView(context).apply {
                 gravity = Gravity.CENTER; textSize = 11f
                 setTextColor(0xFF1E1B3A.toInt())
@@ -244,6 +263,7 @@ class DesktopShell(private val context: Context) {
             addView(clockView)
         }
         try {
+            applyCairo(bar)
             wm.addView(bar, overlayParams(screenW(), dp(46),
                 Gravity.BOTTOM or Gravity.LEFT, 0, 0))
             taskbar = bar
@@ -386,6 +406,7 @@ class DesktopShell(private val context: Context) {
         val hDp = minOf(540, screenDp - 108)
         val h = dp(hDp.coerceAtLeast(260))
         try {
+            applyCairo(panel)
             wm.addView(panel, overlayParams(w, h,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(100)))
             startPanel = panel
