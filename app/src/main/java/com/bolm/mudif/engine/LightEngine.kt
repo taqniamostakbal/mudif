@@ -522,14 +522,45 @@ object LightEngine {
                 dllDirs += "$dir/x64"
                 overrides += "d3d12,d3d12core=n,b"
             }
-            components["fex"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_FEX_DIR"] = it }
-            components["box64"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_BOX64_DIR"] = it }
-            components["wine"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_WINE_DIR"] = it }
-            // Driver dirs only: VK_ICD_FILENAMES is set by the driver
-            // tranche once the built ICD json name is verified on
-            // device, never guessed here.
-            components["turnip"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_TURNIP_DIR"] = it }
-            components["panvk"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_PANVK_DIR"] = it }
+            // Translator/Wine dirs feed PATH (launcher prepends
+            // MUDIF_PATH_PREFIX) and WINEDLLPATH, where Wine finds
+            // the ARM64EC/WOW64 emulation DLLs the CI artifacts
+            // ship under lib/wine/aarch64-windows.
+            val pathDirs = mutableListOf<String>()
+            components["fex"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_FEX_DIR"] = dir
+                pathDirs += "$dir/bin"
+                dllDirs += "$dir/lib/wine/aarch64-windows"
+            }
+            components["box64"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_BOX64_DIR"] = dir
+                pathDirs += "$dir/bin"
+                dllDirs += "$dir/lib/wine/aarch64-windows"
+            }
+            components["wine"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_WINE_DIR"] = dir
+                pathDirs += "$dir/bin"
+            }
+            if (pathDirs.isNotEmpty()) {
+                env["MUDIF_PATH_PREFIX"] = pathDirs.joinToString(":")
+            }
+            // ICD json names are the layout the Mesa CI packaging
+            // writes (share/vulkan/icd.d/<driver>_icd.json with an
+            // absolute guest library_path), not a guess.
+            components["turnip"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_TURNIP_DIR"] = dir
+                if (graphics.name.endsWith("TURNIP")) {
+                    env["VK_ICD_FILENAMES"] =
+                        "$dir/share/vulkan/icd.d/freedreno_icd.json"
+                }
+            }
+            components["panvk"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_PANVK_DIR"] = dir
+                if (graphics.name.endsWith("PANVK")) {
+                    env["VK_ICD_FILENAMES"] =
+                        "$dir/share/vulkan/icd.d/panfrost_icd.json"
+                }
+            }
             if (dllDirs.isNotEmpty()) env["WINEDLLPATH"] = dllDirs.joinToString(":")
             if (overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = overrides.joinToString(";")
         }

@@ -102,21 +102,21 @@ object EngineComponents {
             arch = "ARM64 Linux (x86/x86-64 translator)", gpuRoute = "CPU route, GPU via Wine/DXVK",
             availability = Availability.SOURCE_BUILD_REQUIRED,
             sourceUrl = "https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612.1",
-            noteAr = "لا يوجد artifact رسمي جاهز لـ Android/ARM64. يحتاج بناء من المصدر، لذلك لا زر تثبيت مزيف."
+            noteAr = "لا يوجد artifact رسمي جاهز. البناء مجهز في CI (build-engine-components)، والتثبيت يفتح بعد تثبيت هاش الـartifact الحقيقي، بلا زر مزيف."
         ),
         Entry(
             id = "box64", name = "Box64", version = "0.4.4", license = "MIT",
             arch = "ARM64 Linux (x86-64 translator)", gpuRoute = "CPU route, GPU via Wine/DXVK",
             availability = Availability.SOURCE_BUILD_REQUIRED,
             sourceUrl = "https://github.com/ptitSeb/box64/releases/tag/v0.4.4",
-            noteAr = "إصدار upstream الرسمي فيه bundles مكتبات x86 فقط، ماشي executable جاهز. يحتاج بناء من المصدر."
+            noteAr = "إصدار upstream الرسمي فيه bundles مكتبات x86 فقط. البناء من المصدر مجهز في CI، والتثبيت يفتح بعد تثبيت الهاش الحقيقي."
         ),
         Entry(
             id = "wine", name = "Wine", version = "11.0", license = "LGPL-2.1-or-later",
             arch = "ARM64EC / WOW64 (source)", gpuRoute = "Windows layer, GPU via DXVK/VKD3D",
             availability = Availability.SOURCE_BUILD_REQUIRED,
             sourceUrl = "https://dl.winehq.org/wine/source/11.0/",
-            noteAr = "ARM64EC موجود في Wine منذ 10.0، لكن لا يوجد binary رسمي ARM64EC لـ Android قابل للتوزيع هنا."
+            noteAr = "ARM64EC موجود في Wine منذ 10.0، لكن لا يوجد binary رسمي جاهز. البناء مجهز في CI، والتثبيت يفتح بعد تثبيت الهاش الحقيقي."
         ),
         Entry(
             id = "proton", name = "Proton", version = "11.0", license = "Mixed, per-component",
@@ -130,14 +130,14 @@ object EngineComponents {
             arch = "ARM64 Android (NDK build)", gpuRoute = "Adreno Vulkan (freedreno/kgsl)",
             availability = Availability.SOURCE_BUILD_REQUIRED,
             sourceUrl = "https://docs.mesa3d.org/android.html",
-            noteAr = "Mesa لا ينشر binary Android رسمي. البناء يكون بـ NDK و-Dvulkan-drivers=freedreno. غير مثبت بعد على Nova 9."
+            noteAr = "Mesa لا ينشر binary رسمي. البناء glibc ARM64 بـ freedreno/kgsl مجهز في CI. غير مثبت بعد على Nova 9، والتثبيت يفتح بعد تثبيت الهاش."
         ),
         Entry(
             id = "panvk", name = "Mesa PanVK", version = "26.3.2", license = "MIT (Mesa)",
             arch = "ARM64 Android (NDK build)", gpuRoute = "Mali Vulkan (experimental)",
             availability = Availability.SOURCE_BUILD_REQUIRED,
             sourceUrl = "https://docs.mesa3d.org/android.html",
-            noteAr = "دعم Mali-G57 غير مثبت كـ conformant في upstream. المسار الآمن لـ A07 هو vendor Vulkan."
+            noteAr = "دعم Mali-G57 غير مثبت كـ conformant في upstream، والبناء في CI تجريبي. المسار الآمن لـ A07 هو vendor Vulkan."
         ),
         Entry(
             id = "mali-vendor", name = "Mali vendor Vulkan", version = "system", license = "Vendor",
@@ -164,6 +164,13 @@ class ComponentManager(
 
     companion object {
         const val GUEST_ROOT = "/opt/mudif-engine"
+
+        /** CI that builds the source-required components (stage 1). */
+        const val BUILD_WORKFLOW_URL =
+            "https://github.com/taqniamostakbal/mudif/actions/workflows/build-engine-components.yml"
+
+        /** Rolling prerelease holding the CI-built component assets. */
+        const val COMPONENTS_RELEASE_TAG = "mudif-engine-components"
         private const val MARKER = ".mudif-component"
         private const val ACTIVE = "active.txt"
         private val ALLOWED_HOSTS = setOf("github.com", "dl.winehq.org")
@@ -233,6 +240,17 @@ class ComponentManager(
         val active = status(id).activeVersion ?: return null
         return "$GUEST_ROOT/$id/$active"
     }
+
+    /**
+     * Guest paths of every component actually installed on disk,
+     * keyed by id: the map LightEngine.plan(components=...) eats.
+     * Read from disk each call; a component with no active version
+     * is absent, never guessed.
+     */
+    fun installedGuestPaths(): Map<String, String> =
+        EngineComponents.manifest.map { it.id }.distinct()
+            .mapNotNull { id -> guestPath(id)?.let { id to it } }
+            .toMap()
 
     fun status(id: String): Status {
         val dir = componentDir(id)

@@ -120,7 +120,7 @@ class ComponentManagerTest {
 
     @Test fun `untrusted host and source-required entries cannot install`() {
         val root = tmp.newFolder("root")
-        val archive = tarGz(mapOf("x64/d3d11.dll" to "dll"))
+        val archive = tarGz(mapOf("dxvk-2.7.1/x64/d3d11.dll" to "dll"))
         val mgr = manager(root, archive)
         val evil = entry("1.0", archive).copy(
             downloadUrl = "https://example.com/dxvk.tar.gz"
@@ -194,11 +194,35 @@ class ComponentManagerTest {
             )
         )
         assertTrue(installed.warnings.none { it.startsWith("component-missing") })
-        assertEquals("/opt/mudif-engine/dxvk/2.7.1/x64", installed.environment["WINEDLLPATH"])
+        assertEquals(
+            "/opt/mudif-engine/dxvk/2.7.1/x64:" +
+                "/opt/mudif-engine/fex/2612.1/lib/wine/aarch64-windows",
+            installed.environment["WINEDLLPATH"]
+        )
+        assertEquals(
+            "/opt/mudif-engine/fex/2612.1/bin:/opt/mudif-engine/wine/11.0/bin",
+            installed.environment["MUDIF_PATH_PREFIX"]
+        )
+        assertEquals(
+            "/opt/mudif-engine/turnip/26.3.2/share/vulkan/icd.d/freedreno_icd.json",
+            installed.environment["VK_ICD_FILENAMES"]
+        )
         assertEquals(
             "d3d11,d3d10core,d3d9,dxgi=n,b",
             installed.environment["WINEDLLOVERRIDES"]
         )
         assertEquals("/opt/mudif-engine/dxvk/2.7.1", installed.environment["MUDIF_DXVK_DIR"])
+    }
+
+    @Test fun `installed guest paths come from disk only`() {
+        val root = tmp.newFolder("root-paths")
+        val archive = tarGz(mapOf("dxvk-2.7.1/x64/d3d11.dll" to "dll"))
+        val mgr = manager(root, archive)
+        assertTrue(mgr.installedGuestPaths().isEmpty())
+        mgr.install(entry("2.7.1", archive))
+        assertEquals(
+            mapOf("dxvk" to "/opt/mudif-engine/dxvk/2.7.1"),
+            mgr.installedGuestPaths()
+        )
     }
 }
