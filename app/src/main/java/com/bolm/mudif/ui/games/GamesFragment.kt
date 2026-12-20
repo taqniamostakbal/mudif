@@ -94,7 +94,7 @@ class GamesFragment : Fragment() {
         binding.btnLegalSources.setOnClickListener {
             startActivity(
                 android.content.Intent(
-                    requireContext(), LegalGamesActivity::class.java
+                    requireContext(), com.bolm.mudif.ui.store.UnifiedStoreActivity::class.java
                 )
             )
         }

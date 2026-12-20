@@ -124,6 +124,11 @@
             android:label="مصادر ألعاب قانونية"
             android:configChanges="orientation|screenSize|screenLayout" />
         <activity
+            android:name=".ui.store.UnifiedStoreActivity"
+            android:exported="false"
+            android:label="متجر مضيف الموحد"
+            android:configChanges="orientation|screenSize|screenLayout" />
+        <activity
             android:name=".ui.games.PcGamesActivity"
             android:exported="false"
             android:label="ألعاب PC المستوردة"

@@ -137,7 +137,7 @@
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
         android:layout_marginTop="10dp"
-        android:text="مصادر ألعاب قانونية للتجربة"
+        android:text="متجر مضيف الموحد"
         android:textSize="14sp"
         android:textStyle="bold"
         app:icon="@drawable/ic_g_gamepad"
