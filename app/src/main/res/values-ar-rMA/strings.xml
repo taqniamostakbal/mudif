@@ -72,7 +72,9 @@
     <string name="games_subtitle">محاكيات وألعاب مفتوحة المصدر، ثبّتهم بضغطة وحدة</string>
     <string name="games_setup_station">وجّد محطة الألعاب</string>
     <string name="games_setup_title">تجهيز محطة الألعاب</string>
-    <string name="games_setup_confirm">هاد الإجراء غادي يثبّت الألعاب والمحاكيات الـ%1$d كاملين، ومن بعد يوجّد مجلدات الألعاب واختصارات سطح المكتب. غادي ياخد وقت طويل ويستهلك بيانات كثيرة. واش بغيتي تكمل؟</string>
+    <string name="games_setup_confirm">غادي يثبّت غير حزمة بداية صغيرة فيها %1$d: %2$s. ما غاديش يثبّت الألعاب كلهم. واش تكمل؟</string>
+    <string name="games_setup_empty">حزمة البداية ما كايناش في الكتالوج دابا. اختار لعبة أو محاكي واحد بنفسك من القائمة.</string>
+    <string name="games_setup_cancelled">تلغى التجهيز بطلبك. اللي تثبّت قبل الإلغاء بقى، والباقي ما بداش.</string>
     <string name="games_setup_start">بدا التجهيز</string>
     <string name="games_setup_progress">كيتثبّت %1$s… (%2$d من %3$d)</string>
     <string name="games_setup_setup_step">كنجهّز المجلدات والاختصارات…</string>

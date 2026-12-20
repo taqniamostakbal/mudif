@@ -33,7 +33,7 @@
             <FrameLayout
                 android:layout_width="48dp"
                 android:layout_height="46dp"
-                android:background="@drawable/icon_tile_bg">
+                android:background="@drawable/game_icon_tile_bg">
 
                 <ImageView
                     android:id="@+id/game_icon"

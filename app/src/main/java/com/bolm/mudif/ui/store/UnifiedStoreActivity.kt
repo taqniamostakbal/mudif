@@ -59,6 +59,7 @@ class UnifiedStoreActivity : FragmentActivity() {
     private val programs = HashMap<String, StoreProgram>()
     private val legalGames = HashMap<String, LegalGameCatalog.LegalGame>()
     private var filter = UnifiedStore.Filter()
+    private var showLimit = 120
     private var guestArch = ""
     private var loadError = ""
     private var trialRunning = false
@@ -115,6 +116,7 @@ class UnifiedStoreActivity : FragmentActivity() {
                 ) {}
                 override fun afterTextChanged(s: Editable?) {
                     filter = filter.copy(query = s?.toString() ?: "")
+                    showLimit = 120
                     render()
                 }
             })
@@ -157,7 +159,9 @@ class UnifiedStoreActivity : FragmentActivity() {
         for ((label, action) in labels) {
             val chip = MudifGameUi.chip(this, label)
             chip.isClickable = true
-            chip.setOnClickListener { action(); render() }
+            chip.setOnClickListener {
+                action(); showLimit = 120; render()
+            }
             row.addView(chip)
         }
         return HorizontalScrollView(this).apply {
@@ -172,6 +176,9 @@ class UnifiedStoreActivity : FragmentActivity() {
         }
         box.addView(chipRow(listOf(
             "كل المصادر" to { filter = filter.copy(source = null) },
+            // p243: the curated catalog source is "Mudif"; without
+            // this chip its 1,228 programs had no source filter.
+            "برامج مضيف" to { filter = filter.copy(source = "Mudif") },
             "Debian" to { filter = filter.copy(source = "Debian") },
             "Flathub" to { filter = filter.copy(source = "Flathub") },
             "itch.io مجاني" to {
@@ -185,8 +192,9 @@ class UnifiedStoreActivity : FragmentActivity() {
         box.addView(chipRow(listOf(
             "كل المنصات" to { filter = filter.copy(platform = null) },
             "Linux" to { filter = filter.copy(platform = "Linux") },
-            "Windows" to { filter = filter.copy(platform = "Windows") },
-            "Android" to { filter = filter.copy(platform = "Android") }
+            "Windows" to { filter = filter.copy(platform = "Windows") }
+            // No Android chip: no item carries that platform, so
+            // the chip only ever emptied the store (p243).
         )))
         val mb = 1024L * 1024
         box.addView(chipRow(listOf(
@@ -376,8 +384,8 @@ class UnifiedStoreActivity : FragmentActivity() {
             return
         }
         val browsing = filter.query.isBlank() && filter.source == null &&
-            filter.platform == null && filter.maxSizeBytes == null &&
-            !filter.installedOnly
+            filter.platform == null && filter.genre == null &&
+            filter.maxSizeBytes == null && !filter.installedOnly
         if (browsing) {
             val popular = UnifiedStore.mostPopular(filtered)
             if (popular.isNotEmpty()) {
@@ -399,18 +407,28 @@ class UnifiedStoreActivity : FragmentActivity() {
                         }
                     }
             ))
+        }
+        // p243: programs first. The storefront/engine/console
+        // cards used to sit above this list, burying every
+        // program under a long scroll, and the list silently
+        // stopped at 120 of ~27k. Cards now follow the list and
+        // "show more" pages through the rest.
+        listBox.addView(sectionTitle("الكل · ${filtered.size}"))
+        filtered.take(showLimit).forEach { listBox.addView(card(it)) }
+        if (filtered.size > showLimit) {
+            val more = MudifGameUi.button(
+                this, "عرض المزيد (${filtered.size - showLimit} باقي)",
+                null, MudifGameUi.ButtonKind.SECONDARY
+            ) {
+                showLimit += 120
+                render()
+            }
+            listBox.addView(more)
+        }
+        if (browsing) {
             listBox.addView(storefrontCard())
             listBox.addView(engineCard())
             listBox.addView(consoleCard())
-        }
-        listBox.addView(sectionTitle("الكل"))
-        filtered.take(120).forEach { listBox.addView(card(it)) }
-        if (filtered.size > 120) {
-            listBox.addView(
-                MudifGameUi.body(
-                    this, "كنعرضو أول 120، ضيق البحث أو الفلاتر"
-                )
-            )
         }
     }
 
@@ -526,6 +544,9 @@ class UnifiedStoreActivity : FragmentActivity() {
                 )
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageResource(R.drawable.ic_g_gamepad)
+                setColorFilter(android.graphics.Color.WHITE)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(18, 18, 18, 18)
             }
             if (platform.logoUrl.isNotBlank()) {
                 val tag = platform.name
@@ -537,7 +558,7 @@ class UnifiedStoreActivity : FragmentActivity() {
                         }
                     }.getOrNull() ?: return@Thread
                     ui.post {
-                        if (logo.tag == tag) logo.setImageBitmap(bmp)
+                        if (logo.tag == tag) { logo.clearColorFilter(); logo.setImageBitmap(bmp) }
                     }
                 }.start()
             }
@@ -589,6 +610,9 @@ class UnifiedStoreActivity : FragmentActivity() {
             )
             clipToOutline = true
             setImageResource(R.drawable.ic_g_cube)
+            setColorFilter(android.graphics.Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(18, 18, 18, 18)
         }
         loadCover(item, cover)
         top.addView(cover)
@@ -631,7 +655,7 @@ class UnifiedStoreActivity : FragmentActivity() {
                     BitmapFactory.decodeFile(item.cover)
                 }
             }.getOrNull() ?: return@Thread
-            ui.post { if (into.tag == tag) into.setImageBitmap(bmp) }
+            ui.post { if (into.tag == tag) { into.clearColorFilter(); into.setPadding(0, 0, 0, 0); into.scaleType = ImageView.ScaleType.CENTER_CROP; into.setImageBitmap(bmp) } }
         }.start()
     }
 

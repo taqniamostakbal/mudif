@@ -1,6 +1,8 @@
 package com.bolm.mudif.ui.store
 
 import android.content.Context
+import android.os.Build
+import com.bolm.mudif.engine.UnifiedStore
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -22,9 +24,15 @@ object LiveCatalog {
 
     fun load(context: Context, guestArch: String): List<StoreProgram> {
         val curated = StoreCatalog.load(context)
-        val arch = debianArch(guestArch) ?: return curated
+        // p243: a blank guestArch (Debian not ready / probe
+        // failed) used to skip the whole live catalog. Fall back
+        // to the phone ABI so Debian/Flathub programs still show.
+        val resolved = UnifiedStore.resolveGuestArch(
+            guestArch, Build.SUPPORTED_ABIS.firstOrNull() ?: ""
+        )
+        val arch = debianArch(resolved) ?: return curated
         val live = try {
-            cachedOrFetch(context, arch, guestArch)
+            cachedOrFetch(context, arch, resolved)
         } catch (e: Exception) {
             emptyList()
         }

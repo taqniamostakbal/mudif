@@ -48,12 +48,15 @@ object ViewerPrefs {
         // stays on the bad mode forever. One-time migration: "1" -> "2"
         // (Simulated). Never touch "3" (Direct, a deliberate choice).
         // Runs once (flag), never on every launch.
-        if (!p.getBoolean("touchModeMigratedToSimulated", false)) {
-            if (p.getString("touchMode", null) == "1") {
-                e.putString("touchMode", "2")
-            }
-            e.putBoolean("touchModeMigratedToSimulated", true)
+        // Trackpad mode moves the pointer without a reliable tap,
+        // click or drag on the owner's phone. The settings list
+        // also used to default to "1", so a one-time migration was
+        // not enough. Repair it on every viewer launch; Direct
+        // ("3") remains a deliberate choice.
+        if (p.getString("touchMode", null) !in setOf("2", "3")) {
+            e.putString("touchMode", "2")
         }
+        e.putBoolean("touchModeMigratedToSimulated", true)
         // Keys-bar fix (2026-11-14, Anas's order): the Termux:X11 default
         // extra-keys bar is TWO tall rows (16 keys: ESC / HOME UP END
         // PGUP / TAB CTRL ALT arrows PGDN). He showed it and ordered it
@@ -289,8 +292,8 @@ object ViewerPrefs {
         Section(R.string.vp_section_pointer, listOf(
             list("touchMode", R.string.vp_touchmode_title,
                 R.string.vp_touchmode_desc,
-                listOf("1" to R.string.vp_opt_touchpad, "2" to R.string.vp_opt_simulated_touch,
-                    "3" to R.string.vp_opt_direct_touch), "1"),
+                listOf("2" to R.string.vp_opt_simulated_touch,
+                    "3" to R.string.vp_opt_direct_touch), "2"),
             switch("scaleTouchpad", R.string.vp_scaletouchpad_title,
                 R.string.vp_scaletouchpad_desc, true),
             switch("showStylusClickOverride", R.string.vp_showstylusclickoverride_title,
