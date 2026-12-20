@@ -108,8 +108,9 @@ class StoreCategoryFragment : Fragment() {
     private fun loadCatalog() {
         val appCtx = requireContext().applicationContext
         Thread {
+            val arch0 = if (DebianSystem.isReady(appCtx)) ProgramStore.guestArch(appCtx) else ""
             val loaded = try {
-                val all = StoreCatalog.load(appCtx)
+                val all = LiveCatalog.load(appCtx, arch0)
                 if (categoryKey == StoreCategory.WINDOWS.key) {
                     all.filter { it.method == "win32" }
                 } else {
