@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p205"
+    const val MARKER_VERSION = "p206"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -730,7 +730,35 @@ object LxqtLook {
      * thread. Returns true only when the theme packages are present
      * AND every file is written.
      */
+    /** p206: stage the guest shell + its start icon UNCONDITIONALLY.
+     *  Owner phone p205: only pill/edge/wallpaper/mouse, shell absent.
+     *  Shell staging sat inside the marker-gated look, after prereq
+     *  early-returns (startlxqt/bloom-dark) and before dpkg steps
+     *  that fail on his rootfs, so an existing phone could keep an
+     *  old/missing shell while the session script killed the panel.
+     *  Best-effort, never blocks the start. */
+    fun stageShell(context: Context) {
+        try {
+            val rootfs = DebianSystem.debianRootfsDir(context)
+            val binDir = File(rootfs, "usr/local/bin").apply { mkdirs() }
+            context.assets.open("mudif-cli/mudif-shell.py").use { input ->
+                File(binDir, "mudif-shell.py").outputStream().use { out ->
+                    input.copyTo(out)
+                }
+            }
+            File(binDir, "mudif-shell.py").setExecutable(true, false)
+            val icon = File(rootfs, "usr/share/icons/mudif-sample/mudif-app.png")
+            icon.parentFile?.mkdirs()
+            context.assets.open("mudif-icons/mudif-app.png").use { input ->
+                icon.outputStream().use { out -> input.copyTo(out) }
+            }
+        } catch (e: Exception) {
+            MudifLog.d(TAG, "stageShell failed: ${e.message}")
+        }
+    }
+
     fun ensureLxqtLook(context: Context): Boolean {
+        stageShell(context)
         // p90: re-assert the panel menu icon keys before anything
         // else (see assertPanelMenuIcon): the marker early-return
         // below would skip the repair on every later start.
