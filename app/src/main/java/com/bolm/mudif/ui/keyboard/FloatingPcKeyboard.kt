@@ -35,8 +35,8 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     private var shift = ShiftState.OFF
     private var fn = false
     private var symbols = false
-    private var ctrl = false
-    private var alt = false
+    private val ctrl get() = XKeyInjector.stickyCtrl
+    private val alt get() = XKeyInjector.stickyAlt
     private lateinit var keys: MudifKeyboardView
     val shown get() = root != null
 
@@ -237,8 +237,8 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         when (key.action) {
             Action.SHIFT -> { shift = if (shift == ShiftState.OFF) ShiftState.ONCE else if (shift == ShiftState.ONCE) ShiftState.LOCKED else ShiftState.OFF; applyState(); return }
             Action.CAPS -> { shift = if (shift == ShiftState.LOCKED) ShiftState.OFF else ShiftState.LOCKED; applyState(); return }
-            Action.CTRL -> { ctrl = !ctrl; highlights(); return }
-            Action.ALT -> { alt = !alt; highlights(); return }
+            Action.CTRL -> { XKeyInjector.stickyCtrl = !XKeyInjector.stickyCtrl; highlights(); return }
+            Action.ALT -> { XKeyInjector.stickyAlt = !XKeyInjector.stickyAlt; highlights(); return }
             Action.FN -> { fn = !fn; applyState(); return }
             Action.LANG -> { language = if (language == Language.LATIN) Language.ARABIC else Language.LATIN; applyState(); return }
             Action.SYMBOLS -> { symbols = !symbols; applyState(); return }
@@ -263,7 +263,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
             else -> return
         }
         if (shift == ShiftState.ONCE) shift = ShiftState.OFF
-        ctrl = false; alt = false
+        XKeyInjector.consumeSticky()
         // Visible press feedback: the pressed key face/glow lives
         // on the row views, and applyState() rebuilds them. An
         // immediate rebuild destroyed the pressed view in the same
