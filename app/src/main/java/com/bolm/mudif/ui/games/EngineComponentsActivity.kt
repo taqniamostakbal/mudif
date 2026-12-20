@@ -87,6 +87,14 @@ class EngineComponentsActivity : MudifActivity() {
             textSize = 14f
             setTextColor(Color.parseColor("#DCD6FF"))
         })
+        header.addView(Button(this).apply {
+            text = "حالة بناء المكونات في CI"
+            setOnClickListener {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(ComponentManager.BUILD_WORKFLOW_URL))
+                )
+            }
+        })
         root.addView(header)
         val scroll = ScrollView(this)
         listLayout = LinearLayout(this).apply {
@@ -109,7 +117,8 @@ class EngineComponentsActivity : MudifActivity() {
                 val active = mgr.status(entry.id).activeVersion
                 if (active != null) "غير مفعلة (المفعلة: $active)" else "غير مثبتة"
             }
-            EngineComponents.State.SOURCE_REQUIRED -> "تحتاج بناء من المصدر"
+            EngineComponents.State.SOURCE_REQUIRED ->
+                "تحتاج بناء من المصدر: CI جاهز، التثبيت بعد تثبيت الهاش الحقيقي"
             EngineComponents.State.VENDOR -> "درايفر النظام"
         }
 

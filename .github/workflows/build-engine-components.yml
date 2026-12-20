@@ -1,0 +1,508 @@
+name: Build engine components (FEX, Box64, Wine, Mesa)
+
+# Stage 1 of the PC-game engine component tranche.
+#
+# Builds the pinned upstream sources that have no official
+# redistributable ARM64 artifact (FEX, Box64, Wine ARM64EC, Mesa
+# Turnip/PanVK) on a native ARM64 runner, for the Debian glibc guest
+# (components live in /opt/mudif-engine/<id>/<version> inside the
+# guest rootfs). Each job packages a deterministic tar.gz with the
+# upstream LICENSE and a SOURCE.txt (repo, tag, commit, flags),
+# prints its SHA-256, uploads it as a workflow artifact and, when
+# publish=true, to the rolling "mudif-engine-components" prerelease.
+#
+# Stage 2 (separate change, after a green run): pin the produced
+# asset URLs + sizes + SHA-256 values in EngineComponents.manifest
+# and flip those entries to DOWNLOADABLE. No hash is ever guessed
+# here or in the manifest.
+#
+# Clean-room: upstream sources only, under their own licences.
+# Nothing from DroidDeck, MaliBridge or Winlator.
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "Which component to build"
+        type: choice
+        default: all
+        options: [all, fex, box64, wine, mesa]
+      publish:
+        description: "Upload assets to the mudif-engine-components prerelease"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # release asset upload when publish=true
+
+env:
+  # Pinned upstream tags + commits (verified 2026-12-20).
+  FEX_TAG: FEX-2612.1
+  FEX_COMMIT: 89de358992ff7d14a789010f320d067866d9697d
+  BOX64_TAG: v0.4.4
+  BOX64_COMMIT: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+  WINE_TAG: wine-11.0
+  WINE_COMMIT: db11d0fe6a169c457e23d007e20404643d067aa8
+  MESA_TAG: mesa-26.3.2
+  MESA_COMMIT: 959338a325b2ef29977b68cd67fd34df39a97093
+  # llvm-mingw PE toolchain, aarch64 Linux host build (Wine ARM64EC,
+  # FEX emulation DLLs, WowBox64). Size pinned from the release page;
+  # the job records the actual SHA-256 in SOURCE.txt because it was
+  # not independently verified when this workflow was written.
+  LLVM_MINGW_ASSET: llvm-mingw-20261215-ucrt-ubuntu-22.04-aarch64.tar.xz
+  LLVM_MINGW_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-aarch64.tar.xz
+  LLVM_MINGW_SIZE: "78065192"
+  RELEASE_TAG: mudif-engine-components
+
+jobs:
+  fex:
+    if: inputs.component == 'all' || inputs.component == 'fex'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake ninja-build pkgconf ccache clang llvm lld \
+            python3-setuptools squashfs-tools libepoxy-dev
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-fex-${{ env.FEX_TAG }}-${{ hashFiles('.github/workflows/build-engine-components.yml') }}
+          restore-keys: ccache-fex-
+
+      - name: Clone FEX at pinned tag
+        run: |
+          git clone --depth 1 --branch "$FEX_TAG" --recurse-submodules \
+            https://github.com/FEX-Emu/FEX.git fex
+          test "$(git -C fex rev-parse HEAD)" = "$FEX_COMMIT"
+
+      - name: Fetch llvm-mingw (PE toolchain)
+        run: |
+          curl -fL -o /tmp/llvm-mingw.tar.xz "$LLVM_MINGW_URL"
+          test "$(stat -c%s /tmp/llvm-mingw.tar.xz)" = "$LLVM_MINGW_SIZE"
+          sha256sum /tmp/llvm-mingw.tar.xz | tee /tmp/llvm-mingw.sha256
+          mkdir -p /tmp/llvm-mingw
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /tmp/llvm-mingw --strip-components=1
+          echo "/tmp/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Build FEX (Linux ARM64)
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          CC=clang CXX=clang++ cmake -S fex -B fex-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/mudif-engine/fex/2612.1 \
+            -DTUNE_CPU=none \
+            -DUSE_LINKER=lld \
+            -DENABLE_LTO=True \
+            -DBUILD_TESTING=False \
+            -DENABLE_ASSERTIONS=False \
+            -DBUILD_THUNKS=False \
+            -DBUILD_FEXCONFIG=False \
+            -DENABLE_OFFLINE_TELEMETRY=False
+          cmake --build fex-build -j"$(nproc)"
+          DESTDIR="$RUNNER_TEMP/stage" cmake --install fex-build
+
+      - name: Build FEX ARM64EC emulation DLL (x86-64 for Wine)
+        run: |
+          cmake -S fex -B fex-build-ec -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/fex/Data/CMake/toolchain_mingw.cmake" \
+            -DMINGW_TRIPLE=arm64ec-w64-mingw32 \
+            -DCMAKE_INSTALL_PREFIX=/opt/mudif-engine/fex/2612.1 \
+            -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows \
+            -DENABLE_LTO=False \
+            -DBUILD_TESTING=False \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+          cmake --build fex-build-ec -j"$(nproc)"
+          DESTDIR="$RUNNER_TEMP/stage" cmake --install fex-build-ec
+
+      - name: Build FEX WOW64 emulation DLL (x86 for Wine, best effort)
+        continue-on-error: true
+        run: |
+          cmake -S fex -B fex-build-wow -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/fex/Data/CMake/toolchain_mingw.cmake" \
+            -DMINGW_TRIPLE=i686-w64-mingw32 \
+            -DCMAKE_INSTALL_PREFIX=/opt/mudif-engine/fex/2612.1 \
+            -DCMAKE_INSTALL_LIBDIR=lib/wine/i386-windows \
+            -DENABLE_LTO=False \
+            -DBUILD_TESTING=False \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+          cmake --build fex-build-wow -j"$(nproc)"
+          DESTDIR="$RUNNER_TEMP/stage" cmake --install fex-build-wow
+
+      - name: Package fex-2612.1.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/stage/opt/mudif-engine/fex/2612.1"
+          test -d "$root/bin"
+          file "$root"/bin/FEX* | tee /tmp/file.txt
+          grep -qi "aarch64" /tmp/file.txt
+          ls -la "$root/lib/wine/aarch64-windows/" || true
+          cp fex/LICENSE "$root/LICENSE"
+          {
+            echo "component=fex"
+            echo "version=2612.1"
+            echo "source=https://github.com/FEX-Emu/FEX"
+            echo "tag=$FEX_TAG"
+            echo "commit=$FEX_COMMIT"
+            echo "license=MIT"
+            echo "llvm_mingw_asset=$LLVM_MINGW_ASSET"
+            echo "llvm_mingw_sha256=$(cut -d' ' -f1 /tmp/llvm-mingw.sha256)"
+            echo "wow64_dll=$(ls "$root"/lib/wine/i386-windows/*.dll 2>/dev/null | head -1 || echo missing)"
+          } > "$root/SOURCE.txt"
+          mkdir -p dist
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            -I 'gzip -n' -cf dist/fex-2612.1.tar.gz \
+            -C "$RUNNER_TEMP/stage/opt/mudif-engine/fex" 2612.1
+          cd dist && sha256sum fex-2612.1.tar.gz | tee fex-2612.1.tar.gz.sha256
+          ls -la
+          if [ "$PUBLISH" = "true" ]; then
+            gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+              gh release create "$RELEASE_TAG" --title "Mudif engine components" \
+                --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
+                --prerelease
+            gh release upload "$RELEASE_TAG" fex-2612.1.tar.gz fex-2612.1.tar.gz.sha256 --clobber
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fex-2612.1
+          path: dist/
+
+  box64:
+    if: inputs.component == 'all' || inputs.component == 'box64'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake make gcc ccache python3
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-box64-${{ env.BOX64_TAG }}-${{ hashFiles('.github/workflows/build-engine-components.yml') }}
+          restore-keys: ccache-box64-
+
+      - name: Clone Box64 at pinned tag
+        run: |
+          git clone --depth 1 --branch "$BOX64_TAG" \
+            https://github.com/ptitSeb/box64.git box64
+          test "$(git -C box64 rev-parse HEAD)" = "$BOX64_COMMIT"
+
+      - name: Fetch llvm-mingw (WowBox64 PE toolchain)
+        run: |
+          curl -fL -o /tmp/llvm-mingw.tar.xz "$LLVM_MINGW_URL"
+          test "$(stat -c%s /tmp/llvm-mingw.tar.xz)" = "$LLVM_MINGW_SIZE"
+          sha256sum /tmp/llvm-mingw.tar.xz | tee /tmp/llvm-mingw.sha256
+          mkdir -p /tmp/llvm-mingw
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /tmp/llvm-mingw --strip-components=1
+          echo "/tmp/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Build Box64 (generic ARM64, Android-kernel signal workaround)
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          cmake -S box64 -B box64-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/mudif-engine/box64/0.4.4 \
+            -DARM64=ON \
+            -DARM_DYNAREC=ON \
+            -DBAD_SIGNAL=ON \
+            -DBOX32=ON
+          cmake --build box64-build -j"$(nproc)"
+          DESTDIR="$RUNNER_TEMP/stage" cmake --install box64-build
+
+      - name: Build WowBox64 DLL (x86 for Wine WOW64, best effort)
+        continue-on-error: true
+        run: |
+          cmake -S box64 -B box64-build-wow \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM_DYNAREC=ON \
+            -DWOW64=ON
+          cmake --build box64-build-wow -j"$(nproc)" --target wowbox64
+          dll="$(find box64-build-wow -name 'wowbox64.dll' | head -1)"
+          test -n "$dll"
+          mkdir -p "$RUNNER_TEMP/stage/opt/mudif-engine/box64/0.4.4/lib/wine/aarch64-windows"
+          cp "$dll" "$RUNNER_TEMP/stage/opt/mudif-engine/box64/0.4.4/lib/wine/aarch64-windows/"
+
+      - name: Package box64-0.4.4.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/stage/opt/mudif-engine/box64/0.4.4"
+          file "$root/bin/box64" | tee /tmp/file.txt
+          grep -qi "aarch64" /tmp/file.txt
+          cp box64/LICENSE "$root/LICENSE"
+          {
+            echo "component=box64"
+            echo "version=0.4.4"
+            echo "source=https://github.com/ptitSeb/box64"
+            echo "tag=$BOX64_TAG"
+            echo "commit=$BOX64_COMMIT"
+            echo "license=MIT"
+            echo "llvm_mingw_asset=$LLVM_MINGW_ASSET"
+            echo "llvm_mingw_sha256=$(cut -d' ' -f1 /tmp/llvm-mingw.sha256)"
+            echo "wowbox64_dll=$(ls "$root"/lib/wine/aarch64-windows/wowbox64.dll 2>/dev/null || echo missing)"
+          } > "$root/SOURCE.txt"
+          mkdir -p dist
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            -I 'gzip -n' -cf dist/box64-0.4.4.tar.gz \
+            -C "$RUNNER_TEMP/stage/opt/mudif-engine/box64" 0.4.4
+          cd dist && sha256sum box64-0.4.4.tar.gz | tee box64-0.4.4.tar.gz.sha256
+          ls -la
+          if [ "$PUBLISH" = "true" ]; then
+            gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+              gh release create "$RELEASE_TAG" --title "Mudif engine components" \
+                --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
+                --prerelease
+            gh release upload "$RELEASE_TAG" box64-0.4.4.tar.gz box64-0.4.4.tar.gz.sha256 --clobber
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: box64-0.4.4
+          path: dist/
+
+  wine:
+    if: inputs.component == 'all' || inputs.component == 'wine'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git ccache flex bison gettext perl pkgconf \
+            libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcomposite-dev \
+            libxi-dev libxcursor-dev libxfixes-dev libxrender-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols \
+            libvulkan-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libasound2-dev libpulse-dev libudev-dev libsdl2-dev \
+            libgnutls28-dev libkrb5-dev libcups2-dev libdbus-1-dev \
+            libusb-1.0-0-dev libpcap-dev libv4l-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libjpeg-dev libpng-dev libtiff-dev libmpg123-dev \
+            libopenal-dev libldap2-dev libgphoto2-dev libsane-dev \
+            ocl-icd-opencl-dev libxml2-dev libxslt1-dev
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-wine-${{ env.WINE_TAG }}-${{ hashFiles('.github/workflows/build-engine-components.yml') }}
+          restore-keys: ccache-wine-
+
+      - name: Clone Wine at pinned tag
+        run: |
+          git clone --depth 1 --branch "$WINE_TAG" \
+            https://gitlab.winehq.org/wine/wine.git wine
+          test "$(git -C wine rev-parse HEAD)" = "$WINE_COMMIT"
+
+      - name: Fetch llvm-mingw (PE toolchain)
+        run: |
+          curl -fL -o /tmp/llvm-mingw.tar.xz "$LLVM_MINGW_URL"
+          test "$(stat -c%s /tmp/llvm-mingw.tar.xz)" = "$LLVM_MINGW_SIZE"
+          sha256sum /tmp/llvm-mingw.tar.xz | tee /tmp/llvm-mingw.sha256
+          mkdir -p /tmp/llvm-mingw
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /tmp/llvm-mingw --strip-components=1
+          echo "/tmp/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Configure and build Wine ARM64EC
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          mkdir wine-build
+          cd wine-build
+          CC="ccache gcc" CXX="ccache g++" ../wine/configure \
+            --prefix=/opt/mudif-engine/wine/11.0 \
+            --enable-archs=arm64ec,aarch64,i386 \
+            --with-mingw=clang \
+            --with-x \
+            --with-vulkan \
+            --disable-tests
+          make -j"$(nproc)"
+          DESTDIR="$RUNNER_TEMP/stage" make install
+
+      - name: Package wine-11.0.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/stage/opt/mudif-engine/wine/11.0"
+          test -x "$root/bin/wine"
+          file "$root/bin/wine" | tee /tmp/file.txt
+          grep -qi "aarch64" /tmp/file.txt
+          ls "$root/lib/wine/" || true
+          # Strip Unix-side binaries only; PE DLLs keep their symbols
+          # stripped by the mingw linker already.
+          find "$root/bin" "$root/lib/wine/aarch64-unix" -type f \
+            -exec sh -c 'file "$1" | grep -q ELF && strip --strip-unneeded "$1" || true' _ {} \; || true
+          cp wine/LICENSE "$root/LICENSE" 2>/dev/null || cp wine/COPYING.LIB "$root/LICENSE"
+          {
+            echo "component=wine"
+            echo "version=11.0"
+            echo "source=https://gitlab.winehq.org/wine/wine"
+            echo "tag=$WINE_TAG"
+            echo "commit=$WINE_COMMIT"
+            echo "license=LGPL-2.1-or-later"
+            echo "archs=arm64ec,aarch64,i386"
+            echo "llvm_mingw_asset=$LLVM_MINGW_ASSET"
+            echo "llvm_mingw_sha256=$(cut -d' ' -f1 /tmp/llvm-mingw.sha256)"
+          } > "$root/SOURCE.txt"
+          mkdir -p dist
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            -I 'gzip -n' -cf dist/wine-11.0.tar.gz \
+            -C "$RUNNER_TEMP/stage/opt/mudif-engine/wine" 11.0
+          cd dist && sha256sum wine-11.0.tar.gz | tee wine-11.0.tar.gz.sha256
+          ls -la
+          if [ "$PUBLISH" = "true" ]; then
+            gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+              gh release create "$RELEASE_TAG" --title "Mudif engine components" \
+                --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
+                --prerelease
+            gh release upload "$RELEASE_TAG" wine-11.0.tar.gz wine-11.0.tar.gz.sha256 --clobber
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-11.0
+          path: dist/
+
+  mesa:
+    if: inputs.component == 'all' || inputs.component == 'mesa'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git meson ninja-build pkg-config ccache bison flex \
+            python3-mako python3-yaml \
+            libdrm-dev libexpat1-dev libelf-dev zlib1g-dev libzstd-dev \
+            libx11-dev libxext-dev libxcb1-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libxshmfence-dev libxxf86vm-dev \
+            libvulkan-dev glslang-tools spirv-tools
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-mesa-${{ env.MESA_TAG }}-${{ hashFiles('.github/workflows/build-engine-components.yml') }}
+          restore-keys: ccache-mesa-
+
+      - name: Clone Mesa at pinned tag
+        run: |
+          git clone --depth 1 --branch "$MESA_TAG" \
+            https://gitlab.freedesktop.org/mesa/mesa.git mesa
+          test "$(git -C mesa rev-parse HEAD)" = "$MESA_COMMIT"
+
+      # Native glibc build for the Debian guest (NOT Android NDK):
+      # RootfsManager already expects a glibc Turnip ICD talking to
+      # /dev/kgsl-3d0, so freedreno is built with the kgsl kmd.
+      # PanVK needs the panfrost precomp compiler (upstream docs).
+      - name: Build Mesa Turnip + PanVK (glibc ARM64)
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export CC="ccache gcc" CXX="ccache g++"
+          meson setup mesa-build mesa \
+            --prefix=/opt/mudif-engine/mesa/26.3.2 \
+            -Dbuildtype=release \
+            -Dstrip=true \
+            -Dplatforms=x11 \
+            -Dvulkan-drivers=freedreno,panfrost \
+            -Dfreedreno-kmds=kgsl,msm \
+            -Dgallium-drivers= \
+            -Degl=disabled \
+            -Dglx=disabled \
+            -Dgbm=disabled \
+            -Dopengl=false \
+            -Dgles1=disabled \
+            -Dgles2=disabled \
+            -Dllvm=disabled \
+            -Dvalgrind=disabled \
+            -Dbuild-tests=false \
+            -Dtools=panfrost \
+            -Dinstall-precomp-compiler=true
+          meson compile -C mesa-build
+          DESTDIR="$RUNNER_TEMP/stage" meson install -C mesa-build
+          find "$RUNNER_TEMP/stage" -name 'libvulkan_*.so' -o -name '*_icd*.json' | sort
+
+      - name: Package turnip-26.3.2.tar.gz and panvk-26.3.2.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -eu
+          stage="$RUNNER_TEMP/stage/opt/mudif-engine/mesa/26.3.2"
+          mkdir -p dist
+          package_icd() {
+            id="$1"; lib="$2"; icd_name="$3"
+            root="$RUNNER_TEMP/pkg/$id/26.3.2"
+            mkdir -p "$root/lib" "$root/share/vulkan/icd.d"
+            so="$(find "$stage" -name "$lib" | head -1)"
+            test -n "$so"
+            cp "$so" "$root/lib/$lib"
+            file "$root/lib/$lib" | tee /tmp/file-$id.txt
+            grep -qi "aarch64" /tmp/file-$id.txt
+            # ICD json with an absolute guest library_path, so the
+            # layout Mudif installs is the layout the loader reads.
+            python3 - "$root/share/vulkan/icd.d/$icd_name" "$id" "$lib" <<'PY'
+          import json, sys
+          path, comp, lib = sys.argv[1], sys.argv[2], sys.argv[3]
+          doc = {"file_format_version": "1.0.0",
+                 "ICD": {"library_path": f"/opt/mudif-engine/{comp}/26.3.2/lib/{lib}",
+                         "api_version": "1.3.0"}}
+          open(path, "w").write(json.dumps(doc, indent=2) + "\n")
+          PY
+            cp mesa/docs/license.rst "$root/LICENSE" 2>/dev/null || \
+              cp mesa/LICENSE "$root/LICENSE" 2>/dev/null || \
+              echo "Mesa licence: MIT (see https://docs.mesa3d.org/license.html)" > "$root/LICENSE"
+            {
+              echo "component=$id"
+              echo "version=26.3.2"
+              echo "source=https://gitlab.freedesktop.org/mesa/mesa"
+              echo "tag=$MESA_TAG"
+              echo "commit=$MESA_COMMIT"
+              echo "license=MIT (Mesa)"
+              echo "build=glibc arm64, freedreno-kmds=kgsl,msm / panfrost precomp"
+            } > "$root/SOURCE.txt"
+            tar --sort=name --owner=0 --group=0 --numeric-owner \
+              -I 'gzip -n' -cf "dist/$id-26.3.2.tar.gz" \
+              -C "$RUNNER_TEMP/pkg/$id" 26.3.2
+            (cd dist && sha256sum "$id-26.3.2.tar.gz" | tee "$id-26.3.2.tar.gz.sha256")
+          }
+          package_icd turnip libvulkan_freedreno.so freedreno_icd.json
+          package_icd panvk libvulkan_panfrost.so panfrost_icd.json
+          ls -la dist
+          if [ "$PUBLISH" = "true" ]; then
+            gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+              gh release create "$RELEASE_TAG" --title "Mudif engine components" \
+                --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
+                --prerelease
+            gh release upload "$RELEASE_TAG" dist/* --clobber
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-26.3.2
+          path: dist/
