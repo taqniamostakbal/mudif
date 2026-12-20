@@ -767,7 +767,7 @@ object LxqtLook {
 
     /** p213: write a guest .desktop file from the host without
      *  following a symlink. The session used to replace
-     *  ~/Desktop/*.desktop with symlinks to the absolute guest
+     *  the Desktop .desktop files with symlinks to the guest
      *  path /usr/share/applications/...; on the Android host
      *  that target does not exist, so writeText died ENOENT,
      *  ensureLxqtLook returned false before the marker write,
