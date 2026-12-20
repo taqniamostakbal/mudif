@@ -154,6 +154,9 @@ object ViewerPrefs {
         putBooleanIfAbsent("tapToMove", false)
         // Option B pill bar replaces viewer dark extra-keys: force hidden every launch.
         e.putBoolean("additionalKbdVisible", false)
+        // p207: viewer PiP left a floating desktop window over the
+        // launcher after HOME (owner + rig). Force off every launch.
+        e.putBoolean("PIP", false)
         e.apply()
         // Log the effective mode so the rig proves it (MOUSE-PLAN Step 1).
         MudifLog.d("Mudif", "touchMode=" + (p.getString("touchMode", "?") ?: "?"))
@@ -270,7 +273,7 @@ object ViewerPrefs {
             switch("Reseed", R.string.vp_reseed_title,
                 R.string.vp_reseed_desc, false),
             switch("PIP", R.string.vp_pip_title,
-                R.string.vp_pip_desc, true),
+                R.string.vp_pip_desc, false),
             switch("fullscreen", R.string.vp_fullscreen_title,
                 R.string.vp_fullscreen_desc, true),
             list("forceOrientation", R.string.vp_forceorientation_title,
