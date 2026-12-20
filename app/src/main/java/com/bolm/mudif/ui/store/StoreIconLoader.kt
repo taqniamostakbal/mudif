@@ -10,6 +10,7 @@ import android.widget.ImageView
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.net.URL
 
 /**
  * One shared icon loader for the store, games, and apps lists.
@@ -152,7 +153,7 @@ object StoreIconLoader {
     private fun decodeSampled(context: Context, iconName: String, targetPx: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         try {
-            context.assets.open("store-icons/$iconName").use { stream ->
+            openIcon(context, iconName).use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
         } catch (e: Exception) {
@@ -163,13 +164,17 @@ object StoreIconLoader {
             inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
         }
         return try {
-            context.assets.open("store-icons/$iconName").use { stream ->
+            openIcon(context, iconName).use { stream ->
                 BitmapFactory.decodeStream(stream, null, options)
             }
         } catch (e: Exception) {
             null
         }
     }
+
+    private fun openIcon(context: Context, iconName: String) =
+        if (iconName.startsWith("https://")) URL(iconName).openStream()
+        else context.assets.open("store-icons/$iconName")
 
     /** Largest power of two keeping both sides at or above [targetPx]. */
     private fun sampleSizeFor(width: Int, height: Int, targetPx: Int): Int {
