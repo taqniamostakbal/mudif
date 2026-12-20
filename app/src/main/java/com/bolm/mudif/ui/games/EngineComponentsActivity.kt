@@ -26,12 +26,11 @@ import java.util.Locale
  * مكونات محرك ألعاب PC: the honest component screen.
  *
  * Every card is one pinned manifest entry with its real state read
- * from disk. Downloadable entries (DXVK, VKD3D-Proton) install for
- * real: staging download, SHA-256 verify, atomic activate, previous
- * version kept for rollback, remove deletes the component tree.
- * Source-required entries (FEX, Box64, Wine, Proton, Turnip, PanVK)
- * have NO install button because no verified official redistributable
- * ARM64 artifact exists yet; the card says why and links the source.
+ * from disk. Downloadable entries install for real: staging download,
+ * SHA-256 verify, atomic activate, previous version kept for rollback,
+ * remove deletes the component tree. Source-required entries have NO
+ * install button because no verified redistributable ARM64 artifact
+ * exists yet; the card says why and links the source.
  * Nothing here claims GTA V or any game runs: that needs the full
  * chain plus a proof record on the same phone.
  */
