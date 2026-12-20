@@ -60,10 +60,10 @@ object EngineComponents {
 
     /**
      * Pinned manifest. DXVK/VKD3D hashes were computed from official
-     * release artifacts; FEX/Box64 hashes were recomputed locally
-     * from the CI-built release assets on 2026-12-20, and Wine uses
-     * the published asset size/hash from that same CI run. Entries
-     * with no verified artifact stay source-required.
+     * release artifacts; FEX/Box64/Turnip/PanVK hashes were recomputed
+     * locally from the CI-built release assets on 2026-12-20, and Wine
+     * uses the published asset size/hash from its CI run. Entries with
+     * no verified artifact stay source-required.
      */
     val manifest: List<Entry> = listOf(
         Entry(
@@ -147,17 +147,31 @@ object EngineComponents {
         ),
         Entry(
             id = "turnip", name = "Mesa Turnip", version = "26.3.2", license = "MIT (Mesa)",
-            arch = "ARM64 Android (NDK build)", gpuRoute = "Adreno Vulkan (freedreno/kgsl)",
-            availability = Availability.SOURCE_BUILD_REQUIRED,
+            arch = "ARM64 glibc (Debian guest)", gpuRoute = "Adreno Vulkan (freedreno/kgsl)",
+            availability = Availability.DOWNLOADABLE,
             sourceUrl = "https://docs.mesa3d.org/android.html",
-            noteAr = "Mesa لا ينشر binary رسمي. البناء glibc ARM64 بـ freedreno/kgsl مجهز في CI. غير مثبت بعد على Nova 9، والتثبيت يفتح بعد تثبيت الهاش."
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/mudif-engine-components/turnip-26.3.2.tar.gz",
+            sha256 = "aac2af19324e07a47ba02f4cfc787b40d075ac20420f298e8566632c1ead521e",
+            sizeBytes = 3337399, archiveKind = ArchiveKind.TAR_GZ,
+            requiredFiles = listOf(
+                "lib/libvulkan_freedreno.so",
+                "share/vulkan/icd.d/freedreno_icd.json", "LICENSE", "SOURCE.txt"
+            ),
+            noteAr = "بني في CI من مصدر Mesa الرسمي المثبت glibc ARM64 بـ freedreno/kgsl. غير مثبت بعد على Nova 9."
         ),
         Entry(
             id = "panvk", name = "Mesa PanVK", version = "26.3.2", license = "MIT (Mesa)",
-            arch = "ARM64 Android (NDK build)", gpuRoute = "Mali Vulkan (experimental)",
-            availability = Availability.SOURCE_BUILD_REQUIRED,
+            arch = "ARM64 glibc (Debian guest)", gpuRoute = "Mali Vulkan (experimental)",
+            availability = Availability.DOWNLOADABLE,
             sourceUrl = "https://docs.mesa3d.org/android.html",
-            noteAr = "دعم Mali-G57 غير مثبت كـ conformant في upstream، والبناء في CI تجريبي. المسار الآمن لـ A07 هو vendor Vulkan."
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/mudif-engine-components/panvk-26.3.2.tar.gz",
+            sha256 = "be36e7ca399aea1d3f0d27b24c1d80ee35a8aa95e8a6de708f19775e013ea643",
+            sizeBytes = 5052277, archiveKind = ArchiveKind.TAR_GZ,
+            requiredFiles = listOf(
+                "lib/libvulkan_panfrost.so",
+                "share/vulkan/icd.d/panfrost_icd.json", "LICENSE", "SOURCE.txt"
+            ),
+            noteAr = "بني في CI من مصدر Mesa الرسمي المثبت glibc ARM64. دعم Mali-G57 تجريبي وغير مثبت كـ conformant، والمسار الآمن لـ A07 هو vendor Vulkan."
         ),
         Entry(
             id = "mali-vendor", name = "Mali vendor Vulkan", version = "system", license = "Vendor",

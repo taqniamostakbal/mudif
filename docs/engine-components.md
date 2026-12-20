@@ -1,4 +1,4 @@
-# Engine components: CI build (stage 1) and manifest pinning (stage 2)
+# Engine components: CI build and manifest pinning
 
 The PC-game engine needs FEX, Box64, Wine (ARM64EC) and Mesa
 Turnip/PanVK. None of them publishes an official redistributable
@@ -71,13 +71,21 @@ extraction space. Future Wine packages prune headers/man pages,
 static/import libraries and strip PE DLLs; that changes the next
 asset hash, never the pinned one above.
 
-Mesa exact error line is unknown: public annotations show only
-the failed build step, and the API log endpoint rate-limited.
-The workflow now names the versioned LLVM 18 toolchain explicitly
-(`LLVM_CONFIG=/usr/bin/llvm-config-18`, `llvm-18` + `clang-18`
-packages), splits configure from compile, and uploads the meson
-configure log on failure. That is a hypothesis fix, not a proven
-root cause; the next Mesa run decides.
+Mesa then succeeded in run 50646378056 after the workflow gained
+Meson >= 1.5, the versioned LLVM 18 toolchain, and the missing X11
+development packages. Turnip and PanVK were downloaded, re-hashed,
+and inspected locally on 2026-12-20; both are now `DOWNLOADABLE`:
+
+| Asset | Bytes | SHA-256 |
+|---|---:|---|
+| turnip-26.3.2.tar.gz | 3,337,399 | aac2af19324e07a47ba02f4cfc787b40d075ac20420f298e8566632c1ead521e |
+| panvk-26.3.2.tar.gz | 5,052,277 | be36e7ca399aea1d3f0d27b24c1d80ee35a8aa95e8a6de708f19775e013ea643 |
+
+Each tar contains only `LICENSE`, `SOURCE.txt`, the aarch64 Vulkan
+library, and its ICD JSON. The JSON `library_path` values are the
+absolute guest paths under `/opt/mudif-engine/turnip/26.3.2` and
+`/opt/mudif-engine/panvk/26.3.2`, matching `LightEngine`'s
+`VK_ICD_FILENAMES` layout. Phone initialisation is not proven.
 
 ## Stage 2 procedure (for the next green component)
 

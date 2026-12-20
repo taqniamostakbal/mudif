@@ -131,14 +131,14 @@ class ComponentManagerTest {
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message!!.startsWith("untrusted-source"))
         }
-        val turnip = EngineComponents.manifest.first { it.id == "turnip" }
+        val proton = EngineComponents.manifest.first { it.id == "proton" }
         try {
-            mgr.install(turnip)
+            mgr.install(proton)
             fail("expected not-downloadable rejection")
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message!!.startsWith("not-downloadable"))
         }
-        assertEquals(EngineComponents.State.SOURCE_REQUIRED, mgr.state(turnip))
+        assertEquals(EngineComponents.State.SOURCE_REQUIRED, mgr.state(proton))
     }
 
     @Test fun `manifest pins are complete and honest`() {
@@ -214,7 +214,7 @@ class ComponentManagerTest {
         assertEquals("/opt/mudif-engine/dxvk/2.7.1", installed.environment["MUDIF_DXVK_DIR"])
     }
 
-    @Test fun `stage2 pins match published assets and mesa stays source required`() {
+    @Test fun `stage2 and mesa pins match published assets`() {
         val byId = EngineComponents.manifest.associateBy { it.id }
         assertEquals(5752962L, byId.getValue("fex").sizeBytes)
         assertEquals(
@@ -246,12 +246,41 @@ class ComponentManagerTest {
                 )
             )
         }
+        assertEquals(3337399L, byId.getValue("turnip").sizeBytes)
+        assertEquals(
+            "aac2af19324e07a47ba02f4cfc787b40d075ac20420f298e8566632c1ead521e",
+            byId.getValue("turnip").sha256
+        )
+        assertTrue(
+            "lib/libvulkan_freedreno.so" in byId.getValue("turnip").requiredFiles
+        )
+        assertTrue(
+            "share/vulkan/icd.d/freedreno_icd.json" in
+                byId.getValue("turnip").requiredFiles
+        )
+        assertEquals(5052277L, byId.getValue("panvk").sizeBytes)
+        assertEquals(
+            "be36e7ca399aea1d3f0d27b24c1d80ee35a8aa95e8a6de708f19775e013ea643",
+            byId.getValue("panvk").sha256
+        )
+        assertTrue(
+            "lib/libvulkan_panfrost.so" in byId.getValue("panvk").requiredFiles
+        )
+        assertTrue(
+            "share/vulkan/icd.d/panfrost_icd.json" in
+                byId.getValue("panvk").requiredFiles
+        )
         for (id in listOf("turnip", "panvk")) {
             assertEquals(
-                EngineComponents.Availability.SOURCE_BUILD_REQUIRED,
+                EngineComponents.Availability.DOWNLOADABLE,
                 byId.getValue(id).availability
             )
-            assertNull(byId.getValue(id).downloadUrl)
+            assertTrue(
+                byId.getValue(id).downloadUrl!!.startsWith(
+                    "https://github.com/taqniamostakbal/mudif/releases/download/" +
+                        "mudif-engine-components/"
+                )
+            )
         }
     }
 
