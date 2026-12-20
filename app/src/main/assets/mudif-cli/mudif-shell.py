@@ -22,6 +22,16 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, GdkPixbuf
 import cairo
 try:
+    import gi._gi_cairo  # noqa: F401  (python3-gi-cairo)
+    CAIRO_DRAW_OK = True
+except Exception:
+    # python3-cairo alone does NOT register the cairo.Context
+    # foreign converter: every Gtk draw handler then dies with
+    # TypeError and app_paintable windows stay pure black
+    # (rig p246 column/taskbar/start corners). Session script
+    # installs python3-gi-cairo; until then CSS must paint.
+    CAIRO_DRAW_OK = False
+try:
     gi.require_version("Wnck", "3.0")
     from gi.repository import Wnck
 except Exception:
@@ -309,7 +319,7 @@ def _norm_icon_key(v):
 def match_window_app(apps, win):
     """Real .desktop owner of a window, by WM_CLASS/app/exec/name."""
     keys = []
-    for getter in ("get_class_group_name", "get_name"):
+    for getter in ("get_class_group_name", "get_class_instance_name", "get_name"):
         try:
             keys.append(getattr(win, getter)() or "")
         except Exception:
@@ -330,16 +340,19 @@ def match_window_app(apps, win):
     return None
 
 def set_net_wm_icon(win, pix):
-    """Write the real app icon to _NET_WM_ICON for titlebar/Alt-Tab."""
+    """Write the real app icon to _NET_WM_ICON for titlebar/Alt-Tab.
+
+    Gtk3 PyGObject has no property_change at all (rig log:
+    AttributeError on Gdk.Window, X11Window and Gdk module),
+    so write the X property directly via libX11 ctypes.
+    """
     if pix is None:
         return False
     try:
-        display = Gdk.Display.get_default()
-        gdk_win = Gdk.Window.foreign_new_for_display(display, win.get_xid())
-        if gdk_win is None:
-            return False
+        import ctypes
         w, h = pix.get_width(), pix.get_height()
-        raw = pix.get_pixels(); stride = pix.get_rowstride(); nch = pix.get_n_channels()
+        raw = pix.get_pixels(); stride = pix.get_rowstride()
+        nch = pix.get_n_channels()
         vals = [w, h]
         for y in range(h):
             row = y * stride
@@ -348,12 +361,29 @@ def set_net_wm_icon(win, pix):
                 r, g, b = raw[i], raw[i + 1], raw[i + 2]
                 a = raw[i + 3] if nch > 3 else 255
                 vals.append((a << 24) | (r << 16) | (g << 8) | b)
-        import struct
-        data = struct.pack("<%dI" % len(vals), *vals)
-        atom = Gdk.Atom.intern("_NET_WM_ICON", False)
-        cardinal = Gdk.Atom.intern("CARDINAL", False)
-        gdk_win.property_change(atom, cardinal, 32,
-                                Gdk.PropMode.REPLACE, data, len(vals))
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XInternAtom.restype = ctypes.c_ulong
+        disp = x11.XOpenDisplay(os.environ.get("DISPLAY", ":6").encode())
+        if not disp:
+            return False
+        try:
+            atom = x11.XInternAtom(ctypes.c_void_p(disp),
+                                   b"_NET_WM_ICON", False)
+            cardinal = x11.XInternAtom(ctypes.c_void_p(disp),
+                                       b"CARDINAL", False)
+            arr = (ctypes.c_ulong * len(vals))(*vals)
+            # XChangeProperty(dpy, w, property, type, format=32,
+            # mode=PropModeReplace=0, data, nelements). Format 32
+            # data is array of long on 64-bit Xlib.
+            x11.XChangeProperty(ctypes.c_void_p(disp),
+                                ctypes.c_ulong(win.get_xid()),
+                                ctypes.c_ulong(atom),
+                                ctypes.c_ulong(cardinal), 32, 0,
+                                arr, len(vals))
+            x11.XFlush(ctypes.c_void_p(disp))
+        finally:
+            x11.XCloseDisplay(ctypes.c_void_p(disp))
         return True
     except Exception as exc:
         shell_log("set _NET_WM_ICON failed: %r" % (exc,))
@@ -380,13 +410,22 @@ def circular_pixbuf(path, size):
     # mudif-app.png is an opaque square. Clip it to a true circle
     # with transparent corners instead of showing a purple square.
     pix = GdkPixbuf.Pixbuf.new_from_file_at_size(path, size, size)
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
-    cr = cairo.Context(surface)
-    cr.arc(size / 2.0, size / 2.0, size / 2.0, 0, 6.283185307179586)
-    cr.clip()
-    Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
-    cr.paint()
-    return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
+    if not pix.get_has_alpha():
+        pix = pix.add_alpha(False, 0, 0, 0)
+    # Pure-pixbuf circular clip: Gdk.cairo_set_source_pixbuf
+    # needs gi-cairo too, and its failure turned the penguin
+    # start button into the text label (rig p246).
+    w, h = pix.get_width(), pix.get_height()
+    stride, nch = pix.get_rowstride(), pix.get_n_channels()
+    raw = bytearray(pix.get_pixels())
+    cx, cy, r = w / 2.0, h / 2.0, min(w, h) / 2.0
+    for yy in range(h):
+        for xx in range(w):
+            if (xx + 0.5 - cx) ** 2 + (yy + 0.5 - cy) ** 2 > r * r:
+                raw[yy * stride + xx * nch + 3] = 0
+    return GdkPixbuf.Pixbuf.new_from_bytes(
+        GLib.Bytes.new(bytes(raw)), GdkPixbuf.Colorspace.RGB,
+        True, 8, w, h, stride)
 
 def shell_log(message):
     try:
@@ -511,7 +550,10 @@ class Shell:
             win.set_type_hint(Gdk.WindowTypeHint.DOCK)
         # Opaque visual only: RGBA without a compositor renders
         # card corners black (owner search photo 2026-12-20).
-        win.set_app_paintable(True)
+        # app_paintable ONLY when the cairo draw handler can
+        # actually run; otherwise Gtk CSS paints the light
+        # background and nothing can go black.
+        win.set_app_paintable(CAIRO_DRAW_OK)
         return win
     def _current_wallpaper(self):
         settings = "/root/.config/pcmanfm-qt/lxqt/settings.conf"
@@ -565,6 +607,8 @@ class Shell:
             shell_log("root capture failed: %r" % (exc,))
             self._root_capture = None
     def _paint_backdrop(self, win, x, y, wallpaper_only=False, overlay_alpha=0.0):
+        if not CAIRO_DRAW_OK:
+            return
         # Draw the exact wallpaper crop with Cairo instead of Gtk
         # CSS background-position: CSS crop left black triangles
         # at the search card top corners on the owner phone.
@@ -818,6 +862,21 @@ class Shell:
                  bool(active is not None and win.get_xid() == active.get_xid()),
                  win.is_minimized()) for win in windows)
             if signature == self._running_signature:
+                # Still (re)write _NET_WM_ICON: Openbox reads it
+                # at map time, and a single early write can be
+                # missed, leaving the generic blue window icon
+                # in the titlebar (rig p246 terminal).
+                done = getattr(self, "_icon_done_xids", None)
+                if done is None:
+                    done = self._icon_done_xids = set()
+                for win in windows:
+                    if win.get_xid() in done:
+                        continue
+                    owner = match_window_app(self.apps, win)
+                    if owner is not None:
+                        pix = icon_pixbuf(owner, 48)
+                        if pix is not None and set_net_wm_icon(win, pix):
+                            done.add(win.get_xid())
                 return True
             self._running_signature = signature
             for child in list(self.running_box.get_children()):

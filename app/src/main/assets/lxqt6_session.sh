@@ -291,10 +291,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
   # installs, owner rootfs may not, so it died on import and
   # the supervisor relaunched a corpse every 5s while the
   # panel killer removed the fallback taskbar. Heal once.
-  if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Wnck','3.0'); from gi.repository import Gtk, Wnck; import cairo" 2>>/tmp/mudif-shell.log; then
-    echo "$(date) installing shell deps python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo" >>/tmp/mudif-shell.log
+  if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Wnck','3.0'); from gi.repository import Gtk, Wnck; import cairo, gi._gi_cairo" 2>>/tmp/mudif-shell.log; then
+    echo "$(date) installing shell deps python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo python3-gi-cairo" >>/tmp/mudif-shell.log
     DEBIAN_FRONTEND=noninteractive apt-get update >>/tmp/mudif-shell.log 2>&1
-    DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo >>/tmp/mudif-shell.log 2>&1
+    DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo python3-gi-cairo >>/tmp/mudif-shell.log 2>&1
   fi
   for i in $(seq 1 120); do
     [ -S /tmp/.X11-unix/X6 ] && break; sleep 0.25
