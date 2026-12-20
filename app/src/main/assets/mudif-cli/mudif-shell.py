@@ -483,10 +483,9 @@ class Shell:
         win.set_keep_above(dock)
         if dock:
             win.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        screen = win.get_screen()
-        visual = screen.get_rgba_visual()
-        if visual is not None:
-            win.set_visual(visual)
+        # Opaque visual only: RGBA without a compositor renders
+        # card corners black (owner search photo 2026-12-20).
+        win.set_app_paintable(True)
         return win
     def _current_wallpaper(self):
         settings = "/root/.config/pcmanfm-qt/lxqt/settings.conf"
@@ -512,29 +511,42 @@ class Shell:
             if os.path.exists(path):
                 return path
         return None
-    def _paint_backdrop(self, win, x, y):
-        # No compositor: transparent RGBA corners render black.
-        # Always paint an opaque fallback, then the exact current
-        # wallpaper crop when it exists. Replacing the provider
-        # keeps the crop aligned while a card moves.
-        old = getattr(win, "_mudif_backdrop_provider", None)
-        if old is not None:
-            win.get_style_context().remove_provider(old)
+    def _backdrop_pixbuf(self):
         wp = self._current_wallpaper()
-        if wp:
-            css = ("window { background-color: #F4F2FF;"
-                   " background-image: url('file://%s');"
-                   " background-size: %dpx %dpx;"
-                   " background-position: -%dpx -%dpx;"
-                   " background-repeat: no-repeat; }"
-                   % (wp, self.W, self.H, x, y))
-        else:
-            css = "window { background-color: #F4F2FF; background-image: none; }"
-        prov = Gtk.CssProvider()
-        prov.load_from_data(css.encode())
-        win.get_style_context().add_provider(
-            prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-        win._mudif_backdrop_provider = prov
+        if not wp:
+            return None
+        key = (wp, self.W, self.H)
+        if getattr(self, "_backdrop_key", None) != key:
+            try:
+                self._backdrop_pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    wp, self.W, self.H, False)
+                self._backdrop_key = key
+            except Exception:
+                self._backdrop_pb = None
+                self._backdrop_key = key
+        return self._backdrop_pb
+    def _paint_backdrop(self, win, x, y):
+        # Draw the exact wallpaper crop with Cairo instead of Gtk
+        # CSS background-position: CSS crop left black triangles
+        # at the search card top corners on the owner phone.
+        # Opaque fallback first, no shadow, no RGBA, no X shape.
+        win._mudif_backdrop_xy = (int(x), int(y))
+        if not getattr(win, "_mudif_backdrop_hooked", False):
+            win._mudif_backdrop_hooked = True
+            def draw(widget, cr):
+                alloc = widget.get_allocation()
+                cr.set_source_rgb(244 / 255, 242 / 255, 1.0)
+                cr.rectangle(0, 0, alloc.width, alloc.height)
+                cr.fill()
+                pb = self._backdrop_pixbuf()
+                if pb is not None:
+                    bx, by = getattr(widget, "_mudif_backdrop_xy", (0, 0))
+                    Gdk.cairo_set_source_pixbuf(cr, pb, -bx, -by)
+                    cr.rectangle(0, 0, alloc.width, alloc.height)
+                    cr.fill()
+                return False
+            win.connect("draw", draw)
+        win.queue_draw()
     def build_column(self):
         col = self.window(dock=True)
         col.set_accept_focus(False)
@@ -553,18 +565,13 @@ class Shell:
         col.present()
         self.column = col
     def _shape_column(self, win, _alloc):
-        # No compositor in the guest X11: an RGBA window renders
-        # black. Shape the column to its cells so the wallpaper
-        # shows between icons, real transparency via X shape.
+        # No X shape: shaped RGBA areas render black without a
+        # compositor. Opaque Cairo backdrop crop fills the column.
         try:
-            region = cairo.Region()
-            for child in self._col_box.get_children():
-                a = child.get_allocation()
-                if a.width > 1 and a.height > 1:
-                    region.union(cairo.RectangleInt(a.x, a.y,
-                                                    a.width, a.height))
-            if not region.is_empty():
-                win.shape_combine_region(region)
+            gdk_win = win.get_window()
+            if gdk_win is not None:
+                gdk_win.shape_combine_region(None, 0, 0)
+            win.shape_combine_region(None)
         except Exception:
             pass
     def build_taskbar(self):
@@ -807,34 +814,15 @@ class Shell:
                 now.hour, now.minute, days[now.weekday()], now.day))
         return True
     def _shape_rounded(self, panel, w, h, radius=18):
-        # Owner p216 photo: black squares at the start card
-        # corners. Root: CSS border-radius only rounds the
-        # painted card; with no compositor the RGBA window's
-        # corner pixels render black. Shape the X window itself
-        # to a rounded rectangle (horizontal strips) so the
-        # wallpaper truly shows through the corners.
+        # Clear any X shape: shaped RGBA corners rendered black
+        # without a compositor. The opaque Cairo backdrop crop
+        # fills the rectangle, so rounded card corners show the
+        # exact wallpaper with no black and no shadow.
         try:
-            import math
-            region = cairo.Region()
-            for y in range(h):
-                if y < radius:
-                    dy = radius - y - 0.5
-                elif y >= h - radius:
-                    dy = y - (h - radius) + 0.5
-                else:
-                    dy = 0
-                inset = 0
-                if dy:
-                    inset = int(math.ceil(
-                        radius - math.sqrt(max(0.0, radius * radius - dy * dy))))
-                if w - 2 * inset > 0:
-                    region.union(cairo.RectangleInt(
-                        inset, y, w - 2 * inset, 1))
             gdk_win = panel.get_window()
             if gdk_win is not None:
-                gdk_win.shape_combine_region(region, 0, 0)
-            else:
-                panel.shape_combine_region(region)
+                gdk_win.shape_combine_region(None, 0, 0)
+            panel.shape_combine_region(None)
         except Exception:
             pass
     def _animate_panel(self, panel, w, h, final_y, final_x=None):

@@ -304,6 +304,21 @@ class EngineComponentsActivity : MudifActivity() {
         }
     }
 
+    private fun purposeAr(entry: EngineComponents.Entry): String = when {
+        entry.id == "dxvk" -> "يترجم DirectX 9 و10 و11 إلى Vulkan"
+        entry.id == "vkd3d-proton" -> "يترجم DirectX 12 إلى Vulkan"
+        entry.id == "fex" -> "يترجم برامج x86 وx86-64 إلى ARM64"
+        entry.id == "box64" -> "يترجم برامج x86-64 إلى ARM64"
+        entry.id == "wine" -> "طبقة تشغيل برامج Windows داخل مضيف"
+        entry.id == "proton" -> "طبقة ألعاب Windows من Valve، تحتاج بناء ARM64"
+        entry.id == "turnip" -> "درايفر Vulkan مفتوح لمعالجات Adreno"
+        entry.id == "panvk" -> "درايفر Vulkan تجريبي لمعالجات Mali"
+        entry.id == "gamescope" -> "مصغر دقة ورفع صورة FSR داخل الضيف"
+        entry.id == "mangohud" -> "عداد FPS وحرارة حقيقي فوق اللعبة"
+        entry.id == "fossilize" -> "حفظ خطوط Vulkan لتسريع الإقلاع"
+        else -> "درايفر Vulkan الأصلي من نظام الهاتف"
+    }
+
     private fun card(
         entry: EngineComponents.Entry,
         mgr: ComponentManager,
@@ -322,12 +337,14 @@ class EngineComponentsActivity : MudifActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        titles.addView(MudifGameUi.title(
-            this, "${entry.name} ${entry.version}", 18f
-        ))
-        titles.addView(MudifGameUi.body(this, entry.gpuRoute, 12.5f).apply {
-            setPadding(0, dp(3), 0, 0)
+        titles.addView(MudifGameUi.title(this, entry.name, 21f))
+        titles.addView(MudifGameUi.body(this, purposeAr(entry), 14f).apply {
+            setPadding(0, dp(5), 0, 0)
         })
+        titles.addView(MudifGameUi.body(
+            this, "الإصدار ${entry.version} · ${stateText(entry, mgr)}", 12.5f,
+            android.graphics.Color.parseColor("#C4B5FD")
+        ).apply { setPadding(0, dp(4), 0, 0) })
         head.addView(titles)
         head.addView(when (state) {
             EngineComponents.State.INSTALLED -> MudifGameUi.chip(
@@ -351,21 +368,18 @@ class EngineComponentsActivity : MudifActivity() {
         })
         card.addView(head)
 
-        val stats = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
-        }
-        stats.addView(MudifGameUi.statTile(
-            this, com.bolm.mudif.R.drawable.ic_g_code,
-            "الرخصة", entry.license
-        ))
-        stats.addView(MudifGameUi.statTile(
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_monitor,
+            "المسار", entry.gpuRoute
+        ).apply { setPadding(0, dp(14), 0, 0) })
+        card.addView(MudifGameUi.infoRow(
             this, com.bolm.mudif.R.drawable.ic_g_chip,
             "المعمارية", entry.arch
-        ).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-        })
-        card.addView(stats)
+        ))
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_shield,
+            "الرخصة", entry.license
+        ))
         if (entry.sizeBytes > 0) {
             val mb = entry.sizeBytes / 1024.0 / 1024.0
             val needMb = entry.requiredSpaceBytes / 1024.0 / 1024.0
@@ -396,8 +410,8 @@ class EngineComponentsActivity : MudifActivity() {
         }
 
         val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16), 0, 0)
         }
         if (entry.availability == EngineComponents.Availability.DOWNLOADABLE) {
             if (state != EngineComponents.State.INSTALLED) {
@@ -410,8 +424,8 @@ class EngineComponentsActivity : MudifActivity() {
                     MudifGameUi.ButtonKind.PRIMARY
                 ) { install(entry) }.apply {
                     isEnabled = systemReady && !busy
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f).apply {
-                        marginEnd = dp(8)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
                     }
                 })
             }
@@ -425,8 +439,8 @@ class EngineComponentsActivity : MudifActivity() {
                     MudifGameUi.ButtonKind.SECONDARY
                 ) { rollback(entry) }.apply {
                     isEnabled = !busy
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f).apply {
-                        marginEnd = dp(8)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
                     }
                 })
             }
@@ -436,8 +450,8 @@ class EngineComponentsActivity : MudifActivity() {
                     MudifGameUi.ButtonKind.DANGER
                 ) { confirmRemove(entry) }.apply {
                     isEnabled = !busy
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                        marginEnd = dp(8)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
                     }
                 })
             }
@@ -448,7 +462,7 @@ class EngineComponentsActivity : MudifActivity() {
         ) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.sourceUrl)))
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
         })
         card.addView(buttons)
         return card
