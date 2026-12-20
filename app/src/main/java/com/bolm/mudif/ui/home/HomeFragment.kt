@@ -28,6 +28,10 @@ class HomeFragment : Fragment() {
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
 
+    /** Bumped per stats load so a stale pre-install thread can
+     *  never overwrite the post-install numbers (rig p244). */
+    private var statsGeneration = 0
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -62,6 +66,7 @@ class HomeFragment : Fragment() {
                 InstallFlow.runDebianInstall(this) { ok, message ->
                     if (ok) {
                         refreshSystemCard()
+                        refreshStats()
                         openDesktop()
                     } else {
                         MudifDialog.info(
@@ -84,9 +89,19 @@ class HomeFragment : Fragment() {
                 com.bolm.mudif.ui.CardEntrance.play(card, com.bolm.mudif.ui.CardEntrance.staggerDelay(index))
             }
         }
-        // P19 Phase 2: the two stats that need I/O (catalog size, free
-        // storage) load off the main thread; the system stat is in
-        // refreshSystemCard.
+        refreshStats()
+    }
+
+    /**
+     * The two stats that need I/O (catalog size, free storage),
+     * off the main thread. Called on first view, on every resume
+     * and right after a system install: before the install the
+     * catalog count has no guest arch and storage is pre-image,
+     * so loading once in onViewCreated left Home stale (rig
+     * p244). The generation guard drops a slower older load.
+     */
+    private fun refreshStats() {
+        val generation = ++statsGeneration
         val appCtx = requireContext().applicationContext
         Thread {
             val freeGb = try {
@@ -95,15 +110,9 @@ class HomeFragment : Fragment() {
             } catch (e: Exception) {
                 -1.0
             }
-            activity?.runOnUiThread {
-                if (_binding == null) return@runOnUiThread
-                binding.statStorage.text = if (freeGb >= 0) "%.1f GB".format(Locale.US, freeGb) else "…"
-            }
             // Same live catalog and same ALL-card rule as the Store:
             // Linux programs only, fonts and Windows counted on
-            // their own cards. Counting the bundled catalog here
-            // left Home at the curated total while Store and Games
-            // showed the live Debian + Flathub total.
+            // their own cards.
             val count = try {
                 val arch = if (DebianSystem.isReady(appCtx)) {
                     try {
@@ -118,7 +127,11 @@ class HomeFragment : Fragment() {
                 0
             }
             activity?.runOnUiThread {
-                if (_binding == null) return@runOnUiThread
+                if (_binding == null || generation != statsGeneration) {
+                    return@runOnUiThread
+                }
+                binding.statStorage.text =
+                    if (freeGb >= 0) "%.1f GB".format(Locale.US, freeGb) else "…"
                 binding.statPrograms.text = if (count > 0) "$count" else "…"
             }
         }.start()
@@ -126,8 +139,13 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        // e.g. the system was installed from the Store tab -> status moves.
-        if (_binding != null) refreshSystemCard()
+        // e.g. the system was installed from the Store tab, or the
+        // user returns from the desktop after installing it here:
+        // status, program count and free storage all move.
+        if (_binding != null) {
+            refreshSystemCard()
+            refreshStats()
+        }
     }
 
     private fun refreshSystemCard() {
