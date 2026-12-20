@@ -209,10 +209,28 @@ class ViewerOverlay(private val context: Context) {
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
             setOnTouchListener { v, e ->
+                // Every pill button flashes purple while pressed
+                // (owner order), then restores: purple cell stays
+                // purple, sticky ALT/CTRL repaint via paintSticky.
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { hidePhoneIme(); pressAnim(v, true) }
-                    MotionEvent.ACTION_UP -> { pressAnim(v, false); v.performClick() }
-                    MotionEvent.ACTION_CANCEL -> pressAnim(v, false)
+                    MotionEvent.ACTION_DOWN -> {
+                        hidePhoneIme(); pressAnim(v, true); paintSticky()
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                            cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
+                        }
+                        setTextColor(0xFFFFFFFF.toInt())
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        pressAnim(v, false)
+                        if (!purple) { background = null; setTextColor(0xFF23233A.toInt()) }
+                        v.performClick(); paintSticky()
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        pressAnim(v, false)
+                        if (!purple) { background = null; setTextColor(0xFF23233A.toInt()) }
+                        paintSticky()
+                    }
                 }
                 true
             }
@@ -1131,12 +1149,12 @@ class ViewerOverlay(private val context: Context) {
             "FPS " + HudStats.formatFps(lastFps!!) else null
         val ramPart = readGuestRam()
         val (pct, tempTenths) = readBattery()
-        val batteryPart = if (pct >= 0) {
+        val batteryPart = if (pct > 0) {
             context.getString(R.string.ui_hud_battery) + " " + pct + "%"
         } else {
             context.getString(R.string.ui_hud_battery) + " …"
         }
-        val tempPart = if (tempTenths != Int.MIN_VALUE) {
+        val tempPart = if (tempTenths != Int.MIN_VALUE && tempTenths != 0) {
             // NOTE (F4): the degree sign renders detached at the line end
             // (bidi); LRI and RLI isolates were both tried and made the
             // layout worse, so the plain string stays. Cosmetic only.
