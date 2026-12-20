@@ -129,6 +129,22 @@
             app:cornerRadius="14dp" />
     </LinearLayout>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_legal_sources"
+        style="@style/Widget.Mudif.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="10dp"
+        android:text="مصادر ألعاب قانونية للتجربة"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        app:icon="@drawable/ic_g_gamepad"
+        app:iconGravity="textStart"
+        app:iconPadding="8dp"
+        app:cornerRadius="14dp" />
+
     <!-- Loading / empty / error state: icon, message, retry. -->
     <LinearLayout
         android:id="@+id/state_layout"

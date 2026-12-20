@@ -91,6 +91,13 @@ class GamesFragment : Fragment() {
                 android.content.Intent(requireContext(), PcGamesActivity::class.java)
             )
         }
+        binding.btnLegalSources.setOnClickListener {
+            startActivity(
+                android.content.Intent(
+                    requireContext(), LegalGamesActivity::class.java
+                )
+            )
+        }
         binding.btnStateRetry.setOnClickListener { loadGames() }
         updateSetupButton()
         loadGames()
