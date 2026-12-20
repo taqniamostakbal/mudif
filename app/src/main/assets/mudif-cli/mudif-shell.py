@@ -24,8 +24,40 @@ import cairo
 
 PURPLE = "#593BFE"
 PREFER = ["firefox-esr", "firefox", "chromium", "libreoffice-writer",
-          "libreoffice-startcenter", "vlc", "pcmanfm-qt", "qterminal",
-          "galculator", "okular", "geany"]
+          "vlc", "pcmanfm-qt", "qterminal",
+          "galculator", "org.kde.okular", "okular", "geany",
+          "ai.storyteller.craft-anything", "lxqt-config"]
+
+# Settings applets, session actions and chooser stubs are real
+# .desktop files but they are not programs for the column/start
+# grid (owner p205: grid showed Default Apps / Color Profiles /
+# Alternatives truncated in English). They stay reachable via
+# search (lxqt-runner) and the main Settings entry.
+HIDE_IDS = {
+    "libreoffice-startcenter", "libreoffice-xsltfilter",
+    "lxqt-hibernate", "lxqt-leave", "lxqt-lockscreen", "lxqt-logout",
+    "lxqt-reboot", "lxqt-shutdown", "lxqt-suspend", "lxqt-panel",
+    "panel-preferences", "panel-desktop-handler", "openbox",
+    "qterminal-drop", "debian-xterm", "debian-uxterm", "xterm",
+    "uxterm", "texdoctk", "xfce4-session-logout", "xfce4-run",
+    "xfce4-web-browser", "xfce4-file-manager", "xfce4-mail-reader",
+    "xfce4-terminal-emulator", "pcmanfm-qt-desktop-pref",
+    "thunar-bulk-rename", "gcr-prompter", "gcr-viewer",
+}
+HIDE_PREFIXES = ("lxqt-config-", "okularApplication_",
+                 "org.kde.kded", "org.kde.kiod", "org.kde.kwallet",
+                 "org.freedesktop.impl.portal")
+
+def hidden(app_id):
+    if app_id in HIDE_IDS or app_id.startswith(HIDE_PREFIXES):
+        return True
+    if app_id.endswith("-settings") and app_id != "mudif-settings":
+        return True
+    if app_id.endswith("-preferences"):
+        return True
+    if app_id.endswith("-config") and app_id != "lxqt-config":
+        return True
+    return False
 
 # Arabic labels (owner order): .desktop Name[ar] wins when present,
 # otherwise this map by desktop id, so the column/start grid never
@@ -49,6 +81,23 @@ AR_NAMES = {
     "pavucontrol-qt": "الصوت", "qps": "مراقب النظام",
     "lximage-qt": "عارض الصور", "lxqt-archiver": "الأرشيف",
     "com.github.lxqt.qterminal": "الطرفية",
+    "ai.storyteller.craft-anything": "كرافت",
+    "org.debian.galternatives": "البدائل",
+    "xfce4-mime-settings": "التطبيقات الافتراضية",
+    "xfce4-color-settings": "الألوان",
+    "org.kde.okular": "أوكولار", "R": "لغة R",
+    "btop": "مراقب النظام", "guvcview": "الكاميرا",
+    "lxqt-about": "حول النظام", "xfce4-about": "حول النظام",
+    "mudif-about": "حول مضيف", "mudif-launcher": "مشغّل مضيف",
+    "mudif-settings": "إعدادات مضيف", "notepad": "المفكرة",
+    "org.gnome.FileRoller": "الأرشيف",
+    "org.kde.ghostwriter": "الكاتب", "org.xfce.mousepad": "المفكرة",
+    "org.pulseaudio.pavucontrol": "الصوت",
+    "qlipper": "الحافظة", "system-config-printer": "الطابعة",
+    "thunar": "الملفات", "x11vnc": "مشاركة الشاشة",
+    "xtigervncviewer": "عارض VNC", "xfce4-appfinder": "باحث التطبيقات",
+    "display-im7.q16": "معالج الصور", "python3.13": "بايثون",
+    "kvantummanager": "المظاهر", "lxqt-config": "الإعدادات",
 }
 
 CSS = b"""
@@ -67,7 +116,10 @@ window { background: transparent; }
   border-radius: 14px; color: #475569; padding: 4px 14px; }
 .panel { background: rgba(255,255,255,0.98);
   border: 1px solid #E2E0F5; border-radius: 16px; }
-.cell-dark { color: #1E1B3A; font-size: 11px; font-weight: bold; }
+.cell-dark { color: #1E1B3A; font-size: 10px; font-weight: bold; }
+.cell { background: transparent; border: none; box-shadow: none;
+  padding: 2px; min-height: 0; min-width: 0; }
+.cell:hover { background: rgba(89,59,254,0.08); border-radius: 10px; }
 .title { color: #1E1B3A; font-size: 14px; font-weight: bold; }
 .clock { font-size: 11px; color: #1E1B3A; }
 .lang { font-size: 12px; color: #1E1B3A; }
@@ -106,9 +158,18 @@ def load_apps():
         a = parse_desktop(p)
         if a:
             apps.append(a)
+    apps = [a for a in apps if not hidden(a["id"])]
     apps.sort(key=lambda a: (PREFER.index(a["id"]) if a["id"] in PREFER else 99,
                              a["name"]))
-    return apps
+    # One entry per display name (p205: LibreOffice Writer and
+    # StartCenter both showed as ليبر أوفيس in column and pinned).
+    seen, out = set(), []
+    for a in apps:
+        if a["name"] in seen:
+            continue
+        seen.add(a["name"])
+        out.append(a)
+    return out
 
 _icon_cache = {}
 def icon_pixbuf(a, size):
@@ -182,15 +243,18 @@ def launch(a):
 def cell(a, icon_px, dark=False, on_click=None):
     btn = Gtk.Button()
     btn.set_relief(Gtk.ReliefStyle.NONE)
+    btn.get_style_context().add_class("cell")
+    btn.set_tooltip_text(a["name"])
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
     pix = icon_pixbuf(a, icon_px)
     img = Gtk.Image.new_from_pixbuf(pix) if pix is not None else Gtk.Image()
     img.set_size_request(icon_px, icon_px)
     box.pack_start(img, False, False, 0)
     lab = Gtk.Label(label=a["name"])
-    lab.set_line_wrap(False)
+    lab.set_line_wrap(True)
+    lab.set_lines(2)
     lab.set_ellipsize(3)  # Pango.EllipsizeMode.END
-    lab.set_max_width_chars(15)
+    lab.set_max_width_chars(13)
     lab.set_justify(Gtk.Justification.CENTER)
     lab.get_style_context().add_class("cell-dark" if dark else "col-label")
     box.pack_start(lab, False, False, 0)
@@ -216,10 +280,15 @@ class Shell:
         self.tick()
         GLib.timeout_add(1000, self._check_geometry)
     def geometry(self):
-        disp = Gdk.Display.get_default()
-        mon = disp.get_primary_monitor() or disp.get_monitor(0)
-        g = mon.get_geometry()
-        return g.width, g.height
+        try:
+            disp = Gdk.Display.get_default()
+            mon = disp.get_primary_monitor() or disp.get_monitor(0)
+            g = mon.get_geometry()
+            if g.width > 0 and g.height > 0:
+                return g.width, g.height
+        except Exception:
+            pass
+        return 1280, 720
     def _check_geometry(self):
         w, h = self.geometry()
         if (w, h) != (self.W, self.H):
@@ -343,10 +412,47 @@ class Shell:
                        lambda _b: launch({"exec": "lxqt-runner"}))
         center.pack_start(search, False, False, 0)
         lay.pack_start(center, True, False, 0)
+        # Tray (sample): bluetooth / volume / battery theme icons
+        # left of the clock. Volume opens the real mixer; the
+        # others are status only, no invented behaviour.
+        tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        tray.set_direction(Gtk.TextDirection.LTR)
+        theme = Gtk.IconTheme.get_default()
+        for names, tip, exe in (
+                (("bluetooth", "bluetooth-active", "bluetooth-symbolic",
+                  "bluetooth-active-symbolic"), "بلوتوث", None),
+                (("audio-volume-high", "audio-volume-medium",
+                  "multimedia-volume-control"), "الصوت", "pavucontrol-qt"),
+                (("battery-full", "battery-good", "battery"), "البطارية", None)):
+            pix = None
+            for n in names:
+                try:
+                    pix = theme.load_icon(n, 16, 0)
+                    break
+                except Exception:
+                    continue
+            if pix is None:
+                continue
+            if exe:
+                b = Gtk.Button()
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                b.set_image(Gtk.Image.new_from_pixbuf(pix))
+                b.set_tooltip_text(tip)
+                b.connect("clicked",
+                          lambda _b, e=exe: launch({"exec": e}))
+                tray.pack_start(b, False, False, 0)
+            else:
+                img = Gtk.Image.new_from_pixbuf(pix)
+                img.set_tooltip_text(tip)
+                tray.pack_start(img, False, False, 0)
         self.clock = Gtk.Label()
         self.clock.get_style_context().add_class("clock")
         self.clock.set_justify(Gtk.Justification.CENTER)
-        lay.pack_end(self.clock, False, False, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        right.set_direction(Gtk.TextDirection.LTR)
+        right.pack_start(tray, False, False, 0)
+        right.pack_start(self.clock, False, False, 0)
+        lay.pack_end(right, False, False, 0)
         bar.add(lay)
         bar.set_gravity(Gdk.Gravity.STATIC)
         bar.set_resizable(False)
@@ -401,10 +507,14 @@ class Shell:
         title2.get_style_context().add_class("title")
         title2.set_xalign(1.0)
         lay.pack_start(title2, False, False, 0)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        for a in (self.apps[12:16] or self.apps[:4]):
-            row.pack_start(cell(a, 16, dark=True,
-                                on_click=self.toggle_start), False, False, 0)
+        # Recommended as an equal grid so every label has the same
+        # width and stays visible (p205: labels below scroll fold).
+        row = Gtk.Grid()
+        row.set_column_spacing(4)
+        row.set_column_homogeneous(True)
+        for i, a in enumerate(self.apps[12:16] or self.apps[:4]):
+            row.attach(cell(a, 18, dark=True,
+                            on_click=self.toggle_start), i, 0, 1, 1)
         lay.pack_start(row, False, False, 0)
         # Footer FIXED at panel bottom (p204 rig: it never showed,
         # the body preferred height pushed it out of the fixed
@@ -445,10 +555,10 @@ class Shell:
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
         w = min(560, self.W - 24)
-        # Fixed height above taskbar (48) + pill (~52): preferred
-        # size underestimated the panel and the footer hid behind
-        # the pill on p203 rig. Footer is last in lay, always in.
-        h = min(440, max(280, self.H - 140))
+        # Panel sits above taskbar (48) + pill (~52) and is tall
+        # enough that pinned + recommended labels fit without
+        # scrolling in landscape (p205 fold defect).
+        h = min(440, max(300, self.H - 136))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
