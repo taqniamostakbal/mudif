@@ -15,7 +15,7 @@ Real installed programs only: parsed from
 /usr/share/applications/*.desktop (NoDisplay skipped), real
 icons via the icon theme / Icon path, launched by their Exec.
 """
-import os, re, subprocess, sys, glob, datetime
+import os, re, subprocess, sys, glob, datetime, fcntl
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -123,6 +123,17 @@ window { background: transparent; }
 .title { color: #1E1B3A; font-size: 14px; font-weight: bold; }
 .clock { font-size: 11px; color: #1E1B3A; }
 .lang { font-size: 12px; color: #1E1B3A; }
+.search-entry { background: #F1F0FA; border: 2px solid #593BFE;
+  border-radius: 16px; color: #1E1B3A; padding: 8px 14px;
+  font-size: 14px; }
+.search-entry placeholder { color: #64748B; opacity: 1; }
+.search-row { background: transparent; border: none; box-shadow: none;
+  padding: 6px 10px; border-radius: 12px; }
+.search-row:hover, .search-row:focus { background: rgba(89,59,254,0.12); }
+.tray-btn { background: transparent; border: none; box-shadow: none;
+  padding: 3px; border-radius: 8px; }
+.tray-btn:hover { background: rgba(89,59,254,0.12); }
+.tray-btn:active { background: #593BFE; }
 """
 
 def parse_desktop(path):
@@ -274,9 +285,12 @@ class Shell:
     def __init__(self):
         self.apps = load_apps()
         self.start = None
+        self.search_panel = None
         self.column = None
         self.bar = None
         self.clock = None
+        self._pending_geometry = None
+        self._pending_count = 0
         self.W, self.H = self.geometry()
         self.build_column()
         self.build_taskbar()
@@ -294,18 +308,45 @@ class Shell:
             pass
         return 1280, 720
     def _check_geometry(self):
+        # Flicker root: viewer RandR can report transient sizes
+        # while attaching/rotating. Destroying and rebuilding the
+        # column+bar on every 1s sample made the shell vanish and
+        # reappear. Require the same new geometry twice, ignore
+        # tiny jitter, and move/resize existing windows in place
+        # for same-orientation changes instead of rebuilding.
         w, h = self.geometry()
-        if (w, h) != (self.W, self.H):
-            self.W, self.H = w, h
-            if self.start is not None:
-                self.start.destroy()
-                self.start = None
+        if abs(w - self.W) <= 4 and abs(h - self.H) <= 4:
+            self._pending_geometry = None
+            self._pending_count = 0
+            return True
+        if (w, h) == self._pending_geometry:
+            self._pending_count += 1
+        else:
+            self._pending_geometry = (w, h)
+            self._pending_count = 1
+            return True
+        if self._pending_count < 2:
+            return True
+        old_landscape = self.W >= self.H
+        self.W, self.H = w, h
+        self._pending_geometry = None
+        self._pending_count = 0
+        self.close_start()
+        self.close_search()
+        if old_landscape != (w >= h):
             for win in (self.column, self.bar):
                 if win is not None:
                     win.destroy()
             self.build_column()
             self.build_taskbar()
-            self.tick()
+        else:
+            if self.column is not None:
+                self.column.resize(92, self.H - 52)
+                self.column.move(self.W - 96, 0)
+            if self.bar is not None:
+                self.bar.resize(self.W, 48)
+                self.bar.move(0, self.H - 48)
+        self.tick()
         return True
     def window(self, dock=False):
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -414,23 +455,23 @@ class Shell:
         search.get_style_context().add_class("search")
         search.set_size_request(110 if self.W >= 700 else 76, 32)
         def do_task_search(_b):
-            self.close_start()
-            launch({"exec": "lxqt-runner"})
+            self.toggle_search()
         search.connect("clicked", do_task_search)
         center.pack_start(search, False, False, 0)
         lay.pack_start(center, True, False, 0)
-        # Tray (sample): bluetooth / volume / battery theme icons
-        # left of the clock. Volume opens the real mixer; the
-        # others are status only, no invented behaviour.
+        # Tray: every icon is a real button. Bluetooth asks the
+        # Android side for its native scan/pair/connect menu via
+        # the shared /tmp request file; volume opens the mixer;
+        # battery opens LXQt settings. No dead status icons.
         tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         tray.set_direction(Gtk.TextDirection.LTR)
         theme = Gtk.IconTheme.get_default()
         for names, tip, exe in (
                 (("bluetooth", "bluetooth-active", "bluetooth-symbolic",
-                  "bluetooth-active-symbolic"), "بلوتوث", None),
+                  "bluetooth-active-symbolic"), "بلوتوث", "bluetooth"),
                 (("audio-volume-high", "audio-volume-medium",
                   "multimedia-volume-control"), "الصوت", "pavucontrol-qt"),
-                (("battery-full", "battery-good", "battery"), "البطارية", None)):
+                (("battery-full", "battery-good", "battery"), "البطارية", "lxqt-config")):
             pix = None
             for n in names:
                 try:
@@ -440,20 +481,20 @@ class Shell:
                     continue
             if pix is None:
                 continue
-            if exe:
-                b = Gtk.Button()
-                b.set_relief(Gtk.ReliefStyle.NONE)
-                b.set_image(Gtk.Image.new_from_pixbuf(pix))
-                b.set_tooltip_text(tip)
-                def tray_clicked(_b, e=exe):
+            b = Gtk.Button()
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_style_context().add_class("tray-btn")
+            b.set_image(Gtk.Image.new_from_pixbuf(pix))
+            b.set_tooltip_text(tip)
+            def tray_clicked(_b, e=exe):
+                if e == "bluetooth":
+                    self.request_bluetooth()
+                else:
                     self.close_start()
+                    self.close_search()
                     launch({"exec": e})
-                b.connect("clicked", tray_clicked)
-                tray.pack_start(b, False, False, 0)
-            else:
-                img = Gtk.Image.new_from_pixbuf(pix)
-                img.set_tooltip_text(tip)
-                tray.pack_start(img, False, False, 0)
+            b.connect("clicked", tray_clicked)
+            tray.pack_start(b, False, False, 0)
         self.clock = Gtk.Label()
         self.clock.get_style_context().add_class("clock")
         self.clock.set_justify(Gtk.Justification.CENTER)
@@ -478,6 +519,133 @@ class Shell:
             self.clock.set_text("%02d:%02d\n%s %d" % (
                 now.hour, now.minute, days[now.weekday()], now.day))
         return True
+    def _animate_panel(self, panel, w, h, final_y):
+        # Professional rise+fade: start 18px low and transparent,
+        # settle above the taskbar/pill in ~180ms. No compositor
+        # needed; Gtk opacity + move are real X11 operations.
+        panel.set_opacity(0.0)
+        panel.show_all()
+        panel.resize(w, h)
+        x = (self.W - w) // 2
+        panel.move(x, final_y + 18)
+        panel.present()
+        state = {"step": 0}
+        def frame():
+            state["step"] += 1
+            t = min(1.0, state["step"] / 9.0)
+            ease = 1 - (1 - t) * (1 - t)
+            try:
+                panel.set_opacity(ease)
+                panel.move(x, int(final_y + 18 * (1 - ease)))
+            except Exception:
+                return False
+            return t < 1.0
+        GLib.timeout_add(20, frame)
+
+    def close_search(self):
+        if self.search_panel is not None:
+            self.search_panel.destroy()
+            self.search_panel = None
+
+    def toggle_search(self):
+        if self.search_panel is not None:
+            self.close_search()
+            return
+        self.close_start()
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        for setter, value in ((lay.set_margin_start, 16),
+                              (lay.set_margin_end, 16),
+                              (lay.set_margin_top, 14),
+                              (lay.set_margin_bottom, 12)):
+            setter(value)
+        entry = Gtk.Entry()
+        entry.get_style_context().add_class("search-entry")
+        entry.set_placeholder_text("ابحث في البرامج المثبتة...")
+        entry.set_size_request(-1, 40)
+        lay.pack_start(entry, False, False, 0)
+        results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_kinetic_scrolling(False)
+        scroll.set_capture_button_press(False)
+        scroll.add(results)
+        lay.pack_start(scroll, True, True, 0)
+        hint = Gtk.Label(label="Enter للتشغيل  •  Esc للإغلاق")
+        hint.get_style_context().add_class("clock")
+        lay.pack_start(hint, False, False, 0)
+        panel.add(lay)
+        shown = []
+        def refill(_entry=None):
+            for child in list(results.get_children()):
+                results.remove(child)
+            needle = entry.get_text().strip().lower()
+            shown.clear()
+            for a in self.apps:
+                hay = (a["name"] + " " + a["id"]).lower()
+                if needle and needle not in hay:
+                    continue
+                shown.append(a)
+                if len(shown) >= 8:
+                    break
+            if not shown:
+                lab = Gtk.Label(label="لا توجد نتائج")
+                lab.get_style_context().add_class("title")
+                results.pack_start(lab, False, False, 0)
+            for a in shown:
+                row = Gtk.Button()
+                row.set_relief(Gtk.ReliefStyle.NONE)
+                row.get_style_context().add_class("search-row")
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                box.set_direction(Gtk.TextDirection.LTR)
+                pix = icon_pixbuf(a, 28)
+                if pix is not None:
+                    box.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+                lab = Gtk.Label(label=a["name"])
+                lab.get_style_context().add_class("title")
+                lab.set_xalign(0)
+                box.pack_start(lab, True, True, 0)
+                row.add(box)
+                def clicked(_b, a=a):
+                    self.close_search()
+                    launch(a)
+                row.connect("clicked", clicked)
+                results.pack_start(row, False, False, 0)
+            results.show_all()
+        def activate(_entry):
+            if shown:
+                app = shown[0]
+                self.close_search()
+                launch(app)
+        def key_press(_w, event):
+            if event.keyval == Gdk.KEY_Escape:
+                self.close_search()
+                return True
+            return False
+        entry.connect("changed", refill)
+        entry.connect("activate", activate)
+        panel.connect("key-press-event", key_press)
+        refill()
+        w = min(520, self.W - 24)
+        h = min(430, max(300, self.H - 130))
+        self.search_panel = panel
+        self._animate_panel(panel, w, h, max(4, self.H - 116 - h))
+        entry.grab_focus()
+
+    def request_bluetooth(self):
+        # Guest cannot reach Android Bluetooth. Write one request
+        # into the shared /tmp bind; ViewerOverlay polls it and
+        # opens the real native Bluetooth menu (scan/pair/connect).
+        self.close_start()
+        self.close_search()
+        try:
+            with open("/tmp/mudif-bluetooth.request", "w") as f:
+                f.write("open\n")
+        except OSError:
+            pass
+
     def close_start(self):
         # Any launch (column, pinned, search, tray, grid) closes
         # the start menu; p206 rig: column Files opened BEHIND a
@@ -501,8 +669,7 @@ class Shell:
         search.get_style_context().add_class("search")
         search.set_size_request(-1, 30)
         def do_search(_b):
-            launch({"exec": "lxqt-runner"})
-            self.close_start()
+            self.toggle_search()
         search.connect("clicked", do_search)
         lay.pack_start(search, False, False, 0)
         title = Gtk.Label(label="مثبتة")
@@ -583,13 +750,20 @@ class Shell:
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
-        panel.show_all()
-        panel.resize(w, h)
-        panel.move((self.W - w) // 2, max(4, self.H - 116 - h))
-        panel.present()
         self.start = panel
+        self._animate_panel(panel, w, h, max(4, self.H - 116 - h))
 
+_lock_file = None
 def main():
+    # One shell only: a second supervisor launch must exit at
+    # once instead of stacking duplicate column/bar windows that
+    # flicker against each other.
+    global _lock_file
+    _lock_file = open("/tmp/mudif-shell.lock", "w")
+    try:
+        fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
     provider = Gtk.CssProvider()
     provider.load_from_data(CSS)
     Gtk.StyleContext.add_provider_for_screen(
