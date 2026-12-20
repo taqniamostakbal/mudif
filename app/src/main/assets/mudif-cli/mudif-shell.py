@@ -541,6 +541,12 @@ class Shell:
             body.pack_start(child, False, False, 0)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # p207 cold rig: grid cells inside this scroll never got
+        # the tap (column/pinned outside it worked). Kinetic
+        # scrolling captures touch button-press; disable it and
+        # the capture so cells receive clicked like the column.
+        scroll.set_kinetic_scrolling(False)
+        scroll.set_capture_button_press(False)
         scroll.add(body)
         lay.pack_start(scroll, True, True, 0)
         lay.pack_start(Gtk.Separator(
