@@ -86,6 +86,11 @@ class GamesFragment : Fragment() {
                 android.content.Intent(requireContext(), EngineComponentsActivity::class.java)
             )
         }
+        binding.btnImportPcGame.setOnClickListener {
+            startActivity(
+                android.content.Intent(requireContext(), PcGamesActivity::class.java)
+            )
+        }
         updateSetupButton()
         loadGames()
     }
