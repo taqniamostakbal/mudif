@@ -308,7 +308,7 @@ jobs:
             libvulkan-dev libgl1-mesa-dev libegl1-mesa-dev \
             libasound2-dev libpulse-dev libudev-dev libsdl2-dev \
             libgnutls28-dev libkrb5-dev libcups2-dev libdbus-1-dev \
-            libusb-1.0-0-dev libpcap-dev libv4l-dev \
+            libusb-1.0-0-dev libpcap-dev libv4l-dev llvm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libjpeg-dev libpng-dev libtiff-dev libmpg123-dev \
             libopenal-dev libldap2-dev libgphoto2-dev libsane-dev \
@@ -367,6 +367,14 @@ jobs:
           # stripped by the mingw linker already.
           find "$root/bin" "$root/lib/wine/aarch64-unix" -type f \
             -exec sh -c 'file "$1" | grep -q ELF && strip --strip-unneeded "$1" || true' _ {} \; || true
+          # Future assets only (published wine-11.0 hash is untouched):
+          # drop build-time material and strip PE DLLs. Runtime DLLs,
+          # programs, fonts and .nls/.inf data stay.
+          rm -rf "$root/include" "$root/share/man"
+          find "$root" -type f \( -name '*.a' -o -name '*.def' \) -delete
+          find "$root/lib/wine" -type f -name '*.dll' \
+            -exec sh -c 'llvm-strip --strip-unneeded "$1" 2>/dev/null || true' _ {} \;
+          du -sh "$root"
           cp wine/LICENSE "$root/LICENSE" 2>/dev/null || cp wine/COPYING.LIB "$root/LICENSE"
           {
             echo "component=wine"
@@ -414,7 +422,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             git meson ninja-build pkg-config ccache bison flex file \
             python3-mako python3-yaml python3-packaging \
-            llvm-18-dev clang-18 libclang-18-dev libclc-18-dev \
+            llvm-18 llvm-18-dev clang-18 libclang-18-dev libclc-18-dev \
             libllvmspirvlib-18-dev spirv-headers libffi-dev libunwind-dev \
             libdrm-dev libexpat1-dev libelf-dev zlib1g-dev libzstd-dev \
             libx11-dev libxext-dev libxcb1-dev libxcb-dri3-dev \
@@ -440,10 +448,16 @@ jobs:
       # RootfsManager already expects a glibc Turnip ICD talking to
       # /dev/kgsl-3d0, so freedreno is built with the kgsl kmd.
       # PanVK needs the panfrost precomp compiler (upstream docs).
-      - name: Build Mesa Turnip + PanVK (glibc ARM64)
+      - name: Configure Mesa Turnip + PanVK (glibc ARM64)
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
           export CC="ccache gcc" CXX="ccache g++"
+          # Ubuntu versioned LLVM packages do not guarantee an
+          # unversioned llvm-config on PATH; Mesa's llvm/clang/libclc
+          # dependency lookup needs the exact 18 toolchain named.
+          export LLVM_CONFIG=/usr/bin/llvm-config-18
+          "$LLVM_CONFIG" --version
+          clang-18 --version
           meson setup mesa-build mesa \
             --prefix=/opt/mudif-engine/mesa/26.3.2 \
             -Dbuildtype=release \
@@ -464,7 +478,23 @@ jobs:
             -Dvalgrind=disabled \
             -Dbuild-tests=false \
             -Dtools=panfrost \
-            -Dinstall-precomp-compiler=true
+            -Dinstall-precomp-compiler=true 2>&1 | tee /tmp/mesa-setup.log
+          test "${PIPESTATUS[0]}" = 0
+
+      - name: Upload Mesa configure log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-configure-log
+          path: |
+            /tmp/mesa-setup.log
+            mesa-build/meson-logs/meson-log.txt
+          if-no-files-found: ignore
+
+      - name: Build Mesa Turnip + PanVK (glibc ARM64)
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export LLVM_CONFIG=/usr/bin/llvm-config-18
           meson compile -C mesa-build
           DESTDIR="$RUNNER_TEMP/stage" meson install -C mesa-build
           find "$RUNNER_TEMP/stage" -name 'libvulkan_*.so' -o -name '*_icd*.json' | sort

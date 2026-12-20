@@ -131,14 +131,14 @@ class ComponentManagerTest {
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message!!.startsWith("untrusted-source"))
         }
-        val fex = EngineComponents.manifest.first { it.id == "fex" }
+        val turnip = EngineComponents.manifest.first { it.id == "turnip" }
         try {
-            mgr.install(fex)
+            mgr.install(turnip)
             fail("expected not-downloadable rejection")
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message!!.startsWith("not-downloadable"))
         }
-        assertEquals(EngineComponents.State.SOURCE_REQUIRED, mgr.state(fex))
+        assertEquals(EngineComponents.State.SOURCE_REQUIRED, mgr.state(turnip))
     }
 
     @Test fun `manifest pins are complete and honest`() {
@@ -212,6 +212,76 @@ class ComponentManagerTest {
             installed.environment["WINEDLLOVERRIDES"]
         )
         assertEquals("/opt/mudif-engine/dxvk/2.7.1", installed.environment["MUDIF_DXVK_DIR"])
+    }
+
+    @Test fun `stage2 pins match published assets and mesa stays source required`() {
+        val byId = EngineComponents.manifest.associateBy { it.id }
+        assertEquals(5752962L, byId.getValue("fex").sizeBytes)
+        assertEquals(
+            "faf9b12c4cc27ffb686f78387ffa0c0a4f82a4e48a521309470137733e752965",
+            byId.getValue("fex").sha256
+        )
+        assertTrue("bin/FEX" in byId.getValue("fex").requiredFiles)
+        assertEquals(9098412L, byId.getValue("box64").sizeBytes)
+        assertEquals(
+            "f538b6e3f8bd22b643e8fbc9bf4033a804e06ac54595d18a7f9c51fdce4d4357",
+            byId.getValue("box64").sha256
+        )
+        assertTrue("bin/box64" in byId.getValue("box64").requiredFiles)
+        assertEquals(473952020L, byId.getValue("wine").sizeBytes)
+        assertEquals(
+            "b26d503c9e032f9f6fa481b98a2947b7386f53d19bc1f7ff6f1b8039e7772bb8",
+            byId.getValue("wine").sha256
+        )
+        assertTrue(byId.getValue("wine").noteAr.contains("474 MB"))
+        for (id in listOf("fex", "box64", "wine")) {
+            assertEquals(
+                EngineComponents.Availability.DOWNLOADABLE,
+                byId.getValue(id).availability
+            )
+            assertTrue(
+                byId.getValue(id).downloadUrl!!.startsWith(
+                    "https://github.com/taqniamostakbal/mudif/releases/download/" +
+                        "mudif-engine-components/"
+                )
+            )
+        }
+        for (id in listOf("turnip", "panvk")) {
+            assertEquals(
+                EngineComponents.Availability.SOURCE_BUILD_REQUIRED,
+                byId.getValue(id).availability
+            )
+            assertNull(byId.getValue(id).downloadUrl)
+        }
+    }
+
+    @Test fun `tar extraction keeps executable bits and safe symlinks`() {
+        val root = tmp.newFolder("root-exec")
+        val archive = tmp.newFile("exec.tar.gz")
+        ProcessBuilder(
+            "sh", "-c",
+            "d=\$(mktemp -d); mkdir -p \$d/pkg/bin; " +
+                "printf '#!/bin/sh\n' > \$d/pkg/bin/tool; chmod 755 \$d/pkg/bin/tool; " +
+                "ln -s tool \$d/pkg/bin/tool-link; " +
+                "tar -czf " + archive.absolutePath + " -C \$d pkg"
+        ).redirectErrorStream(true).start().waitFor()
+        val e = EngineComponents.Entry(
+            id = "fex", name = "FEX", version = "test", license = "MIT",
+            arch = "test", gpuRoute = "test",
+            availability = EngineComponents.Availability.DOWNLOADABLE,
+            sourceUrl = "https://github.com/FEX-Emu/FEX",
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/x/fex.tar.gz",
+            sha256 = ComponentManager.sha256(archive), sizeBytes = archive.length(),
+            archiveKind = EngineComponents.ArchiveKind.TAR_GZ,
+            requiredFiles = listOf("bin/tool")
+        )
+        manager(root, archive).install(e)
+        assertTrue(File(root, "fex/test/bin/tool").canExecute())
+        assertTrue(
+            java.nio.file.Files.isSymbolicLink(
+                File(root, "fex/test/bin/tool-link").toPath()
+            )
+        )
     }
 
     @Test fun `installed guest paths come from disk only`() {
