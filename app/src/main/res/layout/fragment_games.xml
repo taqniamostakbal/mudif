@@ -61,6 +61,17 @@
         android:text="@string/games_setup_station"
         android:textSize="16sp" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_engine_components"
+        style="@style/Widget.Mudif.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="12dp"
+        android:text="@string/games_engine_components"
+        android:textSize="16sp" />
+
     <TextView
         android:id="@+id/empty_state"
         android:layout_width="match_parent"
