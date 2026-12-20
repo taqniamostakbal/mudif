@@ -484,7 +484,14 @@ class Shell:
             b = Gtk.Button()
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.get_style_context().add_class("tray-btn")
-            b.set_image(Gtk.Image.new_from_pixbuf(pix))
+            img = Gtk.Image.new_from_pixbuf(pix)
+            img.set_halign(Gtk.Align.CENTER)
+            img.set_valign(Gtk.Align.CENTER)
+            b.set_image(img)
+            # p216: finger-size tray target with the glyph centred
+            # in it; the natural 22px button made bluetooth a
+            # hit-or-miss tap beside the glyph.
+            b.set_size_request(36, 36)
             b.set_tooltip_text(tip)
             def tray_clicked(_b, e=exe):
                 if e == "bluetooth":
@@ -561,9 +568,18 @@ class Shell:
                               (lay.set_margin_top, 14),
                               (lay.set_margin_bottom, 12)):
             setter(value)
+        # p216: the GtkEntry placeholder did not render on the
+        # rig (focused RTL entry, empty box), so the search
+        # purpose is a real visible label, not placeholder-only.
+        search_title = Gtk.Label(label="ابحث في البرامج المثبتة")
+        search_title.get_style_context().add_class("title")
+        search_title.set_direction(Gtk.TextDirection.RTL)
+        search_title.set_xalign(0.0)
+        lay.pack_start(search_title, False, False, 0)
         entry = Gtk.Entry()
+        entry.set_direction(Gtk.TextDirection.RTL)
         entry.get_style_context().add_class("search-entry")
-        entry.set_placeholder_text("ابحث في البرامج المثبتة...")
+        entry.set_placeholder_text("اكتب اسم البرنامج...")
         entry.set_size_request(-1, 40)
         lay.pack_start(entry, False, False, 0)
         results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
