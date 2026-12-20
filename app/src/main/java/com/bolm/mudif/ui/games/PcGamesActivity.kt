@@ -32,6 +32,7 @@ import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.engine.LightEngine
 import com.bolm.mudif.engine.MudifCore
 import com.bolm.mudif.engine.PcGameLibrary
+import com.bolm.mudif.engine.PcStoreAdapters
 import com.bolm.mudif.engine.TerminalSession
 import com.bolm.mudif.ui.MudifActivity
 import com.bolm.mudif.ui.MudifDialog
@@ -70,6 +71,19 @@ class PcGamesActivity : MudifActivity() {
     private fun components(): Map<String, String> =
         ComponentManager(File(DebianSystem.debianRootfsDir(this), "opt/mudif-engine"))
             .installedGuestPaths()
+
+    /**
+     * Real guest capability probe: gamescope/MangoHud/Fossilize/
+     * store-tool binaries actually present as ARM64 in the
+     * rootfs, /dev/ntsync, kernel version, and the sync backends
+     * compiled into the installed wineserver. Nothing is claimed
+     * from a component name alone.
+     */
+    private fun probes(installed: Map<String, String>): PcStoreAdapters.Probes =
+        PcStoreAdapters.probe(
+            DebianSystem.debianRootfsDir(this),
+            wineGuestDir = installed["wine"]
+        )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -966,8 +980,7 @@ class PcGamesActivity : MudifActivity() {
             game.guestLog.trimStart('/')
         )
         val text = if (logFile.isFile) {
-            logFile.readLines().takeLast(60).joinToString("\n")
-                .ifBlank { "السجل فارغ." }
+            PcStoreAdapters.tailLog(logFile).ifBlank { "السجل فارغ." }
         } else {
             "ما كاينش سجل بعد. شغل اللعبة أولا."
         }
@@ -1114,7 +1127,7 @@ class PcGamesActivity : MudifActivity() {
             refreshHz = display?.refreshRate?.toInt() ?: 60,
             thermalStatus = thermal,
             batteryTempC = if (tempTenths == Int.MIN_VALUE) null else tempTenths / 10.0,
-            gamescopeInstalled = !components()["gamescope"].isNullOrBlank()
+            gamescopeInstalled = probes(components()).gamescopeInstalled
         )
     }
 
@@ -1371,10 +1384,15 @@ class PcGamesActivity : MudifActivity() {
             }.start()
         }
         val nativeOverlay = runCatching { stageNativeOverlay(tunedGame) }.getOrNull()
+        val profile = PcStoreAdapters.loadProfile(
+            File(gamesRoot(), tunedGame.dirName)
+        )
         val command = PcGameLibrary.launchCommand(
             tunedGame, installed, gpu, Build.MODEL ?: "android",
             capability.ramMb, capability, nativeOverlay,
-            memoryPlan = gate.memory
+            memoryPlan = gate.memory,
+            probes = probes(installed),
+            profile = profile
         )
         // Touch pad only for a detected game, never for an
         // ordinary program. Mapping edits persist per game.

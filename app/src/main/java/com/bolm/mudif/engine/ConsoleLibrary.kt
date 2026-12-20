@@ -40,6 +40,12 @@ object ConsoleLibrary {
             "ARM64 تجريبي، CPU ثقيل بزاف", true, true,
             "https://github.com/RPCS3.png?size=256"
         ),
+        PSP(
+            "PlayStation Portable", "PPSSPP", "GPL-2.0-or-later",
+            "نسخة ARM64 رسمية مثبتة بالهاش، التشغيل غير مثبت بعد",
+            false, false,
+            "https://github.com/hrydgard.png?size=256"
+        ),
         PS4(
             "PlayStation 4", "shadPS4", "GPL-2.0",
             "لا نسخة Android رسمية، غير موعود على Nova 9/A07",
@@ -87,6 +93,7 @@ object ConsoleLibrary {
     fun extensionsFor(platform: Platform): Set<String> = when (platform) {
         Platform.PS1 -> setOf("iso", "bin", "cue", "chd", "pbp")
         Platform.PS2 -> setOf("iso", "chd", "cso", "zso")
+        Platform.PSP -> setOf("iso", "cso", "pbp", "elf")
         Platform.PS3 -> setOf("iso", "pkg")
         Platform.PS4 -> setOf("pkg")
         Platform.XBOX -> setOf("iso", "xiso")

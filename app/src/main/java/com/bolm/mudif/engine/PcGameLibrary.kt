@@ -410,7 +410,9 @@ object PcGameLibrary {
         ramMb: Int,
         capability: GamePerformance.Capability? = null,
         nativeOverlayGuestDir: String? = null,
-        memoryPlan: CompatibilityGate.MemoryPlan? = null
+        memoryPlan: CompatibilityGate.MemoryPlan? = null,
+        probes: PcStoreAdapters.Probes = PcStoreAdapters.Probes(),
+        profile: PcStoreAdapters.GameProfile = PcStoreAdapters.GameProfile.DEFAULT
     ): String {
         val plan = LightEngine.plan(
             binary = LightEngine.BinaryProfile(
@@ -441,7 +443,8 @@ object PcGameLibrary {
         val cap = capability ?: GamePerformance.Capability(
             gpuFamily = gpu, gpuModel = gpuModel, ramMb = ramMb,
             cores = 0, refreshHz = 60,
-            gamescopeInstalled = !installed["gamescope"].isNullOrBlank()
+            gamescopeInstalled = probes.gamescopeInstalled ||
+                !installed["gamescope"].isNullOrBlank()
         )
         val mode = runCatching { GamePerformance.Mode.valueOf(game.perfMode) }
             .getOrDefault(GamePerformance.Mode.AUTO)
@@ -468,7 +471,37 @@ object PcGameLibrary {
         env["VKD3D_SHADER_CACHE_PATH"] = "$cache/vkd3d"
         env["FEX_APP_DATA_LOCATION"] = "$cache/fex"
         env["BOX64_DYNACACHE_FOLDER"] = "$cache/box64"
-        env["WINEESYNC"] = "1"
+        // Sync env only for a backend the probe proved: upstream
+        // Wine 11 has no esync/fsync, Proton backends need their
+        // marker in wineserver, ntsync needs /dev/ntsync. A dead
+        // WINEESYNC=1 claim is never emitted.
+        val sync = PcStoreAdapters.syncDecision(probes, profile.sync)
+        env.putAll(sync.env)
+        // HUD: DXVK_HUD is read by DXVK itself; MangoHud only
+        // when its real ARM64 binary was probed in the guest.
+        when (profile.hud) {
+            "dxvk" -> if (!installed["dxvk"].isNullOrBlank()) {
+                env["DXVK_HUD"] = "fps,frametimes,devinfo"
+            } else {
+                env["MUDIF_HUD_UNAVAILABLE"] = "dxvk-not-installed"
+            }
+            "mangohud" -> if (probes.mangohud != null) {
+                env["MANGOHUD"] = "1"
+                env["MANGOHUD_CONFIG"] = "fps,frametime,ram"
+            } else {
+                env["MUDIF_HUD_UNAVAILABLE"] = "mangohud-not-installed"
+            }
+        }
+        // Fossilize capture only with its real Vulkan layer present.
+        val fossilizeOn = profile.fossilize && probes.fossilizeLayer != null
+        if (fossilizeOn) {
+            env["FOSSILIZE_DUMP_PATH"] = "$cache/fossilize"
+            env["MUDIF_FOSSILIZE_LAYER"] = probes.fossilizeLayer!!
+        } else if (profile.fossilize) {
+            env["MUDIF_FOSSILIZE_UNAVAILABLE"] = "layer-not-installed"
+        }
+        // Per-game env overrides, already validated on profile parse.
+        env.putAll(profile.env)
         if (memoryPlan != null) {
             // Strict-gate memory contract: texture scale is capped
             // by the gate, and DXVK is told the real texture pool
@@ -506,7 +539,7 @@ object PcGameLibrary {
             env["MUDIF_NATIVE_OVERLAY"] = nativeOverlayGuestDir
         }
         env["WINEPREFIX"] = "/root/.mudif-wine-${game.id}"
-        env["WINEDEBUG"] = "-all"
+        env["WINEDEBUG"] = profile.wineDebug
         env["DISPLAY"] = "127.0.0.1:6"
         val exports = env.entries.joinToString(" ") { (k, v) ->
             "$k=${shellQuote(v)}"
@@ -519,7 +552,14 @@ object PcGameLibrary {
             "\"\$HOME/.mudif-wine-${game.id}\" " +
             "${shellQuote("$cache/mesa")} ${shellQuote("$cache/dxvk")} " +
             "${shellQuote("$cache/vkd3d")} ${shellQuote("$cache/fex")} " +
-            "${shellQuote("$cache/box64")} && " +
+            "${shellQuote("$cache/box64")} " +
+            (if (fossilizeOn) "${shellQuote("$cache/fossilize")} " else "") +
+            "&& " +
+            // Rotate a runaway per-game log before it eats storage;
+            // the previous session stays as .old for the viewer.
+            "if [ -f ${shellQuote(game.guestLog)} ] && " +
+            "[ \$(wc -c < ${shellQuote(game.guestLog)}) -gt 5242880 ]; then " +
+            "mv ${shellQuote(game.guestLog)} ${shellQuote(game.guestLog + ".old")}; fi && " +
             "printf 'dxvk.maxFrameRate=%s\n' ${perf.frameCapFps} " +
             "> ${shellQuote("$cache/dxvk.conf")} && "
         val affinity = if (perf.cpuAffinity.isNotBlank()) {
@@ -529,13 +569,19 @@ object PcGameLibrary {
         } else {
             "nohup wine ${shellQuote(game.guestExe)}"
         }
-        // gamescope FSR only when the component is really installed.
-        val runner = if (perf.upscaler == "fsr1-gamescope" &&
-            !installed["gamescope"].isNullOrBlank()
+        // gamescope only when a real ARM64 binary was probed in
+        // the guest and the per-game profile allows it. The SDL
+        // backend nests inside the X11 guest; unproven on device
+        // until a phone test says otherwise.
+        val gamescopeBin = probes.gamescope
+        val runner = if (gamescopeBin != null &&
+            profile.gamescope != "off" &&
+            (profile.gamescope == "on" || perf.upscaler == "fsr1-gamescope")
         ) {
-            "nohup gamescope -W 1280 -H 720 " +
+            "nohup ${shellQuote(gamescopeBin)} --backend sdl -W 1280 -H 720 " +
                 "-w ${perf.internalWidth} -h ${perf.internalHeight} " +
-                "--fsr-upscaling -- wine ${shellQuote(game.guestExe)}"
+                (if (perf.upscaler == "fsr1-gamescope") "--fsr-upscaling " else "") +
+                "-- wine ${shellQuote(game.guestExe)}"
         } else affinity
         return prewarm +
             "cd ${shellQuote(exeDir)} && " +

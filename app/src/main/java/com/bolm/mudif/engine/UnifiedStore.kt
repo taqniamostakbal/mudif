@@ -54,15 +54,15 @@ object UnifiedStore {
     ) {
         STEAM(
             "Steam", "https://store.steampowered.com", false,
-            "تسجيل رسمي فقط، لا مزامنة مكتبة مزيفة ولا استخراج depot"
+            "تسجيل رسمي فقط؛ المزامنة الرسمية الوحيدة Web API بمفتاحك، لا استخراج depot ولا مكتبة مزيفة"
         ),
         EPIC(
             "Epic Games", "https://store.epicgames.com", false,
-            "تسجيل رسمي فقط، التحميل من حسابك ثم الاستيراد"
+            "لا API رسمي لمكتبة Epic؛ Legendary GPL غير مدمج، إن ثبتّه بنفسك نكشفه ونقرأ سجلّه المحلي"
         ),
         GOG(
             "GOG", "https://www.gog.com", false,
-            "تسجيل رسمي فقط، ملفاتك القانونية تستورد كما هي"
+            "لا API رسمي لمكتبة GOG؛ gogdl GPL غير مدمج، ملفاتك القانونية تستورد كما هي"
         ),
         XBOX(
             "Xbox", "https://www.xbox.com", false,

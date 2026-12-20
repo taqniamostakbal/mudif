@@ -126,7 +126,7 @@ class ArchiveExtractorTest {
     }
 
     @Test
-    fun rarIsoZstdDetectedUnsupported() {
+    fun rarUnsupportedIsoZstdSupported() {
         val dir = tempDir()
         try {
             val rar = File(dir, "a.rar")
@@ -151,11 +151,13 @@ class ArchiveExtractorTest {
                 ArchiveExtractor.Format.ISO,
                 ArchiveExtractor.detect(iso)
             )
+            assertTrue(ArchiveExtractor.Format.ISO.supported)
+            assertTrue(ArchiveExtractor.Format.ZSTD.supported)
             try {
                 ArchiveExtractor.extract(rar, File(dir, "out"))
                 fail("RAR must be named unsupported")
             } catch (e: ArchiveExtractor.ArchiveException) {
-                assertTrue(e.message!!.contains("غير مدعومة"))
+                assertTrue(e.message!!.contains("غير مدعوم"))
             }
         } finally {
             dir.deleteRecursively()

@@ -30,7 +30,7 @@ object EmulatorEngine {
 
     /** Content detection: header magic per platform, not extension. */
     fun detect(file: File): Detection {
-        val head = ByteArray(64)
+        val head = ByteArray(512)
         val read = try {
             FileInputStream(file).use { it.read(head) }
         } catch (_: Exception) {
@@ -69,7 +69,7 @@ object EmulatorEngine {
         val evidence = when {
             platform == null ->
                 "المحتوى ما عطاش منصة واحدة، خاص اختيارك"
-            ascii(0, 3) == "WBFS".substring(0, 3) ->
+            ascii(0, 4) == "WBFS" ->
                 "رأس WBFS في الملف"
             else -> "كشف من محتوى الملف والامتداد معا"
         }
@@ -119,7 +119,8 @@ object EmulatorEngine {
             ConsoleLibrary.Platform.WII,
             ConsoleLibrary.Platform.GAMECUBE -> "dolphin-emu"
             ConsoleLibrary.Platform.N3DS -> "azahar"
-            ConsoleLibrary.Platform.NDS -> "melonds"
+            ConsoleLibrary.Platform.NDS -> "melonDS"
+            ConsoleLibrary.Platform.PSP -> "PPSSPP"
         }
         val command = if (blocker.isBlank() ||
             blocker.startsWith("منصة ثقيلة")

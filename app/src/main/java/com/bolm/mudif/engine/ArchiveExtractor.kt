@@ -16,10 +16,10 @@ import java.util.zip.CRC32
 /**
  * Real archive extraction (p241 addendum). Format is detected
  * from content magic, never the extension. Supported: ZIP, 7z,
- * TAR, TAR.GZ, TAR.XZ, GZ, XZ. RAR and ISO are detected and
- * named unsupported (no lawful extractor library in the app
- * yet); Zstd is detected and reported unsupported until its
- * native library ships. Zip-slip and dangerous links are
+ * TAR, TAR.GZ, TAR.XZ, TAR.ZST, GZ, XZ, Zstd and ISO9660/Joliet.
+ * RAR is detected and named unsupported in the Android extractor:
+ * JunRAR is non-free for the MIT core, so the lawful route is
+ * libarchive/bsdtar in the guest after its presence is proven. Zip-slip and dangerous links are
  * rejected, space is checked before writing, progress is real
  * bytes, cancel is honoured between entries, ZIP CRC is
  * verified, and the archive SHA-256 is returned. Passwords are
@@ -33,11 +33,12 @@ object ArchiveExtractor {
         TAR("TAR", true),
         TAR_GZ("TAR.GZ", true),
         TAR_XZ("TAR.XZ", true),
+        TAR_ZST("TAR.ZST", true),
         GZ("GZ", true),
         XZ("XZ", true),
         RAR("RAR", false),
-        ISO("ISO", false),
-        ZSTD("Zstd", false),
+        ISO("ISO", true),
+        ZSTD("Zstd", true),
         UNKNOWN("غير معروف", false)
     }
 
@@ -63,7 +64,12 @@ object ArchiveExtractor {
                 starts(0x50, 0x4B, 0x07, 0x08) -> Format.ZIP
             starts(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> Format.SEVEN_Z
             starts(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07) -> Format.RAR
-            starts(0x28, 0xB5, 0x2F, 0xFD) -> Format.ZSTD
+            starts(0x28, 0xB5, 0x2F, 0xFD) ->
+                if (ZstdArchiveSupport.looksLikeTar(file)) {
+                    Format.TAR_ZST
+                } else {
+                    Format.ZSTD
+                }
             starts(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> {
                 if (looksLikeTarAfter(file, Format.XZ)) {
                     Format.TAR_XZ
@@ -138,23 +144,13 @@ object ArchiveExtractor {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Safe target inside dest; rejects traversal and absolutes. */
-    fun safeTarget(destDir: File, entryName: String): File {
-        val clean = entryName.replace('\\', '/')
-        if (clean.startsWith("/") || clean.contains("../") ||
-            clean == ".." || clean.contains(":/")
-        ) {
-            throw ArchiveException("مسار خطير في الأرشيف: $entryName")
+    /** Safe target inside dest; shared ArchiveSafety checks. */
+    fun safeTarget(destDir: File, entryName: String): File =
+        try {
+            ArchiveSafety.safeTarget(destDir, entryName)
+        } catch (e: ArchiveSafety.UnsafeArchiveException) {
+            throw ArchiveException(e.message ?: "مسار خطير في الأرشيف")
         }
-        val target = File(destDir, clean)
-        val destCanon = destDir.canonicalPath
-        if (!target.canonicalPath.startsWith(destCanon + File.separator) &&
-            target.canonicalPath != destCanon
-        ) {
-            throw ArchiveException("مسار خارج الوجهة: $entryName")
-        }
-        return target
-    }
 
     fun extract(
         archive: File,
@@ -166,7 +162,13 @@ object ArchiveExtractor {
         val format = detect(archive)
         if (!format.supported) {
             throw ArchiveException(
-                "صيغة ${format.label} مكشوفة لكن غير مدعومة بعد في مضيف"
+                if (format == Format.RAR) {
+                    "RAR مكشوف لكن غير مدعوم داخل التطبيق: " +
+                        "الطريق القانوني هو bsdtar داخل الضيف " +
+                        "بعد إثبات وجوده. " + RarGuestBridge.limitsAr
+                } else {
+                    "صيغة ${format.label} مكشوفة لكن غير مدعومة بعد في مضيف"
+                }
             )
         }
         destDir.mkdirs()
@@ -325,6 +327,22 @@ object ArchiveExtractor {
                     }
                 }
                 files = 1
+            }
+            Format.ISO -> {
+                val r = Iso9660Extractor.extract(
+                    archive, destDir,
+                    cancel = cancel, onProgress = onProgress
+                )
+                files = r.files
+                bytes = r.bytes
+            }
+            Format.ZSTD, Format.TAR_ZST -> {
+                val r = ZstdArchiveSupport.extract(
+                    archive, destDir,
+                    cancel = cancel, onProgress = onProgress
+                )
+                files = r.files
+                bytes = r.bytes
             }
             else -> throw ArchiveException("صيغة غير مدعومة")
         }
