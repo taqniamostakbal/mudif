@@ -614,7 +614,12 @@ class VncActivity : MudifActivity() {
         // viewer and is the reachable control there. The wide panel
         // must not sit over the home screen blocking icons. onDestroy
         // still removes everything.
-        viewerOverlay?.collapsePanel()
+        if (isFinishing) {
+            viewerOverlay?.hide()
+            viewerOverlay = null
+        } else {
+            viewerOverlay?.collapsePanel()
+        }
     }
 
     /**

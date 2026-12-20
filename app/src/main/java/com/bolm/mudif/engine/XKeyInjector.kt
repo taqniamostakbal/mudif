@@ -34,6 +34,7 @@ object XKeyInjector {
     }
 
     private var socket: Socket? = null
+    @Volatile private var lastPressMs = 0L
     private var xtestMajor = 0
     private var rootWindow = 0
 
@@ -120,7 +121,12 @@ object XKeyInjector {
     }
 
     private fun press(xKeycode: Int, ctrl: Boolean, alt: Boolean, shift: Boolean) {
-        if (!ensureConnected()) return
+        // A cached socket looks connected after the X server
+        // restarts (owner phone: pill pressable, no function, no
+        // error). Reconnect when idle >20s, retry once on failure.
+        val idle = System.currentTimeMillis() - lastPressMs > 20_000
+        if (!ensureConnected(force = idle)) return
+        lastPressMs = System.currentTimeMillis()
         val mods = mutableListOf<Int>()
         if (ctrl) mods += KEY_LEFTCTRL + 8
         if (alt) mods += KEY_LEFTALT + 8
@@ -134,7 +140,20 @@ object XKeyInjector {
             out.flush()
             lastError = null
         } catch (e: Exception) {
-            lastError = e.message
+            closeQuietly()
+            if (ensureConnected(force = true)) {
+                try {
+                    val out2 = socket!!.getOutputStream()
+                    for (m in mods) out2.write(fakeInput(2, m))
+                    out2.write(fakeInput(2, xKeycode))
+                    out2.write(fakeInput(3, xKeycode))
+                    for (m in mods.asReversed()) out2.write(fakeInput(3, m))
+                    out2.flush()
+                    lastError = null
+                    return
+                } catch (_: Exception) { }
+            }
+            lastError = e.message ?: "X connection failed"
             closeQuietly()
         }
     }
@@ -180,8 +199,9 @@ object XKeyInjector {
     }
 
     @Synchronized
-    private fun ensureConnected(): Boolean {
-        if (socket?.isConnected == true && xtestMajor != 0) return true
+    private fun ensureConnected(force: Boolean = false): Boolean {
+        if (!force && socket?.isConnected == true && socket?.isClosed == false
+            && xtestMajor != 0) return true
         closeQuietly()
         return try {
             val s = Socket()

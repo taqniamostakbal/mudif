@@ -101,10 +101,63 @@ class ViewerOverlay(private val context: Context) {
     // from the real current window bounds.
     private val configCallbacks = object : android.content.ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+            // Portrait/landscape realtime: every overlay re-clamps
+            // to the new bounds in the same frame.
             resizePillBar()
             clampTabToScreen()
+            repositionPanel()
+            hudView?.let { v ->
+                hudParams?.let { p ->
+                    p.x = dp(16); p.y = dp(16)
+                    try { wm.updateViewLayout(v, p) } catch (_: Exception) { }
+                }
+            }
         }
         override fun onLowMemory() {}
+    }
+
+    // Overlays must not remain over launcher/other apps after exit
+    // (owner p205). Track started activities: viewer started
+    // before VncActivity stops, so count never hits 0 between
+    // them; HOME/exit drops it to 0 and everything suspends.
+    private var startedActivities = 0
+    private var suspended = false
+    private val lifecycleCallbacks =
+        object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivities++
+                if (suspended) resumeOverlays()
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0 && shown) suspendOverlays()
+            }
+            override fun onActivityCreated(a: android.app.Activity,
+                b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity,
+                b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        }
+
+    private fun suspendOverlays() {
+        suspended = true
+        collapsePanel()
+        fabView?.visibility = View.GONE
+        pillBar?.visibility = View.GONE
+        hudView?.visibility = View.GONE
+        pcKeyboard.setSuspended(true)
+    }
+
+    private fun resumeOverlays() {
+        suspended = false
+        fabView?.visibility = View.VISIBLE
+        pillBar?.visibility = if (pillVisible) View.VISIBLE else View.GONE
+        hudView?.visibility = View.VISIBLE
+        pcKeyboard.setSuspended(false)
+        resizePillBar()
+        clampTabToScreen()
     }
 
     private fun currentScreenWidth(): Int =
@@ -170,6 +223,16 @@ class ViewerOverlay(private val context: Context) {
     private fun sendBarKey(name: String) {
         XKeyInjector.pressNamed(name, stickyCtrl, stickyAlt, false)
         stickyCtrl = false; stickyAlt = false; paintSticky()
+        // Never silent: surface an injector failure (owner phone:
+        // pill pressable but no function, no message at all).
+        Handler(Looper.getMainLooper()).postDelayed({
+            val err = XKeyInjector.lastError
+            if (err != null) {
+                Toast.makeText(context,
+                    "المفاتيح ما وصلاتش للنظام: $err",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }, 600)
     }
 
     private fun buildPillBar(): View {
@@ -337,7 +400,13 @@ class ViewerOverlay(private val context: Context) {
                 setOnClickListener { toggleExtraKeysBar() }
             })
         }
-        attachTabTouch(expandedStrip) { }
+        // No parent touch listener on the expanded strip: it ate
+        // the menu/circle clicks on rig (buttons visible, dead).
+        // Drag stays on the collapsed sliver; buttons are explicit.
+        for (i in 0 until expandedStrip.childCount) {
+            expandedStrip.getChildAt(i).isClickable = true
+            expandedStrip.getChildAt(i).isFocusable = true
+        }
         tabCollapsedView = collapsed
         tabExpandedView = expandedStrip
         return android.widget.FrameLayout(context).apply {
@@ -357,12 +426,23 @@ class ViewerOverlay(private val context: Context) {
         tabCollapsedView?.visibility = if (expandedTab) View.GONE else View.VISIBLE
         tabExpandedView?.visibility = if (expandedTab) View.VISIBLE else View.GONE
         val p = fabParams ?: return
-        p.width = dp(if (expandedTab) TAB_EXPANDED_W else TAB_COLLAPSED_W)
-        p.height = dp(if (expandedTab) TAB_EXPANDED_H else TAB_COLLAPSED_H)
-        p.x = 0
-        p.y = p.y.coerceIn(0, (currentScreenHeight() - p.height).coerceAtLeast(0))
-        try { wm.updateViewLayout(fabView, p) } catch (_: Exception) { }
-        repositionPanel()
+        val fromW = p.width; val fromH = p.height
+        val toW = dp(if (expandedTab) TAB_EXPANDED_W else TAB_COLLAPSED_W)
+        val toH = dp(if (expandedTab) TAB_EXPANDED_H else TAB_COLLAPSED_H)
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                p.width = (fromW + (toW - fromW) * f).toInt()
+                p.height = (fromH + (toH - fromH) * f).toInt()
+                p.x = 0
+                p.y = p.y.coerceIn(0, (currentScreenHeight() - p.height).coerceAtLeast(0))
+                try { wm.updateViewLayout(fabView, p) } catch (_: Exception) { }
+                repositionPanel()
+            }
+            start()
+        }
     }
 
     private fun clampTabToScreen() {
@@ -377,7 +457,18 @@ class ViewerOverlay(private val context: Context) {
      *  viewer extra-keys bar stays forced hidden. */
     private fun toggleExtraKeysBar() {
         pillVisible = !pillVisible
-        pillBar?.visibility = if (pillVisible) View.VISIBLE else View.GONE
+        val bar = pillBar ?: return
+        if (pillVisible) {
+            bar.visibility = View.VISIBLE
+            bar.alpha = 0f; bar.translationY = dp(24).toFloat()
+            bar.animate().alpha(1f).translationY(0f).setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        } else {
+            bar.animate().alpha(0f).translationY(dp(24).toFloat())
+                .setDuration(160)
+                .withEndAction { bar.visibility = View.GONE }.start()
+        }
     }
 
     private fun hidePhoneIme() {
@@ -491,6 +582,10 @@ class ViewerOverlay(private val context: Context) {
                 wm.addView(bar, barParams)
                 pillBar = bar; pillParams = barParams; stalePillBar = bar
                 try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
+                try {
+                    (context.applicationContext as? android.app.Application)
+                        ?.registerActivityLifecycleCallbacks(lifecycleCallbacks)
+                } catch (_: Exception) { }
                 bar.post { resizePillBar() }
             } catch (_: Exception) {}
             fabView = fab
@@ -526,6 +621,12 @@ class ViewerOverlay(private val context: Context) {
     /** Hide the FAB and the panel. */
     fun hide() {
         try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
+        try {
+            (context.applicationContext as? android.app.Application)
+                ?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
+        } catch (_: Exception) { }
+        suspended = false
+        startedActivities = 0
         pillParams = null
         pcKeyboard.hide()
         hideHud()
@@ -587,8 +688,16 @@ class ViewerOverlay(private val context: Context) {
         if (panelView != null) return
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundResource(R.drawable.overlay_panel_bg)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat(); setColor(0xF7FFFFFF.toInt())
+                setStroke(dp(1), 0xFFD8DAE3.toInt())
+            }
+            elevation = dp(6).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            alpha = 0f
+            translationX = -dp(24).toFloat()
         }
         panel.addView(iconButton(R.drawable.ic_record, context.getString(R.string.ui_overlay_record)) { onRecord(panel) })
         panel.addView(iconButton(R.drawable.ic_tv, context.getString(R.string.ui_overlay_tv)) { onTv() })
@@ -615,23 +724,43 @@ class ViewerOverlay(private val context: Context) {
             stalePanel = panel
             panelParams = params
             expanded = true
+            panel.animate().alpha(1f).translationX(0f)
+                .setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+            for (i in 0 until panel.childCount) {
+                val child = panel.getChildAt(i)
+                child.alpha = 0f; child.translationY = dp(10).toFloat()
+                child.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(30L * i).setDuration(200).start()
+            }
         } catch (_: Exception) {
             expanded = false
         }
     }
 
     private fun hidePanel() {
-        try { panelView?.let { wm.removeView(it) } } catch (_: Exception) { }
+        val panel = panelView
         panelView = null
         panelParams = null
         expanded = false
+        if (panel == null) return
+        panel.animate().alpha(0f).translationX(-dp(24).toFloat())
+            .setDuration(160)
+            .withEndAction {
+                try { wm.removeView(panel) } catch (_: Exception) { }
+            }.start()
     }
 
     private fun iconButton(iconRes: Int, desc: String, onClick: () -> Unit): ImageButton {
         return ImageButton(context).apply {
             setImageResource(iconRes)
             contentDescription = desc
-            setBackgroundResource(R.drawable.overlay_icon_bg)
+            setColorFilter(0xFF593BFE.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFFF1F2F6.toInt())
+            }
             setPadding(dp(10), dp(10), dp(10), dp(10))
             val lp = LinearLayout.LayoutParams(dp(48), dp(48))
             lp.marginStart = dp(4)
@@ -681,7 +810,7 @@ class ViewerOverlay(private val context: Context) {
 
     private fun refreshRecordIcon(panel: LinearLayout, recording: Boolean) {
         (context as? android.app.Activity)?.runOnUiThread {
-            val btn = panel.getChildAt(1) as? ImageButton ?: return@runOnUiThread
+            val btn = panel.getChildAt(0) as? ImageButton ?: return@runOnUiThread
             btn.setImageResource(if (recording) R.drawable.ic_stop else R.drawable.ic_record)
         }
     }
@@ -879,7 +1008,7 @@ class ViewerOverlay(private val context: Context) {
     private fun onHud(panel: LinearLayout) {
         if (hudShown) hideHud() else showHud()
         (context as? android.app.Activity)?.runOnUiThread {
-            val btn = panel.getChildAt(5) as? ImageButton
+            val btn = panel.getChildAt(4) as? ImageButton
             btn?.imageTintList = android.content.res.ColorStateList.valueOf(
                 if (hudShown) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
             )
@@ -889,10 +1018,15 @@ class ViewerOverlay(private val context: Context) {
     private fun showHud() {
         if (hudView != null) return
         val tv = TextView(context).apply {
-            setBackgroundResource(R.drawable.overlay_panel_bg)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            textSize = 14f
-            setTextColor(0xFFFFFFFF.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat(); setColor(0xF7FFFFFF.toInt())
+                setStroke(dp(1), 0xFFD8DAE3.toInt())
+            }
+            elevation = dp(6).toFloat()
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            textSize = 12f
+            setTextColor(0xFF23233A.toInt())
             typeface = ResourcesCompat.getFont(context, R.font.cairo)
             text = hudText()
         }
@@ -946,11 +1080,11 @@ class ViewerOverlay(private val context: Context) {
     }
 
     private fun hudText(): String {
-        val fpsPart = when {
-            lastFps == null && !lastFpsSeen -> "FPS …"
-            lastFps == null -> "FPS 0"
-            else -> "FPS " + HudStats.formatFps(lastFps!!)
-        }
+        // p206 owner: "FPS 0" is not real (static desktop / logcat
+        // of another UID unreadable). Show FPS only when a fresh
+        // real LorieNative value exists; never invent 0.
+        val fpsPart = if (lastFps != null && lastFps!! > 0)
+            "FPS " + HudStats.formatFps(lastFps!!) else null
         val ramPart = readGuestRam()
         val (pct, tempTenths) = readBattery()
         val batteryPart = if (pct >= 0) {
@@ -966,7 +1100,9 @@ class ViewerOverlay(private val context: Context) {
         } else {
             context.getString(R.string.ui_hud_temp) + " …"
         }
-        return fpsPart + " | " + ramPart + " | " + batteryPart + " | " + tempPart
+        return listOfNotNull(fpsPart, ramPart.takeIf { !it.endsWith("…") },
+            batteryPart.takeIf { !it.endsWith("…") },
+            tempPart.takeIf { !it.endsWith("…") }).joinToString("  ·  ")
     }
 
     /** Guest RAM from the sampler status file; "RAM …" when the
