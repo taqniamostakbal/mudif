@@ -42,6 +42,7 @@ object PulseAudio {
     private const val TAG = "PulseAudio"
     private const val PORT = 4713
     private const val SAMPLE_RATE = 44100
+    private const val OUTPUT_RATE = 48000
 
     private const val PREF_ENABLED = "mudifAudioEnabled"
 
@@ -59,6 +60,22 @@ object PulseAudio {
     private var pumpThread: Thread? = null
     @Volatile
     private var audioTrack: AudioTrack? = null
+    @Volatile
+    var settings: AudioEngine.Settings = AudioEngine.Settings("default")
+    private val underruns = AtomicLong(0)
+    private val clipped = AtomicLong(0)
+    @Volatile
+    private var lastChunkMs = 0L
+
+    fun metrics(): AudioEngine.Metrics {
+        val bufferFrames = (16384 / 4)
+        return AudioEngine.Metrics(
+            latencyMs = AudioEngine.latencyMs(bufferFrames, OUTPUT_RATE),
+            underruns = underruns.get(),
+            clippedSamples = clipped.get(),
+            peak = peakSample.get() / 32767.0
+        )
+    }
 
     fun isEnabled(context: Context): Boolean =
         ViewerPrefsShim.isAudioEnabled(context)
@@ -156,7 +173,7 @@ object PulseAudio {
             socket.connect(java.net.InetSocketAddress("127.0.0.1", PORT), 3000)
             socket.soTimeout = 500
             val minBuf = AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
+                OUTPUT_RATE,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
@@ -170,12 +187,12 @@ object PulseAudio {
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
+                        .setSampleRate(OUTPUT_RATE)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes((minBuf * 4).coerceAtLeast(16384))
+                .setBufferSizeInBytes(if (settings.lowLatency) minBuf.coerceAtLeast(8192) else (minBuf * 4).coerceAtLeast(16384))
                 .build()
             audioTrack = track
             track.play()
@@ -191,7 +208,38 @@ object PulseAudio {
                 }
                 if (n < 0) break
                 if (n > 0) {
-                    track.write(buf, 0, n)
+                    val nowMs = System.currentTimeMillis()
+                    if (lastChunkMs > 0 && AudioEngine.isUnderrun(
+                            nowMs - lastChunkMs, 85.0
+                        )
+                    ) {
+                        underruns.incrementAndGet()
+                    }
+                    lastChunkMs = nowMs
+                    val frames = n / 4
+                    val samples = DoubleArray(frames * 2)
+                    for (i in samples.indices) {
+                        val v = (buf[i * 2].toInt() and 0xFF) or
+                            (buf[i * 2 + 1].toInt() shl 8)
+                        samples[i] =
+                            (if (v >= 32768) v - 65536 else v) / 32768.0
+                    }
+                    val resampled = AudioEngine.resample(
+                        samples, 2, SAMPLE_RATE, OUTPUT_RATE
+                    )
+                    val (limited, clipCount) =
+                        AudioEngine.applyVolumeAndLimit(
+                            resampled, settings.volume
+                        )
+                    clipped.addAndGet(clipCount)
+                    val out = ByteArray(limited.size * 2)
+                    for (i in limited.indices) {
+                        val v = (limited[i] * 32767).toInt()
+                            .coerceIn(-32768, 32767)
+                        out[i * 2] = (v and 0xFF).toByte()
+                        out[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                    }
+                    track.write(out, 0, out.size)
                     bytesReceived.addAndGet(n.toLong())
                     // Peak |sample| in this chunk (s16le): proves the
                     // stream carries sound, not streamed silence.
