@@ -14,6 +14,7 @@ import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.InstallService
 import com.bolm.mudif.ui.MudifDialog
 import com.bolm.mudif.ui.apps.AppLauncher
+import com.bolm.mudif.ui.store.LiveCatalog
 import com.bolm.mudif.ui.store.ProgramState
 import com.bolm.mudif.ui.store.ProgramStore
 import com.bolm.mudif.ui.store.StoreCatalog
