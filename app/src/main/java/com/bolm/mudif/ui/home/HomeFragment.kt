@@ -13,7 +13,8 @@ import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.InstallFlow
 import com.bolm.mudif.engine.MudifUpdater
 import com.bolm.mudif.ui.MudifDialog
-import com.bolm.mudif.ui.store.StoreCatalog
+import com.bolm.mudif.ui.store.LiveCatalog
+import com.bolm.mudif.ui.store.ProgramStore
 import com.bolm.mudif.ui.vnc.VncActivity
 import java.util.Locale
 
@@ -86,28 +87,39 @@ class HomeFragment : Fragment() {
         // P19 Phase 2: the two stats that need I/O (catalog size, free
         // storage) load off the main thread; the system stat is in
         // refreshSystemCard.
+        val appCtx = requireContext().applicationContext
         Thread {
-            // Honest count: only real programs (a launchable binary).
-            // The 7 fonts have no binary; counting all 113 entries
-            // is the "113 programs" the user rightly called dishonest.
-            // This matches the Store ALL card (106).
-            val count = try {
-                StoreCatalog.load(requireContext().applicationContext)
-                    .count { it.binary != null }
-            } catch (e: Exception) {
-                0
-            }
             val freeGb = try {
-                val stat = StatFs(requireContext().filesDir.path)
+                val stat = StatFs(appCtx.filesDir.path)
                 stat.availableBytes / 1_073_741_824.0
             } catch (e: Exception) {
                 -1.0
             }
-            val act = activity ?: return@Thread
-            act.runOnUiThread {
+            activity?.runOnUiThread {
+                if (_binding == null) return@runOnUiThread
+                binding.statStorage.text = if (freeGb >= 0) "%.1f GB".format(Locale.US, freeGb) else "…"
+            }
+            // Same live catalog and same ALL-card rule as the Store:
+            // Linux programs only, fonts and Windows counted on
+            // their own cards. Counting the bundled catalog here
+            // left Home at the curated total while Store and Games
+            // showed the live Debian + Flathub total.
+            val count = try {
+                val arch = if (DebianSystem.isReady(appCtx)) {
+                    try {
+                        ProgramStore.guestArch(appCtx)
+                    } catch (e: Exception) {
+                        ""
+                    }
+                } else ""
+                LiveCatalog.load(appCtx, arch)
+                    .count { it.method != "win32" && it.category != "fonts" }
+            } catch (e: Exception) {
+                0
+            }
+            activity?.runOnUiThread {
                 if (_binding == null) return@runOnUiThread
                 binding.statPrograms.text = if (count > 0) "$count" else "…"
-                binding.statStorage.text = if (freeGb >= 0) "%.1f GB".format(Locale.US, freeGb) else "…"
             }
         }.start()
     }
