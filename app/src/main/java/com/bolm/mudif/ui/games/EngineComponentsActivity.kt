@@ -70,35 +70,32 @@ class EngineComponentsActivity : MudifActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(MudifGameUi.screenBg(this@EngineComponentsActivity))
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#593BFE"))
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-        }
-        header.addView(TextView(this).apply {
-            text = "مكونات محرك ألعاب PC"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-        })
-        header.addView(TextView(this).apply {
-            text = "تثبيت حقيقي بهاش SHA-256 مثبت. اللي ما عندوش artifact موثق ما عندوش زر تثبيت مزيف. Wine وحدو حوالي 474 MB."
-            textSize = 14f
-            setTextColor(Color.parseColor("#DCD6FF"))
-        })
-        header.addView(Button(this).apply {
-            text = "حالة بناء المكونات في CI"
-            setOnClickListener {
-                startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(ComponentManager.BUILD_WORKFLOW_URL))
-                )
+        val header = MudifGameUi.header(
+            this, com.bolm.mudif.R.drawable.ic_g_layers,
+            "مكونات محرك ألعاب PC",
+            "تثبيت حقيقي بهاش SHA-256 مثبت، ورجوع للنسخة السابقة. " +
+                "اللي ما عندوش artifact موثق ما عندوش زر تثبيت مزيف. Wine وحدو حوالي 474 MB."
+        )
+        header.addView(MudifGameUi.button(
+            this, "حالة بناء المكونات في CI",
+            com.bolm.mudif.R.drawable.ic_g_wrench,
+            MudifGameUi.ButtonKind.ON_PURPLE
+        ) {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(ComponentManager.BUILD_WORKFLOW_URL))
+            )
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(16)
             }
         })
         root.addView(header)
         val scroll = ScrollView(this)
         listLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         scroll.addView(listLayout)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -117,19 +114,55 @@ class EngineComponentsActivity : MudifActivity() {
                 if (active != null) "غير مفعلة (المفعلة: $active)" else "غير مثبتة"
             }
             EngineComponents.State.SOURCE_REQUIRED ->
-                "تحتاج بناء من المصدر: CI جاهز، التثبيت بعد تثبيت الهاش الحقيقي"
+                "تحتاج بناء من المصدر"
             EngineComponents.State.VENDOR -> "درايفر النظام"
         }
+
+    private fun componentIcon(entry: EngineComponents.Entry): Int = when {
+        entry.id.contains("turnip") || entry.id.contains("panvk") ||
+            entry.id.contains("mali") -> com.bolm.mudif.R.drawable.ic_g_chip
+        entry.id.contains("dxvk") || entry.id.contains("vkd3d") ->
+            com.bolm.mudif.R.drawable.ic_g_layers
+        entry.id.contains("wine") || entry.id.contains("proton") ->
+            com.bolm.mudif.R.drawable.ic_g_code
+        entry.id.contains("fex") || entry.id.contains("box") ->
+            com.bolm.mudif.R.drawable.ic_g_swap
+        else -> com.bolm.mudif.R.drawable.ic_g_wrench
+    }
 
     private fun refresh() {
         listLayout.removeAllViews()
         val mgr = manager()
         val systemReady = DebianSystem.isReady(this)
-        if (!systemReady) {
-            listLayout.addView(TextView(this).apply {
-                text = "نظام Debian غير جاهز بعد: التثبيت يحتاج النظام أولا، والمكونات تسكن داخله في /opt/mudif-engine."
-                textSize = 15f
-                setPadding(dp(8), dp(8), dp(8), dp(8))
+        val installedCount = EngineComponents.manifest.count {
+            mgr.state(it) == EngineComponents.State.INSTALLED
+        }
+        listLayout.addView(MudifGameUi.banner(
+            this,
+            if (systemReady) MudifGameUi.BannerKind.INFO
+            else MudifGameUi.BannerKind.WARN,
+            if (systemReady) {
+                "المثبتة: $installedCount من ${EngineComponents.manifest.size}"
+            } else {
+                "نظام Debian غير جاهز بعد"
+            },
+            if (systemReady) {
+                "الحالة مقروءة من القرص، ماشي من ذاكرة الواجهة."
+            } else {
+                "التثبيت يحتاج النظام أولا، والمكونات تسكن داخله في /opt/mudif-engine."
+            }
+        ).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = 0
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
+        })
+        if (busy) {
+            listLayout.addView(MudifGameUi.banner(
+                this, MudifGameUi.BannerKind.INFO,
+                "كنثبتو مكون دابا",
+                "التقدم الحقيقي في نافذة التثبيت، والأزرار مقفلة حتى يسالي."
+            ).apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = 0
+                (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
             })
         }
         for (entry in EngineComponents.manifest) {
@@ -142,72 +175,134 @@ class EngineComponentsActivity : MudifActivity() {
         mgr: ComponentManager,
         systemReady: Boolean
     ): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(12)
-            }
-            setBackgroundColor(Color.parseColor("#F3F0FF"))
+        val card = MudifGameUi.card(this)
+        val state = mgr.state(entry)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        card.addView(TextView(this).apply {
-            text = "${entry.name} ${entry.version}"
-            textSize = 18f
-            setTextColor(Color.parseColor("#241B4D"))
+        head.addView(MudifGameUi.iconTile(this, componentIcon(entry)).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
         })
-        val sizeLine = if (entry.sizeBytes > 0) {
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        titles.addView(MudifGameUi.title(
+            this, "${entry.name} ${entry.version}", 18f
+        ))
+        titles.addView(MudifGameUi.body(this, entry.gpuRoute, 12.5f).apply {
+            setPadding(0, dp(3), 0, 0)
+        })
+        head.addView(titles)
+        head.addView(when (state) {
+            EngineComponents.State.INSTALLED -> MudifGameUi.chip(
+                this, "مثبتة", com.bolm.mudif.R.drawable.ic_g_check,
+                MudifGameUi.GREEN, MudifGameUi.GREEN_BG
+            )
+            EngineComponents.State.BROKEN -> MudifGameUi.chip(
+                this, "مكسورة", com.bolm.mudif.R.drawable.ic_g_alert,
+                MudifGameUi.RED, MudifGameUi.RED_BG
+            )
+            EngineComponents.State.SOURCE_REQUIRED -> MudifGameUi.chip(
+                this, "من المصدر", com.bolm.mudif.R.drawable.ic_g_wrench,
+                MudifGameUi.AMBER, MudifGameUi.AMBER_BG
+            )
+            EngineComponents.State.VENDOR -> MudifGameUi.chip(
+                this, "النظام", com.bolm.mudif.R.drawable.ic_g_chip
+            )
+            EngineComponents.State.NOT_INSTALLED -> MudifGameUi.chip(
+                this, "غير مثبتة", com.bolm.mudif.R.drawable.ic_g_download
+            )
+        })
+        card.addView(head)
+
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_check,
+            "الحالة", stateText(entry, mgr)
+        ).apply { setPadding(0, dp(12), 0, 0) })
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_code,
+            "الرخصة", entry.license
+        ))
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_chip,
+            "المعمارية", entry.arch
+        ))
+        if (entry.sizeBytes > 0) {
             val mb = entry.sizeBytes / 1024.0 / 1024.0
             val needMb = entry.requiredSpaceBytes / 1024.0 / 1024.0
-            "\nالحجم: ${String.format(Locale.US, "%.1f", mb)} MB، مساحة مطلوبة تقريبا ${String.format(Locale.US, "%.0f", needMb)} MB"
-        } else ""
-        card.addView(TextView(this).apply {
-            text = "الحالة: ${stateText(entry, mgr)}\n" +
-                "الرخصة: ${entry.license}\n" +
-                "المعمارية: ${entry.arch}\n" +
-                "مسار GPU: ${entry.gpuRoute}$sizeLine\n" +
-                entry.noteAr
-            textSize = 14f
-            setTextColor(Color.parseColor("#3A3266"))
-        })
+            card.addView(MudifGameUi.infoRow(
+                this, com.bolm.mudif.R.drawable.ic_g_cache,
+                "الحجم",
+                "${String.format(Locale.US, "%.1f", mb)} MB، " +
+                    "مساحة مطلوبة تقريبا ${String.format(Locale.US, "%.0f", needMb)} MB"
+            ))
+        }
+        if (entry.noteAr.isNotBlank()) {
+            card.addView(MudifGameUi.body(this, entry.noteAr, 12.5f).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         }
-        val state = mgr.state(entry)
         if (entry.availability == EngineComponents.Availability.DOWNLOADABLE) {
             if (state != EngineComponents.State.INSTALLED) {
-                buttons.addView(actionButton("تثبيت") { install(entry) }.apply {
+                buttons.addView(MudifGameUi.button(
+                    this,
+                    if (state == EngineComponents.State.BROKEN) {
+                        "إعادة التثبيت"
+                    } else "تثبيت",
+                    com.bolm.mudif.R.drawable.ic_g_download,
+                    MudifGameUi.ButtonKind.PRIMARY
+                ) { install(entry) }.apply {
                     isEnabled = systemReady && !busy
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f).apply {
+                        marginEnd = dp(8)
+                    }
                 })
             }
             val status = mgr.status(entry.id)
-            if (status.previousVersion != null && state == EngineComponents.State.INSTALLED) {
-                buttons.addView(actionButton("رجوع لـ ${status.previousVersion}") {
-                    rollback(entry)
-                }.apply { isEnabled = !busy })
+            if (status.previousVersion != null &&
+                state == EngineComponents.State.INSTALLED
+            ) {
+                buttons.addView(MudifGameUi.button(
+                    this, "رجوع لـ ${status.previousVersion}",
+                    com.bolm.mudif.R.drawable.ic_g_rollback,
+                    MudifGameUi.ButtonKind.SECONDARY
+                ) { rollback(entry) }.apply {
+                    isEnabled = !busy
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f).apply {
+                        marginEnd = dp(8)
+                    }
+                })
             }
             if (status.installedVersions.isNotEmpty()) {
-                buttons.addView(actionButton("حذف") { confirmRemove(entry) }.apply {
+                buttons.addView(MudifGameUi.button(
+                    this, "حذف", com.bolm.mudif.R.drawable.ic_g_trash,
+                    MudifGameUi.ButtonKind.DANGER
+                ) { confirmRemove(entry) }.apply {
                     isEnabled = !busy
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginEnd = dp(8)
+                    }
                 })
             }
         }
-        buttons.addView(actionButton("المصدر والرخصة") {
+        buttons.addView(MudifGameUi.button(
+            this, "المصدر", com.bolm.mudif.R.drawable.ic_g_code,
+            MudifGameUi.ButtonKind.SECONDARY
+        ) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.sourceUrl)))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         card.addView(buttons)
         return card
     }
-
-    private fun actionButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                marginEnd = dp(8)
-            }
-        }
 
     private fun install(entry: EngineComponents.Entry) {
         if (busy) return

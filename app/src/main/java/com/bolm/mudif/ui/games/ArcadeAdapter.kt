@@ -130,6 +130,13 @@ class ArcadeAdapter(
                 installed -> ctx.getString(R.string.apps_launch)
                 else -> ctx.getString(R.string.games_install_action)
             }
+            gameAction.setIconResource(
+                when {
+                    busy -> R.drawable.ic_g_clock
+                    installed -> R.drawable.ic_g_play
+                    else -> R.drawable.ic_g_download
+                }
+            )
             gameAction.isEnabled = !busy
             val action = {
                 if (installed) onLaunch(program) else onInstall(program)

@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@android:color/transparent">
+    android:background="@color/screen_bg">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -11,13 +12,16 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:background="@color/mudif_purple"
-        android:padding="24dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="22dp"
+        android:paddingBottom="18dp">
 
         <ImageButton
             android:id="@+id/menu_button"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@android:color/transparent"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_menu"
             android:contentDescription="@string/ui_nav_menu_desc"
             android:onClick="openDrawer" />
@@ -35,7 +39,8 @@
                 android:text="@string/tab_games"
                 android:textSize="28sp"
                 android:textColor="@android:color/white"
-                android:fontFamily="@font/lifta" />
+                android:fontFamily="@font/cairo"
+                android:textStyle="bold" />
 
             <TextView style="@style/Widget.Mudif.HeaderSubtitle"
                 android:layout_width="wrap_content"
@@ -43,56 +48,126 @@
                 android:layout_marginTop="4dp"
                 android:text="@string/games_subtitle"
                 android:textSize="14sp"
-                android:textColor="#DCD6FF"
+                android:textColor="#E6E6FF"
                 android:fontFamily="@font/cairo" />
         </LinearLayout>
+
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_gamepad"
+            android:contentDescription="@string/tab_games" />
     </LinearLayout>
 
-    <!-- Mudif Arcade: the games grid is the real "games" catalog
-         (StoreCatalog), each card installs or launches for real.
-         The setup button installs all of them, then runs the guest
-         setup script (folders + desktop shortcuts). -->
+    <!-- Primary action: install the whole arcade station. -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_setup_station"
         style="@style/Widget.Mudif.Button.Primary"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_margin="12dp"
+        android:layout_height="56dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="16dp"
         android:text="@string/games_setup_station"
-        android:textSize="16sp" />
+        android:textSize="16sp"
+        android:textStyle="bold"
+        app:icon="@drawable/ic_g_wrench"
+        app:iconGravity="textStart"
+        app:iconPadding="8dp"
+        app:cornerRadius="14dp" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_engine_components"
-        style="@style/Widget.Mudif.Button.Primary"
+    <!-- Engine + PC library as two equal action tiles. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="12dp"
-        android:text="@string/games_engine_components"
-        android:textSize="16sp" />
+        android:orientation="horizontal"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="10dp">
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_import_pc_game"
-        style="@style/Widget.Mudif.Button.Primary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="12dp"
-        android:text="@string/games_import_pc"
-        android:textSize="16sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_engine_components"
+            style="@style/Widget.Mudif.Button.Secondary"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="5dp"
+            android:text="@string/games_engine_components"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:icon="@drawable/ic_g_layers"
+            app:iconGravity="textStart"
+            app:iconPadding="7dp"
+            app:cornerRadius="14dp" />
 
-    <TextView
-        android:id="@+id/empty_state"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_import_pc_game"
+            style="@style/Widget.Mudif.Button.Secondary"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_marginStart="5dp"
+            android:text="@string/games_import_pc"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:icon="@drawable/ic_g_folder"
+            app:iconGravity="textStart"
+            app:iconPadding="7dp"
+            app:cornerRadius="14dp" />
+    </LinearLayout>
+
+    <!-- Loading / empty / error state: icon, message, retry. -->
+    <LinearLayout
+        android:id="@+id/state_layout"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_margin="24dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
         android:gravity="center"
-        android:textSize="15sp"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:fontFamily="@font/cairo"
-        android:visibility="gone" />
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/state_progress"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:indeterminateTint="@color/mudif_purple"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/state_icon"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@drawable/ic_gamepad"
+            app:tint="@color/mudif_purple"
+            android:contentDescription="@string/tab_games"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/empty_state"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:textSize="15sp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:fontFamily="@font/cairo" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_state_retry"
+            style="@style/Widget.Mudif.Button.Primary"
+            android:layout_width="wrap_content"
+            android:layout_height="52dp"
+            android:layout_marginTop="18dp"
+            android:text="@string/games_retry"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:icon="@drawable/ic_g_rollback"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp"
+            app:cornerRadius="14dp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recycler"
@@ -100,5 +175,8 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:padding="12dp" />
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp" />
 </LinearLayout>
