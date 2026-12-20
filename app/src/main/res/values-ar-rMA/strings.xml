@@ -27,6 +27,7 @@
     <string name="store_search_hint">قلب على برنامج…</string>
     <string name="store_program_icon_desc">أيقونة البرنامج</string>
     <string name="store_section_count">%1$s (%2$d)</string>
+    <string name="store_live_untested_badge">متاح مجانا من %1$s · ما زال ما تجربش على هاد التيليفون</string>
     <string name="store_tested_badge">مختبَر ✓ · %1$s</string>
     <string name="store_verify">تحقق</string>
     <string name="store_uninstall">حيّد البرنامج</string>

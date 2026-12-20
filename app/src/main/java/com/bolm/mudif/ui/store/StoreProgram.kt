@@ -85,7 +85,9 @@ data class StoreProgram(
      * deliberately UNMARKED: it installs, but its window never
      * paints (P19v2), so a "tested" badge on it would be a lie.
      */
-    val tested: String?
+    val tested: String?,
+    val source: String = "Mudif",
+    val flatpakId: String? = null
 ) {
     /** Name in the current app language. English uses the Latin
      *  nameEn; Darija uses nameDarija; both fall back to the

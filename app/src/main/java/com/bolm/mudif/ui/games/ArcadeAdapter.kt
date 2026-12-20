@@ -110,7 +110,11 @@ class ArcadeAdapter(
             }
 
             gameName.text = program.displayName(ctx)
-            gameDesc.text = program.displayDesc(ctx)
+            gameDesc.text = program.displayDesc(ctx) + "\n" + if (!program.tested.isNullOrBlank()) {
+                ctx.getString(R.string.store_tested_badge, program.tested)
+            } else {
+                ctx.getString(R.string.store_live_untested_badge, program.source)
+            }
             gameBadge.text = when (state) {
                 ProgramState.INSTALLED -> ctx.getString(R.string.store_status_installed)
                 ProgramState.BROKEN -> ctx.getString(R.string.store_status_broken)

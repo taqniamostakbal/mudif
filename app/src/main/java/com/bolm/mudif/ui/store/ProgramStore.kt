@@ -202,6 +202,9 @@ object ProgramStore {
         // Win32 programs: installed means the translated program
         // file is present in the guest (same one-test-per-program
         // shape as the font check above).
+        if (programs.any { it.method == "flatpak" }) {
+            script.append("command -v flatpak >/dev/null 2>&1 && flatpak list --app --columns=application 2>/dev/null | sed 's/^/FLATPAK:/'\n")
+        }
         val win32Programs = programs.filter { it.method == "win32" && it.win32 != null }
         for (p in win32Programs) {
             val path = win32ProgramPath(p)
@@ -222,6 +225,7 @@ object ProgramStore {
         val foundBins = HashSet<String>()
         val foundFonts = HashSet<String>()
         val foundWin32 = HashSet<String>()
+        val foundFlatpak = HashSet<String>()
         for (line in r.output.lines()) {
             val trimmed = line.trim()
             when {
@@ -234,6 +238,8 @@ object ProgramStore {
                     foundFonts.add(trimmed.removePrefix("FONT:").trim())
                 trimmed.startsWith("WIN32:") ->
                     foundWin32.add(trimmed.removePrefix("WIN32:").trim())
+                trimmed.startsWith("FLATPAK:") ->
+                    foundFlatpak.add(trimmed.removePrefix("FLATPAK:").trim())
             }
         }
         val out = HashMap<String, Boolean>()
@@ -245,6 +251,7 @@ object ProgramStore {
                 "font" -> if (p.font != null) foundFonts.contains(p.id)
                     else p.apt != null && installedPkgs.contains(p.apt)
                 "win32" -> p.win32 != null && foundWin32.contains(p.id)
+                "flatpak" -> p.flatpakId != null && foundFlatpak.contains(p.flatpakId)
                 else -> false
             }
         }
@@ -302,6 +309,19 @@ object ProgramStore {
                     val installed = r.output.lines().any { it.trim() == program.win32 }
                     installed to if (installed) r.output.trim() else lastLine(context, r.output)
                 }
+            }
+            "flatpak" -> {
+                val id = program.flatpakId?.takeIf {
+                    it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*"))
+                } ?: return false to ""
+                val r = TerminalSession.runCommandDebian(
+                    context,
+                    "flatpak info $id 2>&1 | head -5",
+                    30, 60
+                )
+                val installed = r.exitCode == 0 &&
+                    !r.output.contains("not installed", ignoreCase = true)
+                installed to r.output.trim()
             }
             else -> false to ""
         }
@@ -394,6 +414,7 @@ object ProgramStore {
     fun preflight(context: Context, program: StoreProgram, arch: String): String? {
         val host = when (program.method) {
             "apt" -> "deb.debian.org"
+            "flatpak" -> "dl.flathub.org"
             "font" -> if (program.font != null) null else "deb.debian.org"
             "deb" -> debUrlFor(program, arch)
                 ?.substringAfter("://", "")?.substringBefore('/')?.substringBefore(':')
@@ -556,7 +577,7 @@ object ProgramStore {
             [ -n "$binary" ] && BIN=${d}(command -v '$binary' 2>/dev/null)
             DESK=""; EXEC=""; TERM=0; ICON=""
             if [ -n "$binary" ]; then
-              for f in /usr/share/applications/*.desktop; do
+              for f in /usr/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop /root/.local/share/flatpak/exports/share/applications/*.desktop; do
                 [ -f "${d}f" ] || continue
                 e=${d}(grep -m1 '^Exec=' "${d}f" | cut -d= -f2-)
                 printf '%s' "${d}e" | grep -Eq "(^|[ /])${binary.replace(".", "\\.")}([[:space:]%]|${d})" || continue
@@ -723,7 +744,7 @@ object ProgramStore {
         // Exec format error, leaving packages half-configured
         // forever; the guard was only rewritten on agent start,
         // which a store-only user may never trigger.
-        if (program.method in setOf("apt", "deb", "font")) {
+        if (program.method in setOf("apt", "deb", "font", "flatpak")) {
             AgentServer.installAptGuard(context)
         }
         val result = when (program.method) {
@@ -886,6 +907,29 @@ object ProgramStore {
                     )
                 }
             }
+            "flatpak" -> {
+                val id = program.flatpakId?.takeIf {
+                    it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*"))
+                }
+                if (id == null) {
+                    TerminalResult(context.getString(R.string.ui_store_unknown_method), -1, false)
+                } else {
+                    val cmd = """
+                    echo "MUDIF_STAGE:${context.getString(R.string.store_stage_repair)}"
+                    dpkg --configure -a </dev/null || true
+                    if ! command -v flatpak >/dev/null 2>&1; then
+                      echo "MUDIF_STAGE:${context.getString(R.string.store_stage_update)}"
+                      DEBIAN_FRONTEND=noninteractive apt-get update </dev/null || exit 3
+                      echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}"
+                      DEBIAN_FRONTEND=noninteractive apt-get install -y flatpak </dev/null || exit 4
+                    fi
+                    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+                    echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}"
+                    flatpak install -y --noninteractive flathub $id </dev/null
+                    """.trimIndent()
+                    runWithProgress(context, "($cmd) 2>&1", 300, 3600, onProgress, onSpeed, control)
+                }
+            }
             else -> TerminalResult(context.getString(R.string.ui_store_unknown_method), -1, false)
         }
         // Slice 1 (agent-as-OS): one log line per finished store
@@ -950,6 +994,15 @@ object ProgramStore {
         try {
             val refresh = "update-desktop-database /usr/share/applications 2>/dev/null; " +
                 "gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null; true"
+            if (installed && program.method == "flatpak" && program.flatpakId != null) {
+                val id = program.flatpakId
+                TerminalSession.runCommandDebian(
+                    context,
+                    "(mkdir -p /root/Desktop; for d in /var/lib/flatpak/exports/share/applications /root/.local/share/flatpak/exports/share/applications; do if [ -f \$d/$id.desktop ]; then cp \$d/$id.desktop /root/Desktop/$id.desktop && chmod +x /root/Desktop/$id.desktop; fi; done; $refresh) 2>&1",
+                    60, 300
+                )
+                return
+            }
             if (installed) {
                 val names = desktopEntryNames(context, program)
                 if (names.isEmpty()) return
@@ -1037,6 +1090,11 @@ object ProgramStore {
 
     private fun uninstallGuest(context: Context, program: StoreProgram): TerminalResult {
         return when (program.method) {
+            "flatpak" -> TerminalSession.runCommandDebian(
+                context,
+                "(flatpak uninstall -y --noninteractive ${program.flatpakId} </dev/null; rm -f /root/Desktop/${program.flatpakId}.desktop) 2>&1",
+                120, 900
+            )
             "apt" -> TerminalSession.runCommandDebian(
                 context,
                 "(dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get remove -y ${program.apt} </dev/null) 2>&1",
