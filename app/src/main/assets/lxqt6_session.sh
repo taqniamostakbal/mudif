@@ -271,12 +271,21 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # p201: Mudif shell inside the guest (same X11 layer as cursor).
 # p202: capture LXQT_PID before this subshell; echo $! after it
 # waited on the subshell and the session died ~5s after start.
+# p206 supervisor: owner phone shell absent (only pill/edge/
+# wallpaper/mouse) with panel killed = no taskbar at all. Relaunch
+# the shell whenever it dies, log every exit, never one-shot.
 ( pkill -f mudif-shell.py 2>/dev/null
   for i in $(seq 1 120); do
     [ -S /tmp/.X11-unix/X6 ] && break; sleep 0.25
   done
-  DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 \
-    nohup python3 /usr/local/bin/mudif-shell.py >/tmp/mudif-shell.log 2>&1 & ) &
+  while true; do
+    if ! pgrep -f mudif-shell.py >/dev/null 2>&1; then
+      echo "$(date) launching mudif-shell" >>/tmp/mudif-shell.log
+      DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 \
+        nohup python3 /usr/local/bin/mudif-shell.py >>/tmp/mudif-shell.log 2>&1 &
+    fi
+    sleep 5
+  done ) &
 # Mudif shell replaces LXQt panel; pcmanfm desktop stays ONLY as
 # penguin wallpaper layer (killing it = black background, p192).
 # Its icons are hidden: empty XDG desktop dir + hide keys below.
