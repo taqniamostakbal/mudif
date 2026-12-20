@@ -83,6 +83,11 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     private fun exactHeightDp() = 36 + 30 + 16 + 5 * keys.keyHeightDp + 4 * 6
 
     fun toggle() { if (shown) hide() else show() }
+    /** App backgrounded: hide without losing state/position. */
+    fun setSuspended(suspended: Boolean) {
+        root?.visibility = if (suspended) View.GONE else View.VISIBLE
+        if (!suspended) root?.post { clampToScreen() }
+    }
     fun canDraw() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
 
     fun show() {
