@@ -90,8 +90,6 @@ class ViewerOverlay(private val context: Context) {
     private var pillBar: View? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillVisible = true
-    private var stickyCtrl = false
-    private var stickyAlt = false
     private var ctrlCell: TextView? = null
     private var altCell: TextView? = null
     // Rotation race: the bottom-left button width was captured once
@@ -211,15 +209,23 @@ class ViewerOverlay(private val context: Context) {
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
             setOnTouchListener { v, e ->
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePhoneIme()
-                if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { hidePhoneIme(); pressAnim(v, true) }
+                    MotionEvent.ACTION_UP -> { pressAnim(v, false); v.performClick() }
+                    MotionEvent.ACTION_CANCEL -> pressAnim(v, false)
+                }
                 true
             }
             setOnClickListener { hidePhoneIme(); onClick(this); hidePhoneIme() }
         }
 
+    private fun pressAnim(v: View, down: Boolean) {
+        v.animate().scaleX(if (down) 0.92f else 1f)
+            .scaleY(if (down) 0.92f else 1f).setDuration(90).start()
+    }
+
     private fun paintSticky() {
-        listOf(ctrlCell to stickyCtrl, altCell to stickyAlt).forEach { (cell, on) ->
+        listOf(ctrlCell to XKeyInjector.stickyCtrl, altCell to XKeyInjector.stickyAlt).forEach { (cell, on) ->
             cell?.background = if (on) android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
@@ -229,8 +235,9 @@ class ViewerOverlay(private val context: Context) {
     }
 
     private fun sendBarKey(name: String) {
-        XKeyInjector.pressNamed(name, stickyCtrl, stickyAlt, false)
-        stickyCtrl = false; stickyAlt = false; paintSticky()
+        val (c, a) = XKeyInjector.consumeSticky()
+        XKeyInjector.pressNamed(name, c, a, false)
+        paintSticky()
         // Never silent: surface an injector failure (owner phone:
         // pill pressable but no function, no message at all).
         Handler(Looper.getMainLooper()).postDelayed({
@@ -259,15 +266,15 @@ class ViewerOverlay(private val context: Context) {
         bar.addView(pillCell("⌨ PC Keyboard", 2.6f, purple = true) { pcKeyboard.toggle() })
         bar.addView(pillCell("ESC", 1f) { sendBarKey("Escape") })
         bar.addView(pillCell("TAB", 1f) { sendBarKey("Tab") })
-        altCell = pillCell("ALT", 1f) { stickyAlt = !stickyAlt; paintSticky() }
+        altCell = pillCell("ALT", 1f) { XKeyInjector.stickyAlt = !XKeyInjector.stickyAlt; paintSticky() }
         bar.addView(altCell)
-        ctrlCell = pillCell("CTRL", 1f) { stickyCtrl = !stickyCtrl; paintSticky() }
+        ctrlCell = pillCell("CTRL", 1f) { XKeyInjector.stickyCtrl = !XKeyInjector.stickyCtrl; paintSticky() }
         bar.addView(ctrlCell)
         bar.addView(pillCell("◀", 0.8f) { sendBarKey("Left") })
         bar.addView(pillCell("▲", 0.8f) { sendBarKey("Up") })
         bar.addView(pillCell("▼", 0.8f) { sendBarKey("Down") })
         bar.addView(pillCell("▶", 0.8f) { sendBarKey("Right") })
-        bar.addView(pillCell("DEL ⌫", 1.1f) { sendBarKey("Delete") })
+        bar.addView(pillCell("DEL ⌫", 1.1f) { sendBarKey("BackSpace") })
         return bar
     }
 
@@ -779,9 +786,24 @@ class ViewerOverlay(private val context: Context) {
             setImageResource(iconRes)
             contentDescription = desc
             setColorFilter(0xFF593BFE.toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xFFF1F2F6.toInt())
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed),
+                    android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(0xFF593BFE.toInt())
+                    })
+                addState(intArrayOf(),
+                    android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(0xFFF1F2F6.toInt())
+                    })
+            }
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> pressAnim(v, true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pressAnim(v, false)
+                }
+                false
             }
             setPadding(dp(10), dp(10), dp(10), dp(10))
             val lp = LinearLayout.LayoutParams(dp(48), dp(48))
@@ -944,9 +966,9 @@ class ViewerOverlay(private val context: Context) {
                     Toast.LENGTH_SHORT
                 ).show()
                 // Tint the audio icon when enabled (white = on, dim = off).
-                val btn = panel.getChildAt(3) as? ImageButton
+                val btn = panel.getChildAt(2) as? ImageButton
                 btn?.imageTintList = android.content.res.ColorStateList.valueOf(
-                    if (nowEnabled) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
+                    if (nowEnabled) 0xFF593BFE.toInt() else 0xFF9E9E9E.toInt()
                 )
             }
         }.start()
@@ -1032,7 +1054,7 @@ class ViewerOverlay(private val context: Context) {
         (context as? android.app.Activity)?.runOnUiThread {
             val btn = panel.getChildAt(4) as? ImageButton
             btn?.imageTintList = android.content.res.ColorStateList.valueOf(
-                if (hudShown) 0xFFFFFFFF.toInt() else 0xFF9E9E9E.toInt()
+                if (hudShown) 0xFF593BFE.toInt() else 0xFF9E9E9E.toInt()
             )
         }
     }
@@ -1122,9 +1144,10 @@ class ViewerOverlay(private val context: Context) {
         } else {
             context.getString(R.string.ui_hud_temp) + " …"
         }
-        return listOfNotNull(fpsPart, ramPart.takeIf { !it.endsWith("…") },
+        val parts = listOfNotNull(fpsPart, ramPart.takeIf { !it.endsWith("…") },
             batteryPart.takeIf { !it.endsWith("…") },
-            tempPart.takeIf { !it.endsWith("…") }).joinToString("  ·  ")
+            tempPart.takeIf { !it.endsWith("…") })
+        return if (parts.isEmpty()) "الأداء …" else parts.joinToString("  ·  ")
     }
 
     /** Guest RAM from the sampler status file; "RAM …" when the
@@ -1178,7 +1201,7 @@ class ViewerOverlay(private val context: Context) {
     private fun readLorieLogcat(): String {
         return try {
             val proc = Runtime.getRuntime().exec(
-                arrayOf("/system/bin/logcat", "-d", "-t", "200", "-v", "time")
+                arrayOf("/system/bin/logcat", "-d", "-s", "LorieNative:*", "-t", "20", "-v", "time")
             )
             if (!proc.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
                 proc.destroy()
