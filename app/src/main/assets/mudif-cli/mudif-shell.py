@@ -143,9 +143,9 @@ window { background: transparent; }
 .all-apps-btn:hover { background: rgba(89,59,254,0.14); }
 .all-apps-btn:active { background: #593BFE; color: white; }
 .group-title { color: #593BFE; font-size: 12px; font-weight: bold;
-  padding: 8px 8px 2px 8px; }
+  padding: 6px 8px 0px 8px; }
 .app-row { background: transparent; border: none; box-shadow: none;
-  padding: 5px 10px; border-radius: 10px; }
+  padding: 3px 10px; border-radius: 10px; min-height: 0; }
 .app-row:hover, .app-row:focus { background: rgba(89,59,254,0.10); }
 .app-row:active { background: rgba(89,59,254,0.22); }
 .app-row-name { color: #1E1B3A; font-size: 13px; font-weight: bold; }
@@ -154,7 +154,7 @@ window { background: transparent; }
   padding: 2px 8px; border-radius: 10px; }
 .clock-btn:hover { background: rgba(89,59,254,0.10); }
 .clock-btn:active { background: rgba(89,59,254,0.28); }
-.cal-day { color: #1E1B3A; font-size: 12px; padding: 6px 0;
+.cal-day { color: #1E1B3A; font-size: 12px; padding: 4px 0;
   border-radius: 999px; }
 .cal-today { background: #593BFE; color: white; font-weight: bold; }
 .cal-head { color: #64748B; font-size: 11px; font-weight: bold;
@@ -742,6 +742,7 @@ class Shell:
             nav.set_direction(Gtk.TextDirection.LTR)
             prev_b = Gtk.Button(label="‹")
             prev_b.get_style_context().add_class("cal-nav")
+            prev_b.set_size_request(36, 32)
             def go(delta):
                 self._cal_offset += delta
                 render()
@@ -750,19 +751,25 @@ class Shell:
             mt = Gtk.Label(label="%s %d" % (months[month - 1], year))
             mt.get_style_context().add_class("title")
             mt.set_xalign(0.5)
+            mt.set_ellipsize(3)  # Pango.EllipsizeMode.END
             nav.pack_start(mt, True, True, 0)
             next_b = Gtk.Button(label="›")
             next_b.get_style_context().add_class("cal-nav")
+            next_b.set_size_request(36, 32)
             next_b.connect("clicked", lambda _b: go(-1))
             nav.pack_start(next_b, False, False, 0)
-            if self._cal_offset:
-                today_b = Gtk.Button(label="اليوم")
-                today_b.get_style_context().add_class("cal-nav")
-                def back_today(_b):
-                    self._cal_offset = 0
-                    render()
-                today_b.connect("clicked", back_today)
-                nav.pack_start(today_b, False, False, 0)
+            # اليوم always reserves its slot (disabled on the
+            # current month): appearing only after a month change
+            # squeezed the nav row and clipped its label.
+            today_b = Gtk.Button(label="اليوم")
+            today_b.get_style_context().add_class("cal-nav")
+            today_b.set_size_request(64, 32)
+            today_b.set_sensitive(bool(self._cal_offset))
+            def back_today(_b):
+                self._cal_offset = 0
+                render()
+            today_b.connect("clicked", back_today)
+            nav.pack_start(today_b, False, False, 0)
             lay.pack_start(nav, False, False, 0)
             grid = Gtk.Grid()
             grid.set_column_homogeneous(True)
@@ -785,7 +792,10 @@ class Shell:
             lay.show_all()
         render()
         w = min(350, self.W - 24)
-        h = min(410, max(320, self.H - 130))
+        # Tall enough for a six-week month plus the nav row, so
+        # the last week / اليوم row is never clipped at the
+        # panel bottom.
+        h = min(430, max(340, self.H - 116))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
@@ -998,6 +1008,65 @@ class Shell:
         # the capture so cells receive clicked like the column.
         scroll.set_kinetic_scrolling(False)
         scroll.set_capture_button_press(False)
+        # Finger drag-scroll, done by hand: kinetic scrolling
+        # ate the tap on this X server (p207), but with it off
+        # the all-apps list could not be scrolled by finger at
+        # all. A press that moves >8px scrolls the adjustment
+        # and suppresses the row click on release; a still tap
+        # still launches. Release keeps a short momentum glide.
+        drag = {"y": None, "val": 0.0, "moved": False,
+                "vel": 0.0, "t": 0, "glide": None}
+        def drag_press(_w, event):
+            if event.button != 1:
+                return False
+            if drag["glide"] is not None:
+                GLib.source_remove(drag["glide"])
+                drag["glide"] = None
+            drag["y"] = event.y_root
+            drag["ly"] = event.y_root
+            drag["val"] = scroll.get_vadjustment().get_value()
+            drag["moved"] = False
+            drag["vel"] = 0.0
+            drag["t"] = event.time
+            return False
+        def drag_motion(_w, event):
+            if drag["y"] is None:
+                return False
+            dy = event.y_root - drag["y"]
+            if abs(dy) > 8:
+                drag["moved"] = True
+            if not drag["moved"]:
+                return False
+            if event.time > drag["t"]:
+                drag["vel"] = (event.y_root - drag["ly"]) / \
+                    max(1, event.time - drag["t"])
+            drag["ly"] = event.y_root
+            drag["t"] = event.time
+            scroll.get_vadjustment().set_value(drag["val"] - dy)
+            return True
+        def drag_release(_w, event):
+            was_moved = drag["moved"]
+            vel = drag["vel"]
+            drag["y"] = None
+            if was_moved and abs(vel) > 0.25:
+                state = {"v": -vel * 16}
+                def glide():
+                    adj = scroll.get_vadjustment()
+                    adj.set_value(adj.get_value() + state["v"])
+                    state["v"] *= 0.92
+                    if abs(state["v"]) < 0.5:
+                        drag["glide"] = None
+                        return False
+                    return True
+                drag["glide"] = GLib.timeout_add(16, glide)
+            return False
+        def attach_drag(widget):
+            widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK
+                              | Gdk.EventMask.BUTTON_MOTION_MASK
+                              | Gdk.EventMask.BUTTON_RELEASE_MASK)
+            widget.connect("button-press-event", drag_press)
+            widget.connect("motion-notify-event", drag_motion)
+            widget.connect("button-release-event", drag_release)
         # Three pages in one card with a slide transition:
         # home (pinned/recommended), all apps (full list grouped
         # by first letter, Windows style), account (footer user
@@ -1011,7 +1080,7 @@ class Shell:
         stack.set_hhomogeneous(False)
         stack.set_vhomogeneous(False)
         stack.add_named(body, "home")
-        all_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        all_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         all_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         all_head.set_direction(Gtk.TextDirection.LTR)
         back_btn = Gtk.Button(label="›  رجوع")
@@ -1024,12 +1093,15 @@ class Shell:
         all_title.set_xalign(1.0)
         all_head.pack_end(all_title, False, False, 0)
         all_body.pack_start(all_head, False, False, 0)
-        ordered = sorted(self.apps, key=lambda a: a["name"].casefold())
+        def norm_group(name):
+            g = name[:1].upper()
+            return "ا" if g in "أإآٱ" else g
+        ordered = sorted(
+            self.apps,
+            key=lambda a: norm_group(a["name"]) + a["name"][1:].casefold())
         last_group = None
         for a in ordered:
-            group = a["name"][:1].upper()
-            if group in "أإآ":
-                group = "ا"
+            group = norm_group(a["name"])
             if group != last_group:
                 last_group = group
                 g = Gtk.Label(label=group)
@@ -1041,7 +1113,7 @@ class Shell:
             rowb = Gtk.Button()
             rowb.set_relief(Gtk.ReliefStyle.NONE)
             rowb.get_style_context().add_class("app-row")
-            rowb.set_size_request(-1, 44)
+            rowb.set_size_request(-1, 38)
             rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             rbox.set_direction(Gtk.TextDirection.LTR)
             names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -1050,12 +1122,16 @@ class Shell:
             nm.set_xalign(0.0)
             names.pack_start(nm, False, False, 0)
             rbox.pack_start(names, True, True, 0)
-            pix = icon_pixbuf(a, 24)
+            pix = icon_pixbuf(a, 22)
             if pix is not None:
                 rbox.pack_start(Gtk.Image.new_from_pixbuf(pix),
                                 False, False, 0)
             rowb.add(rbox)
+            attach_drag(rowb)
             def app_clicked(_b, a=a):
+                if drag["moved"]:
+                    drag["moved"] = False
+                    return
                 self.close_start()
                 launch(a)
             rowb.connect("clicked", app_clicked)
@@ -1091,7 +1167,11 @@ class Shell:
             ab.set_relief(Gtk.ReliefStyle.NONE)
             ab.get_style_context().add_class("app-row")
             ab.set_size_request(-1, 44)
+            attach_drag(ab)
             def acc_clicked(_b, cmd=cmd):
+                if drag["moved"]:
+                    drag["moved"] = False
+                    return
                 self.close_start()
                 launch({"exec": cmd})
             ab.connect("clicked", acc_clicked)
@@ -1100,6 +1180,11 @@ class Shell:
         all_btn.connect("clicked",
                         lambda _b: stack.set_visible_child_name("all"))
         scroll.add(stack)
+        # Dragging on group labels / empty list area scrolls too
+        # (events the rows do not consume bubble to the viewport).
+        viewport = scroll.get_child()
+        if viewport is not None:
+            attach_drag(viewport)
         lay.pack_start(scroll, True, True, 0)
         lay.pack_start(Gtk.Separator(
             orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
