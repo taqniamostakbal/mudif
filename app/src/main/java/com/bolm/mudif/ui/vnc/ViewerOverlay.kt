@@ -120,17 +120,25 @@ class ViewerOverlay(private val context: Context) {
     // (owner p205). Track started activities: viewer started
     // before VncActivity stops, so count never hits 0 between
     // them; HOME/exit drops it to 0 and everything suspends.
-    private var startedActivities = 0
+    // p207: a plain counter registered AFTER VncActivity had
+    // already started went 0 -> viewer start 1 -> VncActivity
+    // stop 0, suspending pill+edge on the desktop itself (p206
+    // rig: absent on desktop, back over the ready screen). Track
+    // started activity INSTANCES, seeded at registration with
+    // every activity already started.
+    private val startedActivities =
+        java.util.Collections.newSetFromMap(
+            java.util.WeakHashMap<android.app.Activity, Boolean>())
     private var suspended = false
     private val lifecycleCallbacks =
         object : android.app.Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {
-                startedActivities++
+                startedActivities.add(activity)
                 if (suspended) resumeOverlays()
             }
             override fun onActivityStopped(activity: android.app.Activity) {
-                startedActivities = (startedActivities - 1).coerceAtLeast(0)
-                if (startedActivities == 0 && shown) suspendOverlays()
+                startedActivities.remove(activity)
+                if (startedActivities.isEmpty() && shown) suspendOverlays()
             }
             override fun onActivityCreated(a: android.app.Activity,
                 b: android.os.Bundle?) {}
@@ -558,7 +566,8 @@ class ViewerOverlay(private val context: Context) {
             // force viewer extra-keys hidden, show our slim pill.
             try {
                 ViewerPrefs.prefs(context).edit()
-                    .putBoolean("additionalKbdVisible", false).apply()
+                    .putBoolean("additionalKbdVisible", false)
+                    .putBoolean("PIP", false).apply()
                 context.sendBroadcast(
                     Intent("com.termux.x11.ACTION_PREFERENCES_CHANGED")
                         .putExtra("key", "mudifPillBar")
@@ -583,6 +592,19 @@ class ViewerOverlay(private val context: Context) {
                 pillBar = bar; pillParams = barParams; stalePillBar = bar
                 try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
                 try {
+                    // Seed with activities started before registration:
+                    // this screen, plus the viewer if it already won
+                    // the start race (lifecycle at least STARTED).
+                    (context as? android.app.Activity)?.let {
+                        startedActivities.add(it)
+                    }
+                    try {
+                        com.termux.x11.MainActivity.getInstance()?.let { v ->
+                            if (v.lifecycle.currentState.isAtLeast(
+                                    androidx.lifecycle.Lifecycle.State.STARTED))
+                                startedActivities.add(v)
+                        }
+                    } catch (_: Exception) { }
                     (context.applicationContext as? android.app.Application)
                         ?.registerActivityLifecycleCallbacks(lifecycleCallbacks)
                 } catch (_: Exception) { }
@@ -626,7 +648,7 @@ class ViewerOverlay(private val context: Context) {
                 ?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         } catch (_: Exception) { }
         suspended = false
-        startedActivities = 0
+        startedActivities.clear()
         pillParams = null
         pcKeyboard.hide()
         hideHud()

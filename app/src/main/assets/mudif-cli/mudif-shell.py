@@ -231,7 +231,10 @@ def launch(a):
     env = dict(os.environ)
     env.setdefault("DISPLAY", ":6")
     env["HOME"] = "/root"
-    env.setdefault("XDG_RUNTIME_DIR", "/run/user/0")
+    env["XDG_RUNTIME_DIR"] = "/run/user/0"
+    if "DBUS_SESSION_BUS_ADDRESS" not in env and \
+            os.path.exists("/run/user/0/bus"):
+        env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/user/0/bus"
     try:
         subprocess.Popen(a["exec"], shell=True, env=env,
                          stdout=open("/tmp/mudif-shell.log", "ab"),
@@ -243,6 +246,7 @@ def launch(a):
 def cell(a, icon_px, dark=False, on_click=None):
     btn = Gtk.Button()
     btn.set_relief(Gtk.ReliefStyle.NONE)
+    btn.set_size_request(-1, icon_px + 28)
     btn.get_style_context().add_class("cell")
     btn.set_tooltip_text(a["name"])
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
@@ -322,7 +326,7 @@ class Shell:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         max_items = max(0, (self.H - 120) // 64)
         for a in self.apps[:max_items]:
-            box.pack_start(cell(a, 34), False, False, 0)
+            box.pack_start(cell(a, 34, on_click=self.close_start), False, False, 0)
         col.add(box)
         # No compositor in guest X11: RGBA renders black. Paint
         # the column with the exact wallpaper crop behind it.
@@ -401,6 +405,7 @@ class Shell:
             b.set_size_request(40, 40)
             b.set_tooltip_text(a["name"])
             def clicked(_b, a=a, b=b):
+                self.close_start()
                 launch(a)
                 b.get_style_context().add_class("running")
             b.connect("clicked", clicked)
@@ -408,8 +413,10 @@ class Shell:
         search = Gtk.Button(label="⌕  ابحث هنا")
         search.get_style_context().add_class("search")
         search.set_size_request(110 if self.W >= 700 else 76, 32)
-        search.connect("clicked",
-                       lambda _b: launch({"exec": "lxqt-runner"}))
+        def do_task_search(_b):
+            self.close_start()
+            launch({"exec": "lxqt-runner"})
+        search.connect("clicked", do_task_search)
         center.pack_start(search, False, False, 0)
         lay.pack_start(center, True, False, 0)
         # Tray (sample): bluetooth / volume / battery theme icons
@@ -438,8 +445,10 @@ class Shell:
                 b.set_relief(Gtk.ReliefStyle.NONE)
                 b.set_image(Gtk.Image.new_from_pixbuf(pix))
                 b.set_tooltip_text(tip)
-                b.connect("clicked",
-                          lambda _b, e=exe: launch({"exec": e}))
+                def tray_clicked(_b, e=exe):
+                    self.close_start()
+                    launch({"exec": e})
+                b.connect("clicked", tray_clicked)
                 tray.pack_start(b, False, False, 0)
             else:
                 img = Gtk.Image.new_from_pixbuf(pix)
@@ -469,10 +478,16 @@ class Shell:
             self.clock.set_text("%02d:%02d\n%s %d" % (
                 now.hour, now.minute, days[now.weekday()], now.day))
         return True
-    def toggle_start(self):
+    def close_start(self):
+        # Any launch (column, pinned, search, tray, grid) closes
+        # the start menu; p206 rig: column Files opened BEHIND a
+        # still-open menu.
         if self.start is not None:
             self.start.destroy()
             self.start = None
+    def toggle_start(self):
+        if self.start is not None:
+            self.close_start()
             return
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
@@ -487,7 +502,7 @@ class Shell:
         search.set_size_request(-1, 30)
         def do_search(_b):
             launch({"exec": "lxqt-runner"})
-            self.toggle_start()
+            self.close_start()
         search.connect("clicked", do_search)
         lay.pack_start(search, False, False, 0)
         title = Gtk.Label(label="مثبتة")
@@ -500,7 +515,7 @@ class Shell:
         grid.set_column_homogeneous(True)
         cols = 6 if self.W >= self.H else 4
         for i, a in enumerate(self.apps[:12]):
-            grid.attach(cell(a, 20, dark=True, on_click=self.toggle_start),
+            grid.attach(cell(a, 24, dark=True, on_click=self.close_start),
                         i % cols, i // cols, 1, 1)
         lay.pack_start(grid, False, False, 0)
         title2 = Gtk.Label(label="موصى به")
@@ -513,8 +528,8 @@ class Shell:
         row.set_column_spacing(4)
         row.set_column_homogeneous(True)
         for i, a in enumerate(self.apps[12:16] or self.apps[:4]):
-            row.attach(cell(a, 18, dark=True,
-                            on_click=self.toggle_start), i, 0, 1, 1)
+            row.attach(cell(a, 20, dark=True,
+                            on_click=self.close_start), i, 0, 1, 1)
         lay.pack_start(row, False, False, 0)
         # Footer FIXED at panel bottom (p204 rig: it never showed,
         # the body preferred height pushed it out of the fixed
@@ -535,7 +550,7 @@ class Shell:
         power = Gtk.Button(label="⏻  طاقة")
         power.set_relief(Gtk.ReliefStyle.NONE)
         power.get_style_context().add_class("title")
-        power.connect("clicked", lambda _b: self.toggle_start())
+        power.connect("clicked", lambda _b: self.close_start())
         foot.pack_start(power, False, False, 0)
         user_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         user_box.set_direction(Gtk.TextDirection.LTR)
@@ -558,13 +573,13 @@ class Shell:
         # Panel sits above taskbar (48) + pill (~52) and is tall
         # enough that pinned + recommended labels fit without
         # scrolling in landscape (p205 fold defect).
-        h = min(440, max(300, self.H - 136))
+        h = min(470, max(300, self.H - 120))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
         panel.show_all()
         panel.resize(w, h)
-        panel.move((self.W - w) // 2, max(4, self.H - 132 - h))
+        panel.move((self.W - w) // 2, max(4, self.H - 116 - h))
         panel.present()
         self.start = panel
 
