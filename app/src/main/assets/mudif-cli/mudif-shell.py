@@ -110,6 +110,9 @@ window { background: transparent; }
 .bar button { background: transparent; border: none; box-shadow: none;
   padding: 2px; }
 .bar button:hover { background: rgba(89,59,254,0.10); }
+.bar button:active { background: rgba(89,59,254,0.28);
+  border-radius: 10px; }
+.bar button:focus { outline: none; box-shadow: none; }
 .bar button.running { border-bottom: 3px solid #593BFE;
   background: rgba(89,59,254,0.12); }
 .search { background: #F1F0FA; border: 1px solid #E2E0F5;
@@ -134,6 +137,32 @@ window { background: transparent; }
   padding: 3px; border-radius: 8px; }
 .tray-btn:hover { background: rgba(89,59,254,0.12); }
 .tray-btn:active { background: #593BFE; }
+.all-apps-btn { background: #F1F0FA; border: 1px solid #E2E0F5;
+  border-radius: 9px; color: #1E1B3A; font-size: 11px;
+  font-weight: bold; padding: 4px 10px; box-shadow: none; }
+.all-apps-btn:hover { background: rgba(89,59,254,0.14); }
+.all-apps-btn:active { background: #593BFE; color: white; }
+.group-title { color: #593BFE; font-size: 12px; font-weight: bold;
+  padding: 8px 8px 2px 8px; }
+.app-row { background: transparent; border: none; box-shadow: none;
+  padding: 5px 10px; border-radius: 10px; }
+.app-row:hover, .app-row:focus { background: rgba(89,59,254,0.10); }
+.app-row:active { background: rgba(89,59,254,0.22); }
+.app-row-name { color: #1E1B3A; font-size: 13px; font-weight: bold; }
+.app-row-id { color: #64748B; font-size: 10px; }
+.clock-btn { background: transparent; border: none; box-shadow: none;
+  padding: 2px 8px; border-radius: 10px; }
+.clock-btn:hover { background: rgba(89,59,254,0.10); }
+.clock-btn:active { background: rgba(89,59,254,0.28); }
+.cal-day { color: #1E1B3A; font-size: 12px; padding: 6px 0;
+  border-radius: 999px; }
+.cal-today { background: #593BFE; color: white; font-weight: bold; }
+.cal-head { color: #64748B; font-size: 11px; font-weight: bold;
+  padding: 4px 0; }
+.cal-nav { background: #F1F0FA; border: 1px solid #E2E0F5;
+  border-radius: 9px; color: #1E1B3A; font-weight: bold;
+  padding: 2px 12px; box-shadow: none; }
+.cal-nav:active { background: #593BFE; color: white; }
 """
 
 def parse_desktop(path):
@@ -286,6 +315,8 @@ class Shell:
         self.apps = load_apps()
         self.start = None
         self.search_panel = None
+        self.calendar_panel = None
+        self._cal_offset = 0
         self.column = None
         self.bar = None
         self.clock = None
@@ -411,8 +442,14 @@ class Shell:
         lay.set_direction(Gtk.TextDirection.LTR)
         lay.set_margin_start(10)
         lay.set_margin_end(10)
-        lang = Gtk.Label(label="عربي")
-        lang.get_style_context().add_class("lang")
+        lang = Gtk.Button(label="عربي")
+        lang.set_relief(Gtk.ReliefStyle.NONE)
+        lang.get_style_context().add_class("clock-btn")
+        lang.set_tooltip_text("اللغة ولوحة المفاتيح")
+        def lang_clicked(_b):
+            self.close_start(); self.close_search(); self.close_calendar()
+            launch({"exec": "lxqt-config-input"})
+        lang.connect("clicked", lang_clicked)
         lay.pack_start(lang, False, False, 0)
         center = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         center.set_direction(Gtk.TextDirection.LTR)
@@ -508,7 +545,13 @@ class Shell:
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         right.set_direction(Gtk.TextDirection.LTR)
         right.pack_start(tray, False, False, 0)
-        right.pack_start(self.clock, False, False, 0)
+        clock_btn = Gtk.Button()
+        clock_btn.set_relief(Gtk.ReliefStyle.NONE)
+        clock_btn.get_style_context().add_class("clock-btn")
+        clock_btn.add(self.clock)
+        clock_btn.set_tooltip_text("الساعة والتقويم")
+        clock_btn.connect("clicked", lambda _b: self.toggle_calendar())
+        right.pack_start(clock_btn, False, False, 0)
         lay.pack_end(right, False, False, 0)
         bar.add(lay)
         bar.set_gravity(Gdk.Gravity.STATIC)
@@ -526,39 +569,246 @@ class Shell:
             self.clock.set_text("%02d:%02d\n%s %d" % (
                 now.hour, now.minute, days[now.weekday()], now.day))
         return True
-    def _animate_panel(self, panel, w, h, final_y):
-        # Professional rise+fade: start 18px low and transparent,
-        # settle above the taskbar/pill in ~180ms. No compositor
-        # needed; Gtk opacity + move are real X11 operations.
+    def _shape_rounded(self, panel, w, h, radius=18):
+        # Owner p216 photo: black squares at the start card
+        # corners. Root: CSS border-radius only rounds the
+        # painted card; with no compositor the RGBA window's
+        # corner pixels render black. Shape the X window itself
+        # to a rounded rectangle (horizontal strips) so the
+        # wallpaper truly shows through the corners.
+        try:
+            import math
+            region = cairo.Region()
+            for y in range(h):
+                if y < radius:
+                    dy = radius - y - 0.5
+                elif y >= h - radius:
+                    dy = y - (h - radius) + 0.5
+                else:
+                    dy = 0
+                inset = 0
+                if dy:
+                    inset = int(math.ceil(
+                        radius - math.sqrt(max(0.0, radius * radius - dy * dy))))
+                if w - 2 * inset > 0:
+                    region.union(cairo.RectangleInt(
+                        inset, y, w - 2 * inset, 1))
+            gdk_win = panel.get_window()
+            if gdk_win is not None:
+                gdk_win.shape_combine_region(region, 0, 0)
+            else:
+                panel.shape_combine_region(region)
+        except Exception:
+            pass
+    def _animate_panel(self, panel, w, h, final_y, final_x=None):
+        # Windows-style open: rise 24px with cubic ease-out and
+        # fade over ~220ms. Shape first so no black corner is
+        # visible at any animation frame.
+        # Black corners root, measured on rig: X shape is not
+        # honoured by this X server, so shaped corners still
+        # rendered black. Paint the window itself with the exact
+        # wallpaper crop behind the card (same trick as the icon
+        # column); the rounded card sits inside it and corners
+        # show wallpaper, not black.
+        if not getattr(panel, "_mudif_card_wrapped", False):
+            panel._mudif_card_wrapped = True
+            child = panel.get_child()
+            if child is not None:
+                panel.remove(child)
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                card.get_style_context().add_class("panel")
+                card.pack_start(child, True, True, 0)
+                panel.add(card)
+            panel.get_style_context().remove_class("panel")
+            wp = "/usr/share/backgrounds/mudif-wallpaper-green.png"
+            if os.path.exists(wp):
+                prov = Gtk.CssProvider()
+                prov.load_from_data(
+                    ("window { background-image: url('file://%s');"
+                     " background-size: %dpx %dpx;"
+                     " background-position: -%dpx -%dpx; }"
+                     % (wp, self.W, self.H,
+                        (self.W - w) // 2 if final_x is None else final_x,
+                        final_y)).encode())
+                panel.get_style_context().add_provider(
+                    prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        # Size, position and shape BEFORE mapping: mapping first
+        # flashed one black unshaped frame on the owner phone
+        # when pressing start (2026-12-20).
+        x = (self.W - w) // 2 if final_x is None else final_x
+        panel.set_default_size(w, h)
+        panel.resize(w, h)
+        panel.move(x, final_y + 24)
+        self._shape_rounded(panel, w, h)
         panel.set_opacity(0.0)
         panel.show_all()
         panel.resize(w, h)
-        x = (self.W - w) // 2
-        panel.move(x, final_y + 18)
+        panel.move(x, final_y + 24)
+        self._shape_rounded(panel, w, h)
         panel.present()
+        # Re-shape on every allocation: resize/map can reset the
+        # X shape and leave one black corner triangle.
+        if not getattr(panel, "_mudif_shape_hooked", False):
+            panel._mudif_shape_hooked = True
+            panel.connect("size-allocate",
+                          lambda _w, a: self._shape_rounded(panel, a.width, a.height))
+        state = {"step": 0}
+        def frame():
+            state["step"] += 1
+            t = min(1.0, state["step"] / 14.0)
+            ease = 1 - (1 - t) ** 3
+            try:
+                panel.set_opacity(ease)
+                panel.move(x, int(final_y + 24 * (1 - ease)))
+            except Exception:
+                return False
+            return t < 1.0
+        GLib.timeout_add(16, frame)
+    def _animate_close(self, panel, done):
+        # Reverse of open: sink 18px and fade over ~140ms, then
+        # destroy. done() clears the owner's reference at once so
+        # a fast re-tap opens a fresh panel instead of fighting
+        # the closing one.
+        done()
+        try:
+            x, y = panel.get_position()
+        except Exception:
+            panel.destroy()
+            return
         state = {"step": 0}
         def frame():
             state["step"] += 1
             t = min(1.0, state["step"] / 9.0)
-            ease = 1 - (1 - t) * (1 - t)
+            ease = t * t
             try:
-                panel.set_opacity(ease)
-                panel.move(x, int(final_y + 18 * (1 - ease)))
+                panel.set_opacity(1.0 - ease)
+                panel.move(x, int(y + 18 * ease))
             except Exception:
                 return False
-            return t < 1.0
-        GLib.timeout_add(20, frame)
+            if t >= 1.0:
+                panel.destroy()
+                return False
+            return True
+        GLib.timeout_add(16, frame)
 
-    def close_search(self):
+    def close_calendar(self, animated=False):
+        if self.calendar_panel is not None:
+            panel = self.calendar_panel
+            if animated:
+                self._animate_close(
+                    panel, lambda: setattr(self, "calendar_panel", None))
+            else:
+                panel.destroy()
+                self.calendar_panel = None
+    def toggle_calendar(self):
+        if self.calendar_panel is not None:
+            self.close_calendar(animated=True)
+            return
+        self.close_start()
+        self.close_search()
+        self._cal_offset = 0
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        for setter, value in ((lay.set_margin_start, 16),
+                              (lay.set_margin_end, 16),
+                              (lay.set_margin_top, 14),
+                              (lay.set_margin_bottom, 12)):
+            setter(value)
+        panel.add(lay)
+        months = ["يناير", "فبراير", "مارس", "أبريل", "ماي", "يونيو",
+                  "يوليوز", "غشت", "شتنبر", "أكتوبر", "نونبر", "دجنبر"]
+        days = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس",
+                "الجمعة", "السبت", "الأحد"]
+        def render():
+            import calendar as calmod
+            for child in list(lay.get_children()):
+                lay.remove(child)
+            now = datetime.datetime.now()
+            total = now.year * 12 + (now.month - 1) + self._cal_offset
+            year, month = total // 12, total % 12 + 1
+            big = Gtk.Label(label="%02d:%02d" % (now.hour, now.minute))
+            big.get_style_context().add_class("title")
+            big.set_xalign(0.5)
+            lay.pack_start(big, False, False, 0)
+            full = Gtk.Label(label="%s %d %s %d" % (
+                days[now.weekday()], now.day, months[now.month - 1],
+                now.year))
+            full.get_style_context().add_class("clock")
+            full.set_xalign(0.5)
+            lay.pack_start(full, False, False, 0)
+            nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            nav.set_direction(Gtk.TextDirection.LTR)
+            prev_b = Gtk.Button(label="‹")
+            prev_b.get_style_context().add_class("cal-nav")
+            def go(delta):
+                self._cal_offset += delta
+                render()
+            prev_b.connect("clicked", lambda _b: go(1))
+            nav.pack_start(prev_b, False, False, 0)
+            mt = Gtk.Label(label="%s %d" % (months[month - 1], year))
+            mt.get_style_context().add_class("title")
+            mt.set_xalign(0.5)
+            nav.pack_start(mt, True, True, 0)
+            next_b = Gtk.Button(label="›")
+            next_b.get_style_context().add_class("cal-nav")
+            next_b.connect("clicked", lambda _b: go(-1))
+            nav.pack_start(next_b, False, False, 0)
+            if self._cal_offset:
+                today_b = Gtk.Button(label="اليوم")
+                today_b.get_style_context().add_class("cal-nav")
+                def back_today(_b):
+                    self._cal_offset = 0
+                    render()
+                today_b.connect("clicked", back_today)
+                nav.pack_start(today_b, False, False, 0)
+            lay.pack_start(nav, False, False, 0)
+            grid = Gtk.Grid()
+            grid.set_column_homogeneous(True)
+            grid.set_row_spacing(2)
+            for c, dname in enumerate(["اثنين", "ثلاثاء", "أربعاء",
+                                       "خميس", "جمعة", "سبت", "أحد"]):
+                hd = Gtk.Label(label=dname)
+                hd.get_style_context().add_class("cal-head")
+                grid.attach(hd, c, 0, 1, 1)
+            weeks = calmod.monthcalendar(year, month)
+            for r, week in enumerate(weeks):
+                for c, day in enumerate(week):
+                    lab = Gtk.Label(label=str(day) if day else "")
+                    lab.get_style_context().add_class("cal-day")
+                    if day == now.day and month == now.month \
+                            and year == now.year:
+                        lab.get_style_context().add_class("cal-today")
+                    grid.attach(lab, c, r + 1, 1, 1)
+            lay.pack_start(grid, False, False, 0)
+            lay.show_all()
+        render()
+        w = min(350, self.W - 24)
+        h = min(410, max(320, self.H - 130))
+        panel.set_gravity(Gdk.Gravity.STATIC)
+        panel.set_resizable(False)
+        panel.set_size_request(w, h)
+        self.calendar_panel = panel
+        self._animate_panel(panel, w, h, max(4, self.H - 116 - h),
+                            final_x=max(4, self.W - w - 12))
+
+    def close_search(self, animated=False):
         if self.search_panel is not None:
-            self.search_panel.destroy()
-            self.search_panel = None
+            panel = self.search_panel
+            if animated:
+                self._animate_close(
+                    panel, lambda: setattr(self, "search_panel", None))
+            else:
+                panel.destroy()
+                self.search_panel = None
 
     def toggle_search(self):
         if self.search_panel is not None:
-            self.close_search()
+            self.close_search(animated=True)
             return
         self.close_start()
+        self.close_calendar()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -662,17 +912,25 @@ class Shell:
         except OSError:
             pass
 
-    def close_start(self):
+    def close_start(self, animated=False):
         # Any launch (column, pinned, search, tray, grid) closes
         # the start menu; p206 rig: column Files opened BEHIND a
-        # still-open menu.
+        # still-open menu. Toggle-close animates; launches close
+        # at once so the program is never behind the card.
         if self.start is not None:
-            self.start.destroy()
-            self.start = None
+            panel = self.start
+            if animated:
+                self._animate_close(
+                    panel, lambda: setattr(self, "start", None))
+            else:
+                panel.destroy()
+                self.start = None
     def toggle_start(self):
         if self.start is not None:
-            self.close_start()
+            self.close_start(animated=True)
             return
+        self.close_calendar()
+        self.close_search()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -688,10 +946,20 @@ class Shell:
             self.toggle_search()
         search.connect("clicked", do_search)
         lay.pack_start(search, False, False, 0)
+        # Windows layout: Pinned header with an All apps button
+        # that slides to the full alphabetical list (owner
+        # 2026-12-20: all apps, organised, like Windows).
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        header.set_direction(Gtk.TextDirection.LTR)
         title = Gtk.Label(label="مثبتة")
         title.get_style_context().add_class("title")
         title.set_xalign(1.0)
-        lay.pack_start(title, False, False, 0)
+        header.pack_start(title, False, False, 0)
+        all_btn = Gtk.Button(label="كل التطبيقات  ‹")
+        all_btn.get_style_context().add_class("all-apps-btn")
+        all_btn.set_size_request(150, 32)
+        header.pack_end(all_btn, False, False, 0)
+        lay.pack_start(header, False, False, 0)
         grid = Gtk.Grid()
         grid.set_column_spacing(4)
         grid.set_row_spacing(4)
@@ -730,7 +998,108 @@ class Shell:
         # the capture so cells receive clicked like the column.
         scroll.set_kinetic_scrolling(False)
         scroll.set_capture_button_press(False)
-        scroll.add(body)
+        # Three pages in one card with a slide transition:
+        # home (pinned/recommended), all apps (full list grouped
+        # by first letter, Windows style), account (footer user
+        # button target: real settings/lock/sign-out actions).
+        stack = Gtk.Stack()
+        stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        stack.set_transition_duration(220)
+        # Non-homogeneous: the all-apps page natural width must
+        # not stretch the home page and push its All-apps button
+        # off the card (rig 2026-12-20: button invisible).
+        stack.set_hhomogeneous(False)
+        stack.set_vhomogeneous(False)
+        stack.add_named(body, "home")
+        all_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        all_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        all_head.set_direction(Gtk.TextDirection.LTR)
+        back_btn = Gtk.Button(label="›  رجوع")
+        back_btn.get_style_context().add_class("all-apps-btn")
+        back_btn.connect("clicked",
+                         lambda _b: stack.set_visible_child_name("home"))
+        all_head.pack_start(back_btn, False, False, 0)
+        all_title = Gtk.Label(label="كل التطبيقات")
+        all_title.get_style_context().add_class("title")
+        all_title.set_xalign(1.0)
+        all_head.pack_end(all_title, False, False, 0)
+        all_body.pack_start(all_head, False, False, 0)
+        ordered = sorted(self.apps, key=lambda a: a["name"].casefold())
+        last_group = None
+        for a in ordered:
+            group = a["name"][:1].upper()
+            if group in "أإآ":
+                group = "ا"
+            if group != last_group:
+                last_group = group
+                g = Gtk.Label(label=group)
+                g.get_style_context().add_class("group-title")
+                g.set_direction(Gtk.TextDirection.RTL)
+                g.set_xalign(0.0)
+                g.set_margin_start(12)
+                all_body.pack_start(g, False, False, 0)
+            rowb = Gtk.Button()
+            rowb.set_relief(Gtk.ReliefStyle.NONE)
+            rowb.get_style_context().add_class("app-row")
+            rowb.set_size_request(-1, 44)
+            rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            rbox.set_direction(Gtk.TextDirection.LTR)
+            names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            nm = Gtk.Label(label=a["name"])
+            nm.get_style_context().add_class("app-row-name")
+            nm.set_xalign(0.0)
+            names.pack_start(nm, False, False, 0)
+            rbox.pack_start(names, True, True, 0)
+            pix = icon_pixbuf(a, 24)
+            if pix is not None:
+                rbox.pack_start(Gtk.Image.new_from_pixbuf(pix),
+                                False, False, 0)
+            rowb.add(rbox)
+            def app_clicked(_b, a=a):
+                self.close_start()
+                launch(a)
+            rowb.connect("clicked", app_clicked)
+            all_body.pack_start(rowb, False, False, 0)
+        stack.add_named(all_body, "all")
+        account = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        acc_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        acc_head.set_direction(Gtk.TextDirection.LTR)
+        acc_back = Gtk.Button(label="›  رجوع")
+        acc_back.get_style_context().add_class("all-apps-btn")
+        acc_back.connect("clicked",
+                         lambda _b: stack.set_visible_child_name("home"))
+        acc_head.pack_start(acc_back, False, False, 0)
+        acc_title = Gtk.Label(label="الحساب")
+        acc_title.get_style_context().add_class("title")
+        acc_title.set_xalign(1.0)
+        acc_head.pack_end(acc_title, False, False, 0)
+        account.pack_start(acc_head, False, False, 0)
+        who = Gtk.Label(label="مستخدم مضيف")
+        who.get_style_context().add_class("title")
+        who.set_xalign(0.5)
+        account.pack_start(who, False, False, 0)
+        # Every account action is real: settings opens the Mudif
+        # settings program, lock/sign-out go through lxqt-leave
+        # when present. No dead footer button (owner 2026-12-20).
+        for label, cmd in (
+                ("إعدادات الحساب والنظام", "lxqt-config"),
+                ("قفل الشاشة",
+                 "command -v lxqt-leave >/dev/null && lxqt-leave --lock"),
+                ("تسجيل الخروج",
+                 "command -v lxqt-leave >/dev/null && lxqt-leave --logout")):
+            ab = Gtk.Button(label=label)
+            ab.set_relief(Gtk.ReliefStyle.NONE)
+            ab.get_style_context().add_class("app-row")
+            ab.set_size_request(-1, 44)
+            def acc_clicked(_b, cmd=cmd):
+                self.close_start()
+                launch({"exec": cmd})
+            ab.connect("clicked", acc_clicked)
+            account.pack_start(ab, False, False, 0)
+        stack.add_named(account, "account")
+        all_btn.connect("clicked",
+                        lambda _b: stack.set_visible_child_name("all"))
+        scroll.add(stack)
         lay.pack_start(scroll, True, True, 0)
         lay.pack_start(Gtk.Separator(
             orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
@@ -738,9 +1107,20 @@ class Shell:
         foot.set_direction(Gtk.TextDirection.LTR)
         power = Gtk.Button(label="⏻  طاقة")
         power.set_relief(Gtk.ReliefStyle.NONE)
-        power.get_style_context().add_class("title")
-        power.connect("clicked", lambda _b: self.close_start())
+        power.get_style_context().add_class("all-apps-btn")
+        def power_clicked(_b):
+            # Real power dialog, not a dead close (owner footer
+            # defect): lxqt-leave offers lock/logout/shutdown.
+            self.close_start()
+            launch({"exec": "command -v lxqt-leave >/dev/null "
+                            "&& lxqt-leave || lxqt-config"})
+        power.connect("clicked", power_clicked)
         foot.pack_start(power, False, False, 0)
+        # Footer user is a real button opening the account page
+        # (was a plain label: dead to taps, owner 2026-12-20).
+        user_btn = Gtk.Button()
+        user_btn.set_relief(Gtk.ReliefStyle.NONE)
+        user_btn.get_style_context().add_class("all-apps-btn")
         user_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         user_box.set_direction(Gtk.TextDirection.LTR)
         user = Gtk.Label(label="مستخدم مضيف")
@@ -754,7 +1134,11 @@ class Shell:
                                     False, False, 0)
             except Exception:
                 pass
-        foot.pack_end(user_box, False, False, 0)
+        user_btn.add(user_box)
+        user_btn.connect(
+            "clicked",
+            lambda _b: stack.set_visible_child_name("account"))
+        foot.pack_end(user_btn, False, False, 0)
         foot.set_size_request(-1, 36)
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
