@@ -1,8 +1,10 @@
 package com.bolm.mudif.ui.games
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.bolm.mudif.engine.ComponentIndex
 import com.bolm.mudif.engine.ComponentManager
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.EngineComponents
@@ -35,6 +38,11 @@ import java.util.Locale
  * plus a proof record on the same phone.
  */
 class EngineComponentsActivity : MudifActivity() {
+    private companion object {
+        const val PREFS = "mudif-components"
+        const val PREF_CHANNEL = "channel"
+    }
+
     private val uiHandler = Handler(Looper.getMainLooper())
     private lateinit var listLayout: LinearLayout
     private var busy = false
@@ -65,6 +73,114 @@ class EngineComponentsActivity : MudifActivity() {
         })
     }
 
+    private fun channel(): ComponentIndex.Channel =
+        ComponentIndex.Channel.parse(
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(PREF_CHANNEL, "stable") ?: "stable"
+        ) ?: ComponentIndex.Channel.STABLE
+
+    private fun channelButtonLabel(): String =
+        if (channel() == ComponentIndex.Channel.STABLE) {
+            "القناة: stable (بدل لـ nightly)"
+        } else {
+            "القناة: nightly تجريبية (رجع لـ stable)"
+        }
+
+    /**
+     * Real device facts for driver auto-pick: Build identity, the
+     * Android Vulkan hardware version, and a GPU vendor inferred
+     * from SoC hints. The vendor blob version is not readable
+     * from here, so it stays null (unprobed) and blob rules in a
+     * signed index simply will not fire until a probe exists.
+     */
+    private fun deviceFacts(): ComponentIndex.DeviceFacts {
+        val soc = if (Build.VERSION.SDK_INT >= 31) {
+            Build.SOC_MODEL ?: ""
+        } else {
+            ""
+        }
+        val hints = listOf(
+            Build.HARDWARE, Build.BOARD, Build.DEVICE, Build.MODEL, soc,
+            if (Build.VERSION.SDK_INT >= 31) {
+                Build.SOC_MANUFACTURER ?: ""
+            } else {
+                ""
+            }
+        ).joinToString(" ").lowercase()
+        val vendor = when {
+            "qcom" in hints || "snapdragon" in hints ||
+                "adreno" in hints -> "adreno"
+            "mediatek" in hints || "mali" in hints ||
+                "helio" in hints || "dimensity" in hints ||
+                hints.split(' ').any { it.startsWith("mt") } -> "mali"
+            else -> null
+        }
+        val vulkanVersion = runCatching {
+            packageManager.systemAvailableFeatures
+                .firstOrNull {
+                    it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
+                }?.version
+        }.getOrNull()
+        return ComponentIndex.DeviceFacts(
+            gpuVendor = vendor,
+            gpuModel = soc.ifBlank { Build.HARDWARE },
+            soc = soc.ifBlank { Build.HARDWARE },
+            manufacturer = Build.MANUFACTURER,
+            deviceModel = Build.MODEL,
+            androidApi = Build.VERSION.SDK_INT,
+            vulkanMajor = vulkanVersion?.takeIf { it > 0 }?.shr(22),
+            vulkanMinor = vulkanVersion?.takeIf { it > 0 }
+                ?.shr(12)?.and(0x3FF),
+            vendorBlobVersion = null
+        )
+    }
+
+    /**
+     * Driver auto-pick + signed-index trust state, stated
+     * honestly: the pick comes from built-in rules over real
+     * device facts, and there is no production signing key or
+     * published index yet, so index verification fails closed
+     * and the pinned manifest + installed versions stay in
+     * charge (fallback) until the owner publishes both.
+     */
+    private fun driverBanner(mgr: ComponentManager): View {
+        val facts = deviceFacts()
+        val installedIds = mgr.installedGuestPaths().keys
+        val rules = ComponentIndex.defaultDriverRules()
+        val driver = ComponentIndex.pickDriver(
+            rules, "vulkan-driver", facts, channel(), installedIds
+        )
+        val dxvk = ComponentIndex.pickDriver(
+            rules, "dxvk", facts, channel(), installedIds
+        )
+        fun driverLabel(pick: ComponentIndex.DriverPick): String {
+            val preferred = pick.preferredComponentId ?: return "درايفر النظام"
+            val name = EngineComponents.manifest
+                .firstOrNull { it.id == preferred }?.name ?: preferred
+            return if (pick.needsInstall) {
+                "$name (غير مثبت، الحالي درايفر النظام)"
+            } else {
+                name
+            }
+        }
+        val indexState = if (ComponentIndex.PRODUCTION_TRUSTED_KEYS.isEmpty()) {
+            "index الموقع: لا مفتاح إنتاج ولا index منشور بعد، التحقق " +
+                "مغلق والمثبت يبقى كما هو."
+        } else {
+            "index الموقع: مفتاح الإنتاج مضمن."
+        }
+        return MudifGameUi.banner(
+            this, MudifGameUi.BannerKind.INFO,
+            "الدرايفر المقترح: ${driverLabel(driver)} · " +
+                "DXVK ${dxvk.preferredVersion ?: ""}",
+            "${driver.reasonAr} القناة: ${channel().name.lowercase()}. " +
+                indexState
+        ).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = 0
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
@@ -88,6 +204,24 @@ class EngineComponentsActivity : MudifActivity() {
         }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(10)
+            }
+        })
+        header.addView(MudifGameUi.button(
+            this, channelButtonLabel(),
+            com.bolm.mudif.R.drawable.ic_g_swap,
+            MudifGameUi.ButtonKind.SECONDARY
+        ) {
+            val next = if (channel() == ComponentIndex.Channel.STABLE) {
+                ComponentIndex.Channel.NIGHTLY
+            } else {
+                ComponentIndex.Channel.STABLE
+            }
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_CHANNEL, next.name.lowercase()).apply()
+            recreate()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(8)
             }
         })
         root.addView(header)
@@ -164,6 +298,7 @@ class EngineComponentsActivity : MudifActivity() {
                 (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
             })
         }
+        listLayout.addView(driverBanner(mgr))
         for (entry in EngineComponents.manifest) {
             listLayout.addView(card(entry, mgr, systemReady))
         }
@@ -238,6 +373,20 @@ class EngineComponentsActivity : MudifActivity() {
                 this, com.bolm.mudif.R.drawable.ic_g_cache,
                 "الحجم",
                 "${String.format(Locale.US, "%.1f", mb)} MB · مساحة ${String.format(Locale.US, "%.0f", needMb)} MB"
+            ))
+        }
+        val slots = mgr.slotStatus(entry.id)
+        if (slots.activeSlot != null &&
+            (slots.slotAVersion != null || slots.slotBVersion != null)
+        ) {
+            val bad = slots.badSlot?.let { " · slot $it فشلت في probe" }
+                ?: ""
+            card.addView(MudifGameUi.infoRow(
+                this, com.bolm.mudif.R.drawable.ic_g_rollback,
+                "A/B",
+                "A=${slots.slotAVersion ?: "-"} · " +
+                    "B=${slots.slotBVersion ?: "-"} · " +
+                    "المفعلة ${slots.activeSlot}$bad"
             ))
         }
         if (entry.noteAr.isNotBlank()) {

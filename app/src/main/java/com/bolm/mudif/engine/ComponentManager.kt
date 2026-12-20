@@ -174,6 +174,33 @@ object EngineComponents {
             noteAr = "بني في CI من مصدر Mesa الرسمي المثبت glibc ARM64. دعم Mali-G57 تجريبي وغير مثبت كـ conformant، والمسار الآمن لـ A07 هو vendor Vulkan."
         ),
         Entry(
+            id = "gamescope", name = "gamescope", version = "guest",
+            license = "BSD-2-Clause",
+            arch = "ARM64 Linux (Debian guest package or user build)",
+            gpuRoute = "Nested SDL compositor + FSR upscaling",
+            availability = Availability.SOURCE_BUILD_REQUIRED,
+            sourceUrl = "https://github.com/ValveSoftware/gamescope",
+            noteAr = "لا artifact مضيف جاهز: إن ثبتّ حزمة gamescope داخل الضيف (Debian contrib) أو بنيتها، يكشفها الـprobe ويستعملها FSR. غير مثبت على هاتفك بعد."
+        ),
+        Entry(
+            id = "mangohud", name = "MangoHud", version = "guest",
+            license = "MIT",
+            arch = "ARM64 Linux (Debian guest package or user build)",
+            gpuRoute = "Vulkan/OpenGL HUD overlay",
+            availability = Availability.SOURCE_BUILD_REQUIRED,
+            sourceUrl = "https://github.com/flightlessmango/MangoHud",
+            noteAr = "HUD حقيقي فقط إن وجد binary ARM64 داخل الضيف؛ ملف اللعبة hud=mangohud. غير مثبت على هاتفك بعد."
+        ),
+        Entry(
+            id = "fossilize", name = "Fossilize", version = "guest",
+            license = "MIT",
+            arch = "ARM64 Linux (user build)",
+            gpuRoute = "Vulkan pipeline capture/replay layer",
+            availability = Availability.SOURCE_BUILD_REQUIRED,
+            sourceUrl = "https://github.com/ValveSoftware/Fossilize",
+            noteAr = "التقاط pipelines فقط إن وجدت طبقة Vulkan الحقيقية داخل الضيف؛ بلا طبقة لا ادعاء. غير مثبت على هاتفك بعد."
+        ),
+        Entry(
             id = "mali-vendor", name = "Mali vendor Vulkan", version = "system", license = "Vendor",
             arch = "ARM64 Android system driver", gpuRoute = "Mali vendor Vulkan",
             availability = Availability.VENDOR_SYSTEM,
@@ -298,7 +325,17 @@ class ComponentManager(
         } catch (e: Exception) {
             null
         }
-        val previous = versions.filter { it != active }.maxOrNull()
+        // A version whose slot failed its probe is never a
+        // rollback target, even if it is the newest on disk.
+        val bad = readTrimmed(badSlotFile(id))
+        val badVersion = when (bad?.substringBefore(':')) {
+            "A" -> readTrimmed(slotFile(id, Slot.A))
+            "B" -> readTrimmed(slotFile(id, Slot.B))
+            else -> null
+        }
+        val previous = versions
+            .filter { it != active && it != badVersion }
+            .maxOrNull()
         return Status(active, versions, previous)
     }
 
@@ -325,6 +362,21 @@ class ComponentManager(
      * pinned [EngineComponents.Entry.sizeBytes].
      */
     fun install(entry: EngineComponents.Entry, onProgress: (Long) -> Unit = {}) {
+        installFiles(entry, versionCode = null, onProgress = onProgress)
+        recordActivation(entry.id, entry.version)
+    }
+
+    /**
+     * Download, verify and extract into <id>/<version> WITHOUT
+     * activating it. The active pointer and slots are untouched,
+     * so any failure here leaves the running version exactly as
+     * it was. Activation is a separate, probed step (A/B slots).
+     */
+    private fun installFiles(
+        entry: EngineComponents.Entry,
+        versionCode: Long?,
+        onProgress: (Long) -> Unit = {}
+    ) {
         validatePinned(entry)
         root.mkdirs()
         val usable = root.usableSpace
@@ -367,18 +419,18 @@ class ComponentManager(
             }
             File(extractDir, MARKER).writeText(
                 "id=${entry.id}\nversion=${entry.version}\nsha256=${entry.sha256}\n" +
-                    "license=${entry.license}\nsource=${entry.sourceUrl}\n"
+                    "license=${entry.license}\nsource=${entry.sourceUrl}\n" +
+                    if (versionCode != null) "versionCode=$versionCode\n" else ""
             )
             val target = versionDir(entry.id, entry.version)
             target.parentFile?.mkdirs()
             if (target.exists()) deleteRecursively(target)
             if (!extractDir.renameTo(target)) {
                 // Same filesystem normally; copy fallback keeps the
-                // old active version live until the swap below.
+                // old active version live until activation.
                 copyRecursively(extractDir, target)
                 deleteRecursively(extractDir)
             }
-            writeActive(entry.id, entry.version)
         } finally {
             archive.delete()
             if (extractDir.exists()) deleteRecursively(extractDir)
@@ -388,12 +440,312 @@ class ComponentManager(
     /** Pointer swap back to the newest non-active installed version. */
     fun rollback(id: String): String? {
         val previous = status(id).previousVersion ?: return null
-        writeActive(id, previous)
+        recordActivation(id, previous)
         return previous
     }
 
     fun remove(id: String) {
         deleteRecursively(componentDir(id))
+    }
+
+    // ---------------------------------------------------------------
+    // A/B slots with probe-gated activation and rollback
+    //
+    // Slots are pointers over the existing <id>/<version> trees,
+    // not a second copy layout: guest paths stay
+    // /opt/mudif-engine/<id>/<version>, which baked prefixes and
+    // Vulkan ICD library_path values already assume. Slot A holds
+    // one installed version, slot B another; active-slot.txt names
+    // the live slot and active.txt is kept mirrored so every
+    // existing reader (status, guestPath, LightEngine) is
+    // unchanged. A new version is installed into the inactive
+    // slot, probed there, and only then flipped live; a failed
+    // probe marks that slot bad and the old slot never stops
+    // being active. Legacy installs without slot files read as
+    // slot A = active version and gain slot files on the next
+    // activation.
+    // ---------------------------------------------------------------
+
+    enum class Slot {
+        A, B;
+
+        fun other(): Slot = if (this == A) B else A
+    }
+
+    data class ProbeResult(val ok: Boolean, val detail: String)
+
+    data class SlotStatus(
+        val activeSlot: Slot?,
+        val slotAVersion: String?,
+        val slotBVersion: String?,
+        val badSlot: Slot?,
+        val badReason: String?
+    ) {
+        fun versionIn(slot: Slot): String? =
+            if (slot == Slot.A) slotAVersion else slotBVersion
+    }
+
+    data class SlotInstallResult(
+        val activated: Boolean,
+        val slot: Slot,
+        val version: String,
+        val previousVersion: String?,
+        val probeDetail: String
+    )
+
+    private fun slotFile(id: String, slot: Slot) =
+        File(componentDir(id), "slot-${slot.name.lowercase()}.txt")
+
+    private fun activeSlotFile(id: String) =
+        File(componentDir(id), "active-slot.txt")
+
+    private fun badSlotFile(id: String) =
+        File(componentDir(id), "slot-bad.txt")
+
+    private fun readTrimmed(file: File): String? = try {
+        file.readText().trim().ifEmpty { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    fun slotStatus(id: String): SlotStatus {
+        var slotA = readTrimmed(slotFile(id, Slot.A))
+        val slotB = readTrimmed(slotFile(id, Slot.B))
+        var activeSlot = when (readTrimmed(activeSlotFile(id))) {
+            "A" -> Slot.A
+            "B" -> Slot.B
+            else -> null
+        }
+        val activeVersion = status(id).activeVersion
+        if (activeSlot == null && activeVersion != null) {
+            // Legacy layout: synthesize slot A from active.txt.
+            if (slotA == null) slotA = activeVersion
+            activeSlot = when (activeVersion) {
+                slotA -> Slot.A
+                slotB -> Slot.B
+                else -> Slot.A
+            }
+        }
+        val bad = readTrimmed(badSlotFile(id))
+        val badSlot = when (bad?.substringBefore(':')) {
+            "A" -> Slot.A
+            "B" -> Slot.B
+            else -> null
+        }
+        return SlotStatus(
+            activeSlot = activeSlot,
+            slotAVersion = slotA,
+            slotBVersion = slotB,
+            badSlot = badSlot,
+            badReason = bad?.substringAfter(':', "")?.ifEmpty { null }
+        )
+    }
+
+    /** versionCode recorded in the active version's marker, if any. */
+    fun installedVersionCode(id: String): Long? {
+        val active = status(id).activeVersion ?: return null
+        val marker = File(versionDir(id, active), MARKER)
+        if (!marker.isFile) return null
+        return try {
+            marker.readLines()
+                .firstOrNull { it.startsWith("versionCode=") }
+                ?.removePrefix("versionCode=")?.trim()?.toLongOrNull()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Default probe: marker + every required file really present. */
+    fun defaultProbe(entry: EngineComponents.Entry, dir: File): ProbeResult {
+        if (!File(dir, MARKER).isFile) {
+            return ProbeResult(false, "probe-failed: marker missing in $dir")
+        }
+        val missing = entry.requiredFiles.filter { !File(dir, it).isFile }
+        return if (missing.isEmpty()) {
+            ProbeResult(true, "marker + ${entry.requiredFiles.size} files present")
+        } else {
+            ProbeResult(
+                false,
+                "probe-failed: missing ${missing.joinToString(",")}"
+            )
+        }
+    }
+
+    /**
+     * Install [entry] into the inactive slot, probe it there, and
+     * flip it live only if the probe passes. On probe failure the
+     * slot is marked bad, the previously active version stays
+     * active, and [SlotInstallResult.activated] is false: that is
+     * the rollback, done before the bad version ever goes live.
+     * Download/hash failures throw (from the verified installer)
+     * with the active version likewise untouched.
+     */
+    fun installToInactiveSlot(
+        entry: EngineComponents.Entry,
+        versionCode: Long? = null,
+        probe: (EngineComponents.Entry, File) -> ProbeResult =
+            { e, dir -> defaultProbe(e, dir) },
+        onProgress: (Long) -> Unit = {}
+    ): SlotInstallResult {
+        val before = slotStatus(entry.id)
+        val activeVersion = status(entry.id).activeVersion
+        if (entry.version == activeVersion) {
+            val slot = before.activeSlot ?: Slot.A
+            return SlotInstallResult(
+                activated = false, slot = slot, version = entry.version,
+                previousVersion = activeVersion,
+                probeDetail = "already-active:${entry.version}"
+            )
+        }
+        val targetSlot = when {
+            before.slotAVersion == entry.version &&
+                before.activeSlot != Slot.A -> Slot.A
+            before.slotBVersion == entry.version &&
+                before.activeSlot != Slot.B -> Slot.B
+            else -> (before.activeSlot ?: Slot.A).other()
+        }
+        installFiles(entry, versionCode, onProgress)
+        writeSlot(entry.id, targetSlot, entry.version)
+        clearBadSlot(entry.id, targetSlot)
+        val dir = versionDir(entry.id, entry.version)
+        val probeResult = try {
+            probe(entry, dir)
+        } catch (e: Exception) {
+            ProbeResult(
+                false,
+                "probe-failed: ${e.message ?: e.javaClass.simpleName}"
+            )
+        }
+        if (!probeResult.ok) {
+            markBadSlot(entry.id, targetSlot, probeResult.detail)
+            return SlotInstallResult(
+                activated = false, slot = targetSlot,
+                version = entry.version,
+                previousVersion = activeVersion,
+                probeDetail = probeResult.detail
+            )
+        }
+        flipActiveSlot(entry.id, targetSlot, entry.version)
+        // Post-flip sanity: the live state must read INSTALLED,
+        // otherwise flip straight back to the previous slot.
+        if (state(entry) != EngineComponents.State.INSTALLED) {
+            val previousSlot = before.activeSlot
+            if (previousSlot != null && activeVersion != null) {
+                flipActiveSlot(entry.id, previousSlot, activeVersion)
+            }
+            markBadSlot(entry.id, targetSlot, "post-flip state not INSTALLED")
+            return SlotInstallResult(
+                activated = false, slot = targetSlot,
+                version = entry.version,
+                previousVersion = activeVersion,
+                probeDetail = "probe-failed: post-flip state not INSTALLED"
+            )
+        }
+        return SlotInstallResult(
+            activated = true, slot = targetSlot, version = entry.version,
+            previousVersion = activeVersion,
+            probeDetail = probeResult.detail
+        )
+    }
+
+    /**
+     * Activate an already-installed slot with a health probe:
+     * flip, probe the live tree, and flip back (rollback) if the
+     * probe fails. Returns true only if the slot stayed live.
+     */
+    fun activateSlot(
+        entry: EngineComponents.Entry,
+        slot: Slot,
+        probe: (EngineComponents.Entry, File) -> ProbeResult =
+            { e, dir -> defaultProbe(e, dir) }
+    ): Boolean {
+        val before = slotStatus(entry.id)
+        val targetVersion = before.versionIn(slot) ?: return false
+        if (targetVersion != entry.version) return false
+        val previousSlot = before.activeSlot
+        val previousVersion = status(entry.id).activeVersion
+        flipActiveSlot(entry.id, slot, targetVersion)
+        val probeResult = try {
+            probe(entry, versionDir(entry.id, targetVersion))
+        } catch (e: Exception) {
+            ProbeResult(
+                false,
+                "probe-failed: ${e.message ?: e.javaClass.simpleName}"
+            )
+        }
+        if (probeResult.ok &&
+            state(entry) == EngineComponents.State.INSTALLED
+        ) {
+            clearBadSlot(entry.id, slot)
+            return true
+        }
+        if (previousSlot != null && previousVersion != null) {
+            flipActiveSlot(entry.id, previousSlot, previousVersion)
+        }
+        markBadSlot(entry.id, slot, probeResult.detail)
+        return false
+    }
+
+    /** Make [version] the active one and record it in its slot. */
+    private fun recordActivation(id: String, version: String) {
+        val before = slotStatus(id)
+        val slot = when {
+            before.slotAVersion == version -> Slot.A
+            before.slotBVersion == version -> Slot.B
+            else -> (before.activeSlot ?: Slot.B).other()
+        }
+        // Keep the previously active version reachable in the
+        // other slot when it is not recorded anywhere yet.
+        val previousVersion = status(id).activeVersion
+        if (previousVersion != null && previousVersion != version &&
+            before.slotAVersion != previousVersion &&
+            before.slotBVersion != previousVersion
+        ) {
+            writeSlot(id, slot.other(), previousVersion)
+        }
+        writeSlot(id, slot, version)
+        flipActiveSlot(id, slot, version)
+    }
+
+    private fun writeSlot(id: String, slot: Slot, version: String) {
+        val dir = componentDir(id).apply { mkdirs() }
+        val tmp = File(dir, "slot-${slot.name.lowercase()}.txt.tmp")
+        tmp.writeText(version)
+        val target = slotFile(id, slot)
+        if (!tmp.renameTo(target)) {
+            target.writeText(version)
+            tmp.delete()
+        }
+    }
+
+    private fun flipActiveSlot(id: String, slot: Slot, version: String) {
+        val dir = componentDir(id).apply { mkdirs() }
+        val tmp = File(dir, "active-slot.txt.tmp")
+        tmp.writeText(slot.name)
+        val target = activeSlotFile(id)
+        if (!tmp.renameTo(target)) {
+            target.writeText(slot.name)
+            tmp.delete()
+        }
+        writeActive(id, version)
+    }
+
+    private fun markBadSlot(id: String, slot: Slot, reason: String) {
+        try {
+            componentDir(id).mkdirs()
+            badSlotFile(id).writeText(
+                "${slot.name}:${reason.replace('\n', ' ')}"
+            )
+        } catch (e: Exception) {
+            // Bad-slot bookkeeping must not mask the real result.
+        }
+    }
+
+    private fun clearBadSlot(id: String, slot: Slot) {
+        val bad = readTrimmed(badSlotFile(id)) ?: return
+        if (bad.substringBefore(':') == slot.name) {
+            badSlotFile(id).delete()
+        }
     }
 
     private fun writeActive(id: String, version: String) {

@@ -123,6 +123,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.snakeyaml)
     implementation(libs.commons.compress)
+    // Zstd/TAR.ZST runtime for Commons Compress (BSD-2 bindings,
+    // BSD-3 native Zstd); arm64-v8a + x86_64 natives.
+    implementation(libs.zstd.jni)
     // P6: XZ support for commons-compress (Debian .tar.xz extraction).
     // XZCompressorInputStream needs the XZ for Java runtime library.
     implementation("org.tukaani:xz:1.9")

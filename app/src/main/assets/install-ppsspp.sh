@@ -23,6 +23,7 @@ while kill -0 "$download_pid" 2>/dev/null; do
   sleep 20
 done
 wait "$download_pid"
+echo "18c1d515fd99b0b10ca5fa8cbab192f6d4c9d8a10381e16f5de8fb8f9d39bbe1  PPSSPP-v1.20.4-anylinux-aarch64.AppImage" | sha256sum -c -
 chmod +x PPSSPP-v1.20.4-anylinux-aarch64.AppImage
 rm -rf squashfs-root
 ./PPSSPP-v1.20.4-anylinux-aarch64.AppImage --appimage-extract
