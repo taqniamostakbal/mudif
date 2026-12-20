@@ -237,7 +237,10 @@ class ProgramAdapter(
                     ctx.getString(R.string.store_tested_badge, tested)
                 binding.programTestedBadge.visibility = View.VISIBLE
             } else {
-                binding.programTestedBadge.visibility = View.GONE
+                binding.programTestedBadge.text = ctx.getString(
+                    R.string.store_live_untested_badge, program.source
+                )
+                binding.programTestedBadge.visibility = View.VISIBLE
             }
 
             binding.btnVerify.setOnClickListener { onVerify(program) }
