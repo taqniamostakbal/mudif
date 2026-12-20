@@ -265,6 +265,29 @@ def icon_pixbuf(a, size):
                     except Exception:
                         continue
         if pix is None:
+            # Known real icon names per program: qterminal's
+            # Icon=qterminal is absent from some themes and the
+            # old chain fell to the generic blue window (rig
+            # p244 terminal title/taskbar). Try the program's
+            # real themed names first, generic last.
+            known = {
+                "qterminal": ("utilities-terminal", "terminal",
+                              "org.lxqt.qterminal", "lxterminal"),
+                "pcmanfm-qt": ("system-file-manager", "file-manager"),
+                "lxqt-config": ("preferences-system", "systemsettings"),
+                "pavucontrol-qt": ("multimedia-volume-control",
+                                   "audio-volume-high"),
+            }
+            app_key = os.path.basename(
+                (a.get("exec") or "").split()[0]) if a.get("exec") else ""
+            for fb in known.get(app_key, ()) + known.get(
+                    a.get("id", ""), ()):
+                try:
+                    pix = theme.load_icon(fb, size, 0)
+                    break
+                except Exception:
+                    continue
+        if pix is None:
             for fb in ("application-x-executable", "system-run",
                        "preferences-system"):
                 try:
@@ -414,6 +437,9 @@ class Shell:
         self.running_box = None
         self._running_signature = None
         self._wnck_warned = False
+        self._root_capture = None
+        self._volume_btn = None
+        self._volume_label = None
         self._pending_geometry = None
         self._pending_count = 0
         self.W, self.H = self.geometry()
@@ -525,6 +551,19 @@ class Shell:
                 self._backdrop_pb = None
                 self._backdrop_key = key
         return self._backdrop_pb
+    def _capture_root(self):
+        # Exact desktop pixels before a card maps. A stretched
+        # wallpaper crop never matches pcmanfm's fill/crop mode,
+        # so rounded corners showed dark wallpaper parts that
+        # are not on screen there: black corners (rig p244).
+        # The captured root crop is the screen itself.
+        try:
+            root = Gdk.get_default_root_window()
+            self._root_capture = Gdk.pixbuf_get_from_window(
+                root, 0, 0, self.W, self.H)
+        except Exception as exc:
+            shell_log("root capture failed: %r" % (exc,))
+            self._root_capture = None
     def _paint_backdrop(self, win, x, y):
         # Draw the exact wallpaper crop with Cairo instead of Gtk
         # CSS background-position: CSS crop left black triangles
@@ -538,7 +577,7 @@ class Shell:
                 cr.set_source_rgb(244 / 255, 242 / 255, 1.0)
                 cr.rectangle(0, 0, alloc.width, alloc.height)
                 cr.fill()
-                pb = self._backdrop_pixbuf()
+                pb = self._root_capture or self._backdrop_pixbuf()
                 if pb is not None:
                     bx, by = getattr(widget, "_mudif_backdrop_xy", (0, 0))
                     Gdk.cairo_set_source_pixbuf(cr, pb, -bx, -by)
@@ -664,7 +703,7 @@ class Shell:
             pix = None
             for n in names:
                 try:
-                    pix = theme.load_icon(n, 16, 0)
+                    pix = theme.load_icon(n, 20, 0)
                     break
                 except Exception:
                     continue
@@ -683,6 +722,23 @@ class Shell:
             # hit-or-miss tap beside the glyph.
             b.set_size_request(36, 36)
             b.set_tooltip_text(tip)
+            if tip == "الصوت":
+                # Visible state, not a bare glyph: icon + percent
+                # (or muted / unknown), refreshed in tick().
+                vbox = Gtk.Box(
+                    orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+                if pix is not None:
+                    vbox.pack_start(
+                        Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+                self._volume_label = Gtk.Label(label="…")
+                self._volume_label.get_style_context().add_class("clock")
+                vbox.pack_start(self._volume_label, False, False, 0)
+                old = b.get_child()
+                if old is not None:
+                    b.remove(old)
+                b.add(vbox)
+                b.set_size_request(58, 36)
+                self._volume_btn = b
             def tray_clicked(_b, e=exe):
                 if e == "bluetooth":
                     self.request_bluetooth()
@@ -805,7 +861,49 @@ class Shell:
         except Exception as exc:
             shell_log("refresh_running failed: %r" % (exc,))
         return True
+    def _volume_state(self):
+        """(percent, muted) from the real mixer, or (None, False)."""
+        probes = (
+            "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null; "
+            "pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null",
+            "wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null",
+            "amixer sget Master 2>/dev/null",
+        )
+        for cmd in probes:
+            try:
+                out = subprocess.run(
+                    cmd, shell=True, capture_output=True, text=True,
+                    timeout=2).stdout
+            except Exception:
+                continue
+            if not out.strip():
+                continue
+            muted = ("Mute: yes" in out or "[off]" in out
+                     or "MUTED" in out)
+            m = re.search(r"(\d{1,3})%", out)
+            if m:
+                return min(100, int(m.group(1))), muted
+            m = re.search(r"Volume:\s*([0-9.]+)", out)
+            if m:
+                return min(100, round(float(m.group(1)) * 100)), muted
+        return None, False
+    def _refresh_volume(self):
+        if self._volume_label is None:
+            return
+        percent, muted = self._volume_state()
+        if percent is None:
+            self._volume_label.set_text("؟")
+            tip = "الصوت: الحالة غير معروفة، اضغط لفتح الخلاط"
+        elif muted or percent == 0:
+            self._volume_label.set_text("صامت")
+            tip = "الصوت صامت (%d%%)، اضغط لفتح الخلاط" % percent
+        else:
+            self._volume_label.set_text("%d%%" % percent)
+            tip = "الصوت %d%%، اضغط لفتح الخلاط" % percent
+        if self._volume_btn is not None:
+            self._volume_btn.set_tooltip_text(tip)
     def tick(self):
+        self._refresh_volume()
         now = datetime.datetime.now()
         days = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس",
                 "الجمعة", "السبت", "الأحد"]
@@ -846,6 +944,7 @@ class Shell:
                 panel.add(card)
             panel.get_style_context().remove_class("panel")
         x0 = (self.W - w) // 2 if final_x is None else final_x
+        self._capture_root()
         self._paint_backdrop(panel, x0, final_y + 24)
         # Size, position and shape BEFORE mapping: mapping first
         # flashed one black unshaped frame on the owner phone

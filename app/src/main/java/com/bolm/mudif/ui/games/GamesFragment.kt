@@ -110,10 +110,21 @@ class GamesFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        if (_binding == null) return
+        // System installed while this tab existed: the catalog was
+        // loaded with no guest arch, so reload it for real instead
+        // of leaving a dead setup button and UNKNOWN states.
+        if (gamesLoaded && guestArch.isEmpty() &&
+            DebianSystem.isReady(requireContext())
+        ) {
+            loadGames()
+            return
+        }
         // e.g. installed from the Store tab -> reflect it here.
-        if (gamesLoaded && _binding != null && DebianSystem.isReady(requireContext())) {
+        if (gamesLoaded && DebianSystem.isReady(requireContext())) {
             refreshStatuses()
         }
+        updateSetupButton()
     }
 
     /** Catalog games + guest arch, then a live batch status check. */
@@ -222,8 +233,12 @@ class GamesFragment : Fragment() {
      */
     private fun updateSetupButton() {
         val b = _binding?.btnSetupStation ?: return
-        b.isEnabled = GamesSetupPlan.select(games).isNotEmpty() && !setupRunning && busyIds.isEmpty() &&
-            DebianSystem.isReady(requireContext())
+        // Never disable for "system not ready" or an empty plan:
+        // a disabled button swallows the tap with no reply (rig
+        // p244: setup before system install looked dead). The
+        // click handler explains the blocker in a dialog. Only a
+        // run already in flight disables it.
+        b.isEnabled = !setupRunning && busyIds.isEmpty()
     }
 
     private fun systemReady(): Boolean {
@@ -363,8 +378,21 @@ class GamesFragment : Fragment() {
 
     /** Confirm the small starter pack by name, never the catalog. */
     private fun confirmSetup() {
-        if (!systemReady() || setupRunning) return
-        if (busyIds.isNotEmpty()) return
+        if (setupRunning) return
+        if (!DebianSystem.isReady(requireContext())) {
+            MudifDialog.info(
+                requireContext(), getString(R.string.games_setup_title),
+                getString(R.string.games_system_not_ready), getString(R.string.ok)
+            )
+            return
+        }
+        if (busyIds.isNotEmpty()) {
+            Snackbar.make(
+                binding.root, getString(R.string.games_setup_busy),
+                Snackbar.LENGTH_LONG
+            ).show()
+            return
+        }
         val plan = GamesSetupPlan.select(games)
         if (plan.isEmpty()) {
             MudifDialog.info(

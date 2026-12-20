@@ -74,6 +74,8 @@
     <string name="games_setup_title">Setting up the game station</string>
     <string name="games_setup_confirm">This installs only a small starter pack of %1$d: %2$s. It will not install every game. Continue?</string>
     <string name="games_setup_empty">The starter pack is not in the current catalog. Choose one game or emulator yourself from the list.</string>
+    <string name="games_system_not_ready">Install the Mudif system first from Home, then come back here to set up the games station.</string>
+    <string name="games_setup_busy">Another install is running now. Wait for it to finish, then try again.</string>
     <string name="games_setup_cancelled">Setup cancelled by you. Anything installed before cancelling stays; the rest did not start.</string>
     <string name="games_setup_start">Start setup</string>
     <string name="games_setup_progress">Installing %1$s… (%2$d of %3$d)</string>
