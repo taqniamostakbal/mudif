@@ -63,8 +63,8 @@ object DesktopScaleCalculator {
     const val MAX_ICON_PX = 36
     const val MIN_TERMINAL_PT = 13
     const val MAX_TERMINAL_PT = 22
-    const val MIN_OPENBOX_PADDING = 4
-    const val MAX_OPENBOX_PADDING = 8
+    const val MIN_OPENBOX_PADDING = 8
+    const val MAX_OPENBOX_PADDING = 12
 
     /**
      * Pure computation, no Android state: unit-testable and checkable
@@ -85,7 +85,9 @@ object DesktopScaleCalculator {
         val iconPx = (0.14f * dpi / scale).roundToInt()
             .coerceIn(MIN_ICON_PX, MAX_ICON_PX)
         val terminalPt = (fontPt + 2).coerceIn(MIN_TERMINAL_PT, MAX_TERMINAL_PT)
-        val openboxPadding = (fontPt * 0.35f).roundToInt()
+        // p215: titlebar buttons are finger targets, not mouse-only
+        // glyphs. 4px padding made Close/Maximize too small to hit.
+        val openboxPadding = (fontPt * 0.8f).roundToInt()
             .coerceIn(MIN_OPENBOX_PADDING, MAX_OPENBOX_PADDING)
         return DesktopScale(
             guestWidth = guestW,
