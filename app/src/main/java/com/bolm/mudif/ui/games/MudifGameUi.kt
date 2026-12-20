@@ -35,13 +35,13 @@ object MudifGameUi {
     val PURPLE_DARK: Int = Color.parseColor("#4527D6")
     val PURPLE_DEEP: Int = Color.parseColor("#3B1FD6")
     val ON_PURPLE_SOFT: Int = Color.parseColor("#EFEAFF")
-    val GREEN: Int = Color.parseColor("#12805C")
+    val GREEN: Int = Color.parseColor("#5EEAD4")
     val GREEN_BG: Int = Color.parseColor("#12352A")
-    val RED: Int = Color.parseColor("#B42318")
+    val RED: Int = Color.parseColor("#FDA4AF")
     val RED_SOLID: Int = Color.parseColor("#E5484D")
     val RED_BG: Int = Color.parseColor("#3D1620")
     val RED_LINE: Int = Color.parseColor("#FBD3D0")
-    val AMBER: Int = Color.parseColor("#8A5A00")
+    val AMBER: Int = Color.parseColor("#FCD34D")
     val AMBER_BG: Int = Color.parseColor("#3A2A10")
 
     fun night(context: Context): Boolean =
@@ -54,7 +54,7 @@ object MudifGameUi {
     fun cardBg(context: Context): Int = Color.parseColor("#2A1422")
     fun cardStroke(context: Context): Int = Color.parseColor("#45263A")
     fun textMain(context: Context): Int = Color.WHITE
-    fun textSoft(context: Context): Int = Color.parseColor("#C9A8B8")
+    fun textSoft(context: Context): Int = Color.parseColor("#E7C9D8")
     fun chipBg(context: Context): Int = Color.parseColor("#3A1B2E")
 
     fun dp(context: Context, value: Int): Int =
@@ -130,12 +130,12 @@ object MudifGameUi {
     fun iconTile(
         context: Context,
         res: Int,
-        tint: Int = PURPLE,
-        tileDp: Int = 36,
-        iconDp: Int = 20
+        tint: Int = Color.WHITE,
+        tileDp: Int = 56,
+        iconDp: Int = 30
     ): LinearLayout = LinearLayout(context).apply {
         gravity = Gravity.CENTER
-        background = rounded(context, chipBg(context), 12)
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(PURPLE_2, PURPLE, PURPLE_DEEP)).apply { cornerRadius = dp(context, 16).toFloat() }
         layoutParams = LinearLayout.LayoutParams(
             dp(context, tileDp), dp(context, tileDp)
         )
@@ -226,9 +226,9 @@ object MudifGameUi {
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         background = rounded(context, cardBg(context), 28, cardStroke(context))
         elevation = dp(context, 6).toFloat()
-        setPadding(dp(context, 11), dp(context, 11), dp(context, 11), dp(context, 11))
+        setPadding(dp(context, 18), dp(context, 18), dp(context, 18), dp(context, 18))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(context, 10)
+            bottomMargin = dp(context, 16)
         }
     }
 
@@ -291,8 +291,8 @@ object MudifGameUi {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(fg as Int)
             isAllCaps = false
-            minHeight = dp(context, 46)
-            minimumHeight = dp(context, 46)
+            minHeight = dp(context, 54)
+            minimumHeight = dp(context, 54)
             background = pressable(
                 context, fill as Int, pressed as Int, 999, strokeColor
             )
@@ -336,7 +336,7 @@ object MudifGameUi {
             )
             layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 36))
             addView(icon(
-                context, iconRes, if (danger) RED_SOLID else PURPLE, 20
+                context, iconRes, if (danger) RED_SOLID else Color.WHITE, 20
             ))
         })
         addView(TextView(context).apply {
@@ -367,7 +367,7 @@ object MudifGameUi {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(context, 13), dp(context, 4), dp(context, 13), dp(context, 4))
         minimumHeight = dp(context, 41)
-        addView(iconTile(context, iconRes, PURPLE, 32, 18).apply {
+        addView(iconTile(context, iconRes, Color.WHITE, 40, 22).apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(context, 11)
         })
         addView(TextView(context).apply {
@@ -471,7 +471,7 @@ object MudifGameUi {
         background = rounded(context, cardBg(context), 28, cardStroke(context))
         elevation = dp(context, 6).toFloat()
         setPadding(dp(context, 24), dp(context, 28), dp(context, 24), dp(context, 28))
-        addView(iconTile(context, iconRes, PURPLE, 64, 34))
+        addView(iconTile(context, iconRes, Color.WHITE, 72, 38))
         addView(title(context, title, 18f).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(context, 16), 0, 0)
@@ -500,7 +500,7 @@ object MudifGameUi {
         value: String
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(context, chipBg(context), 12)
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(PURPLE_2, PURPLE, PURPLE_DEEP)).apply { cornerRadius = dp(context, 16).toFloat() }
         setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
         layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginEnd = dp(context, 8)
@@ -510,7 +510,7 @@ object MudifGameUi {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        top.addView(icon(context, iconRes, PURPLE, 16).apply {
+        top.addView(icon(context, iconRes, Color.parseColor("#C4B5FD"), 18).apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(context, 6)
         })
         top.addView(TextView(context).apply {
