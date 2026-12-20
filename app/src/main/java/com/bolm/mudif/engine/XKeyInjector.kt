@@ -136,6 +136,80 @@ object XKeyInjector {
         executor.execute { press(evdev + 8, ctrl, alt, shift) }
     }
 
+    // ---- held keys + mouse for the touch gamepad ----
+    // Games need key DOWN held while another finger presses, and
+    // camera mouse motion. Same XTEST socket, no guest dependency.
+    // Limit, stated plainly: this is keyboard+mouse emulation, not
+    // a virtual /dev/uinput gamepad (that needs root or a guest
+    // evdev bridge); games without keyboard/mouse control will
+    // not see a controller from this path.
+
+    private fun evdevFor(name: String): Int? = when (name) {
+        "Escape" -> KEY_ESC
+        "Tab" -> KEY_TAB
+        "Return" -> KEY_ENTER
+        "BackSpace" -> KEY_BACKSPACE
+        "space" -> KEY_SPACE
+        "Delete" -> KEY_DELETE
+        "Left" -> KEY_LEFT
+        "Right" -> KEY_RIGHT
+        "Up" -> KEY_UP
+        "Down" -> KEY_DOWN
+        "Shift" -> KEY_LEFTSHIFT
+        "Ctrl" -> KEY_LEFTCTRL
+        "Alt" -> KEY_LEFTALT
+        else -> if (name.length == 1) charEvdev[name[0].lowercaseChar()] else null
+    }
+
+    /** Hold a key down (touch gamepad press). Pair with [keyUp]. */
+    fun keyDown(name: String) {
+        val evdev = evdevFor(name) ?: return
+        executor.execute { sendFake(2, evdev + 8) }
+    }
+
+    fun keyUp(name: String) {
+        val evdev = evdevFor(name) ?: return
+        executor.execute { sendFake(3, evdev + 8) }
+    }
+
+    /** Mouse button 1=left 2=middle 3=right, held. */
+    fun mouseDown(button: Int) {
+        executor.execute { sendFake(4, button) }
+    }
+
+    fun mouseUp(button: Int) {
+        executor.execute { sendFake(5, button) }
+    }
+
+    /** Relative camera motion: XTEST MotionNotify with root
+     *  coordinates tracked host-side from the last position. */
+    @Volatile private var mouseX = 640
+    @Volatile private var mouseY = 360
+
+    fun mouseMoveBy(dx: Int, dy: Int) {
+        if (dx == 0 && dy == 0) return
+        executor.execute {
+            mouseX = (mouseX + dx).coerceIn(0, 4096)
+            mouseY = (mouseY + dy).coerceIn(0, 4096)
+            sendFake(6, 0, mouseX, mouseY)
+        }
+    }
+
+    private fun sendFake(type: Int, detail: Int, rootX: Int = 0, rootY: Int = 0) {
+        val idle = System.currentTimeMillis() - lastPressMs > 20_000
+        if (!ensureConnected(force = idle)) return
+        lastPressMs = System.currentTimeMillis()
+        try {
+            val out = socket!!.getOutputStream()
+            out.write(fakeInput(type, detail, rootX, rootY))
+            out.flush()
+            lastError = null
+        } catch (e: Exception) {
+            lastError = e.message ?: "X connection failed"
+            closeQuietly()
+        }
+    }
+
     private fun press(xKeycode: Int, ctrl: Boolean, alt: Boolean, shift: Boolean) {
         // A cached socket looks connected after the X server
         // restarts (owner phone: pill pressable, no function, no
@@ -200,13 +274,18 @@ object XKeyInjector {
         }
     }
 
-    /** XTestFakeInput request, 36 bytes. */
-    private fun fakeInput(type: Int, keycode: Int): ByteArray {
+    /** XTestFakeInput request, 36 bytes. rootX/rootY at bytes
+     *  24/26 carry MotionNotify coordinates (ignored for keys). */
+    private fun fakeInput(
+        type: Int, keycode: Int, rootX: Int = 0, rootY: Int = 0
+    ): ByteArray {
         val b = ByteArray(36)
         b[0] = xtestMajor.toByte(); b[1] = 2
         put16(b, 2, 9)
         b[4] = type.toByte(); b[5] = keycode.toByte()
         put32(b, 12, rootWindow)
+        put16(b, 24, rootX)
+        put16(b, 26, rootY)
         return b
     }
 

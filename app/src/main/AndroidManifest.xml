@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
     <!-- Phase 1d: floating icon controls over the viewer. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Touch gamepad haptic pulse on press. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- p111: Bluetooth state row in the Control Center (state read
          + the system enable dialog only; the app never flips the
          radio itself: enable()/disable() always fail for apps
@@ -115,6 +117,11 @@
             android:name=".ui.games.EngineComponentsActivity"
             android:exported="false"
             android:label="مكونات محرك ألعاب PC"
+            android:configChanges="orientation|screenSize|screenLayout" />
+        <activity
+            android:name=".ui.games.PcGamesActivity"
+            android:exported="false"
+            android:label="ألعاب PC المستوردة"
             android:configChanges="orientation|screenSize|screenLayout" />
         <activity
             android:name=".ui.control.BluetoothActivity"
