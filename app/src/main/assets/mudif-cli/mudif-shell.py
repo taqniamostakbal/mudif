@@ -564,12 +564,14 @@ class Shell:
         except Exception as exc:
             shell_log("root capture failed: %r" % (exc,))
             self._root_capture = None
-    def _paint_backdrop(self, win, x, y):
+    def _paint_backdrop(self, win, x, y, wallpaper_only=False, overlay_alpha=0.0):
         # Draw the exact wallpaper crop with Cairo instead of Gtk
         # CSS background-position: CSS crop left black triangles
         # at the search card top corners on the owner phone.
         # Opaque fallback first, no shadow, no RGBA, no X shape.
         win._mudif_backdrop_xy = (int(x), int(y))
+        win._mudif_wallpaper_only = wallpaper_only
+        win._mudif_overlay_alpha = overlay_alpha
         if not getattr(win, "_mudif_backdrop_hooked", False):
             win._mudif_backdrop_hooked = True
             def draw(widget, cr):
@@ -577,10 +579,21 @@ class Shell:
                 cr.set_source_rgb(244 / 255, 242 / 255, 1.0)
                 cr.rectangle(0, 0, alloc.width, alloc.height)
                 cr.fill()
-                pb = self._root_capture or self._backdrop_pixbuf()
+                # Permanent docks must show the wallpaper itself,
+                # stretched exactly like pcmanfm WallpaperMode=
+                # stretch. A root capture can contain the old
+                # black dock and perpetuate it forever.
+                pb = (self._backdrop_pixbuf()
+                      if getattr(widget, "_mudif_wallpaper_only", False)
+                      else self._root_capture or self._backdrop_pixbuf())
                 if pb is not None:
                     bx, by = getattr(widget, "_mudif_backdrop_xy", (0, 0))
                     Gdk.cairo_set_source_pixbuf(cr, pb, -bx, -by)
+                    cr.rectangle(0, 0, alloc.width, alloc.height)
+                    cr.fill()
+                alpha = getattr(widget, "_mudif_overlay_alpha", 0.0)
+                if alpha:
+                    cr.set_source_rgba(1.0, 1.0, 1.0, alpha)
                     cr.rectangle(0, 0, alloc.width, alloc.height)
                     cr.fill()
                 return False
@@ -594,7 +607,8 @@ class Shell:
         for a in self.apps[:max_items]:
             box.pack_start(cell(a, 34, on_click=self.close_start), False, False, 0)
         col.add(box)
-        self._paint_backdrop(col, self.W - 96, 0)
+        self._paint_backdrop(col, self.W - 96, 0,
+                             wallpaper_only=True)
         col.set_gravity(Gdk.Gravity.STATIC)
         col.set_resizable(False)
         col.set_size_request(92, self.H - 52)
@@ -763,6 +777,11 @@ class Shell:
         right.pack_start(clock_btn, False, False, 0)
         lay.pack_end(right, False, False, 0)
         bar.add(lay)
+        # app_paintable windows get no Gtk CSS background. Without
+        # this draw handler the taskbar was pure black (owner
+        # photo 2026-12-20). Paint wallpaper + light glass.
+        self._paint_backdrop(bar, 0, self.H - 48,
+                             wallpaper_only=True, overlay_alpha=0.72)
         bar.set_gravity(Gdk.Gravity.STATIC)
         bar.set_resizable(False)
         bar.set_size_request(self.W, 48)
