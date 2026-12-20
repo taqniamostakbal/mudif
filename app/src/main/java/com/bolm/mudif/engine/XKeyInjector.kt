@@ -42,6 +42,16 @@ object XKeyInjector {
     @Volatile var lastError: String? = null
         private set
 
+    // One shared sticky-modifier state for pill bar + PC keyboard:
+    // pill CTRL then PC-keyboard C must send Ctrl+C (owner p205).
+    @Volatile var stickyCtrl = false
+    @Volatile var stickyAlt = false
+    fun consumeSticky(): Pair<Boolean, Boolean> {
+        val c = stickyCtrl; val a = stickyAlt
+        stickyCtrl = false; stickyAlt = false
+        return c to a
+    }
+
     // evdev keycodes; X keycode = evdev + 8.
     private const val KEY_ESC = 1
     private const val KEY_BACKSPACE = 14
