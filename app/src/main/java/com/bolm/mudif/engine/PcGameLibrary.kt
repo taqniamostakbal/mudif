@@ -13,7 +13,7 @@ import java.util.zip.ZipInputStream
  *
  * Honesty: importing a game does not make it run. Launch checks
  * the real installed components first and names every missing one
- * in Arabic. No game files, no DRM bypass, no GTA V promise.
+ * in Arabic. No game files, no DRM bypass, no run promise.
  */
 object PcGameLibrary {
     const val GUEST_GAMES_ROOT = "/root/Games/PC"
@@ -46,7 +46,9 @@ object PcGameLibrary {
         val perfMode: String = GamePerformance.Mode.AUTO.name,
         val perfLearnedScale: Double = 0.0,
         val perfLearnedCap: Int = 0,
-        val nativeSubstitution: Boolean = true
+        val nativeSubstitution: Boolean = true,
+        /** Real cover from the game files, relative to its dir. */
+        val coverPath: String = ""
     ) {
         fun mapping(): ControlProfiles.Mapping =
             ControlProfiles.Mapping.deserialize(
@@ -267,7 +269,8 @@ object PcGameLibrary {
                 perfMode = p.getOrNull(14) ?: GamePerformance.Mode.AUTO.name,
                 perfLearnedScale = p.getOrNull(15)?.toDoubleOrNull() ?: 0.0,
                 perfLearnedCap = p.getOrNull(16)?.toIntOrNull() ?: 0,
-                nativeSubstitution = p.getOrNull(17)?.let { it == "1" } ?: true
+                nativeSubstitution = p.getOrNull(17)?.let { it == "1" } ?: true,
+                coverPath = p.getOrNull(18) ?: ""
             )
         }.filter { File(root, it.dirName).isDirectory }
     }
@@ -283,7 +286,7 @@ object PcGameLibrary {
                 if (g.isGame) "1" else "0", g.antiCheat, g.launchers,
                 g.controlMapping, g.perfMode,
                 g.perfLearnedScale.toString(), g.perfLearnedCap.toString(),
-                if (g.nativeSubstitution) "1" else "0"
+                if (g.nativeSubstitution) "1" else "0", g.coverPath
             ).joinToString("\t") { escape(it) }
         } + if (games.isEmpty()) "" else "\n")
         if (!tmp.renameTo(libraryFile(root))) {

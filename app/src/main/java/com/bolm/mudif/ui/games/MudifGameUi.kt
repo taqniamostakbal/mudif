@@ -29,44 +29,33 @@ import com.bolm.mudif.R
  */
 object MudifGameUi {
 
+    // Sample A (light clean) tokens, verbatim from styles.css.
     val PURPLE: Int = Color.parseColor("#593BFE")
+    val PURPLE_2: Int = Color.parseColor("#7A5CFF")
     val PURPLE_DARK: Int = Color.parseColor("#4527D6")
-    val PURPLE_DEEP: Int = Color.parseColor("#3D2BB5")
-    val ON_PURPLE_SOFT: Int = Color.parseColor("#E6E6FF")
+    val PURPLE_DEEP: Int = Color.parseColor("#3B1FD6")
+    val ON_PURPLE_SOFT: Int = Color.parseColor("#EFEAFF")
     val GREEN: Int = Color.parseColor("#12805C")
-    val GREEN_BG: Int = Color.parseColor("#E2F5EC")
-    val RED: Int = Color.parseColor("#B3261E")
-    val RED_BG: Int = Color.parseColor("#FDECEA")
+    val GREEN_BG: Int = Color.parseColor("#12352A")
+    val RED: Int = Color.parseColor("#B42318")
+    val RED_SOLID: Int = Color.parseColor("#E5484D")
+    val RED_BG: Int = Color.parseColor("#3D1620")
+    val RED_LINE: Int = Color.parseColor("#FBD3D0")
     val AMBER: Int = Color.parseColor("#8A5A00")
-    val AMBER_BG: Int = Color.parseColor("#FFF3D6")
+    val AMBER_BG: Int = Color.parseColor("#3A2A10")
 
     fun night(context: Context): Boolean =
         (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-    fun screenBg(context: Context): Int =
-        if (night(context)) Color.parseColor("#120E24")
-        else Color.parseColor("#F7F6FF")
-
-    fun cardBg(context: Context): Int =
-        if (night(context)) Color.parseColor("#1D1738")
-        else Color.WHITE
-
-    fun cardStroke(context: Context): Int =
-        if (night(context)) Color.parseColor("#352B63")
-        else Color.parseColor("#E5E0FF")
-
-    fun textMain(context: Context): Int =
-        if (night(context)) Color.WHITE else Color.parseColor("#241B4D")
-
-    fun textSoft(context: Context): Int =
-        if (night(context)) Color.parseColor("#CFC8F5")
-        else Color.parseColor("#4A4370")
-
-    fun chipBg(context: Context): Int =
-        if (night(context)) Color.parseColor("#2A2154")
-        else Color.parseColor("#F0EEFF")
+    // Dark premium reference concept in Mudif purple/plum.
+    fun screenBg(context: Context): Int = Color.parseColor("#160A12")
+    fun cardBg(context: Context): Int = Color.parseColor("#2A1422")
+    fun cardStroke(context: Context): Int = Color.parseColor("#45263A")
+    fun textMain(context: Context): Int = Color.WHITE
+    fun textSoft(context: Context): Int = Color.parseColor("#C9A8B8")
+    fun chipBg(context: Context): Int = Color.parseColor("#3A1B2E")
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
@@ -142,11 +131,11 @@ object MudifGameUi {
         context: Context,
         res: Int,
         tint: Int = PURPLE,
-        tileDp: Int = 48,
-        iconDp: Int = 26
+        tileDp: Int = 36,
+        iconDp: Int = 20
     ): LinearLayout = LinearLayout(context).apply {
         gravity = Gravity.CENTER
-        background = rounded(context, chipBg(context), 14)
+        background = rounded(context, chipBg(context), 12)
         layoutParams = LinearLayout.LayoutParams(
             dp(context, tileDp), dp(context, tileDp)
         )
@@ -176,7 +165,7 @@ object MudifGameUi {
         setLineSpacing(0f, 1.25f)
     }
 
-    /** Purple gradient header with icon tile, title, subtitle. */
+    /** Sample A header: gradient brand tile, ink title, muted sub. */
     fun header(
         context: Context,
         iconRes: Int,
@@ -186,11 +175,7 @@ object MudifGameUi {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(PURPLE, PURPLE_DEEP)
-            )
-            setPadding(dp(context, 20), dp(context, 22), dp(context, 20), dp(context, 18))
+            setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 4))
         }
         val top = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -198,13 +183,15 @@ object MudifGameUi {
         }
         val tile = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            background = rounded(
-                context, Color.argb(46, 255, 255, 255), 14
-            )
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(PURPLE_2, PURPLE, PURPLE_DEEP)
+            ).apply { cornerRadius = dp(context, 16).toFloat() }
+            elevation = dp(context, 4).toFloat()
             layoutParams = LinearLayout.LayoutParams(
-                dp(context, 52), dp(context, 52)
-            ).apply { marginEnd = dp(context, 14) }
-            addView(icon(context, iconRes, Color.WHITE, 30))
+                dp(context, 48), dp(context, 48)
+            ).apply { marginEnd = dp(context, 12) }
+            addView(icon(context, iconRes, Color.WHITE, 27))
         }
         top.addView(tile)
         val texts = LinearLayout(context).apply {
@@ -212,15 +199,21 @@ object MudifGameUi {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         texts.addView(TextView(context).apply {
+            gravity = Gravity.START
             text = title
-            textSize = 24f
+            textSize = 23f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = cairo(context)
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(textMain(context))
             includeFontPadding = false
         })
-        texts.addView(body(context, subtitle, 13.5f, ON_PURPLE_SOFT).apply {
-            setPadding(0, dp(context, 4), 0, 0)
+        texts.addView(body(context, subtitle, 13f, textSoft(context)).apply {
+            gravity = Gravity.START
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(context, 3), 0, 0)
         })
         top.addView(texts)
         header.addView(top)
@@ -231,11 +224,11 @@ object MudifGameUi {
     fun card(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_RTL
-        background = rounded(context, cardBg(context), 20, cardStroke(context))
-        elevation = dp(context, 2).toFloat()
-        setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 16))
+        background = rounded(context, cardBg(context), 28, cardStroke(context))
+        elevation = dp(context, 6).toFloat()
+        setPadding(dp(context, 11), dp(context, 11), dp(context, 11), dp(context, 11))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(context, 12)
+            bottomMargin = dp(context, 10)
         }
     }
 
@@ -249,11 +242,10 @@ object MudifGameUi {
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(context, bg, 999)
-        setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+        background = rounded(context, bg, 11)
+        setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = dp(context, 6)
-            bottomMargin = dp(context, 6)
+            marginEnd = dp(context, 8)
         }
         if (iconRes != null) {
             addView(icon(context, iconRes, fg, 14).apply {
@@ -284,7 +276,7 @@ object MudifGameUi {
             ButtonKind.PRIMARY ->
                 listOf(PURPLE, PURPLE_DARK, Color.WHITE, null)
             ButtonKind.SECONDARY ->
-                listOf(chipBg(context), cardStroke(context), PURPLE, cardStroke(context))
+                listOf(chipBg(context), cardStroke(context), Color.WHITE, cardStroke(context))
             ButtonKind.DANGER ->
                 listOf(RED_BG, Color.parseColor("#F9D7D4"), RED, null)
             ButtonKind.ON_PURPLE ->
@@ -294,14 +286,15 @@ object MudifGameUi {
         val strokeColor = stroke as Int?
         return Button(context).apply {
             text = label
-            textSize = 14.5f
+            textSize = 15f
             typeface = cairo(context)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(fg as Int)
             isAllCaps = false
-            minHeight = dp(context, 48)
+            minHeight = dp(context, 46)
+            minimumHeight = dp(context, 46)
             background = pressable(
-                context, fill as Int, pressed as Int, 14, strokeColor
+                context, fill as Int, pressed as Int, 999, strokeColor
             )
             if (iconRes != null) {
                 val drawable = ContextCompat.getDrawable(context, iconRes)
@@ -329,26 +322,32 @@ object MudifGameUi {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         background = pressable(
-            context,
-            if (danger) RED_BG else chipBg(context),
-            if (danger) Color.parseColor("#F9D7D4") else cardStroke(context),
-            14
+            context, cardBg(context), chipBg(context), 22, cardStroke(context)
         )
-        setPadding(dp(context, 6), dp(context, 10), dp(context, 6), dp(context, 8))
+        elevation = dp(context, 2).toFloat()
+        setPadding(dp(context, 2), dp(context, 9), dp(context, 2), dp(context, 7))
         layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginEnd = dp(context, 8)
         }
-        addView(icon(
-            context, iconRes, if (danger) RED else PURPLE, 22
-        ))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = rounded(
+                context, if (danger) RED_BG else chipBg(context), 12
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 36))
+            addView(icon(
+                context, iconRes, if (danger) RED_SOLID else PURPLE, 20
+            ))
+        })
         addView(TextView(context).apply {
             text = label
             textSize = 11.5f
+            maxLines = 1
             gravity = Gravity.CENTER
             typeface = cairo(context)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(if (danger) RED else textMain(context))
-            setPadding(0, dp(context, 4), 0, 0)
+            setPadding(0, dp(context, 5), 0, 0)
             includeFontPadding = false
         })
         isClickable = true
@@ -357,7 +356,7 @@ object MudifGameUi {
         tactile(this)
     }
 
-    /** Icon + label + value row; replaces stacked paragraphs. */
+    /** Sample A info row: tint icon tile, label, value at end. */
     fun infoRow(
         context: Context,
         iconRes: Int,
@@ -366,27 +365,40 @@ object MudifGameUi {
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(context, 5), 0, dp(context, 5))
-        addView(icon(context, iconRes, PURPLE, 18).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(context, 9)
+        setPadding(dp(context, 13), dp(context, 4), dp(context, 13), dp(context, 4))
+        minimumHeight = dp(context, 41)
+        addView(iconTile(context, iconRes, PURPLE, 32, 18).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(context, 11)
         })
         addView(TextView(context).apply {
             text = label
-            textSize = 13f
-            typeface = cairo(context)
-            setTextColor(textSoft(context))
-            layoutParams = LinearLayout.LayoutParams(
-                dp(context, 104), -2
-            )
-        })
-        addView(TextView(context).apply {
-            text = value
-            textSize = 13f
+            textSize = 13.5f
             typeface = cairo(context)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textMain(context))
+            includeFontPadding = false
+        })
+        addView(TextView(context).apply {
+            gravity = Gravity.END
+            text = value
+            textSize = 12.5f
+            maxLines = 2
+            typeface = cairo(context)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textSoft(context))
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
+        addView(icon(context, R.drawable.ic_g_chevron, textSoft(context), 16))
+    }
+
+    /** Bordered info list container from sample A. */
+    fun infoList(context: Context): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(context, cardBg(context), 24, cardStroke(context))
+        elevation = dp(context, 2).toFloat()
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(context, 10)
+        }
     }
 
     enum class BannerKind { OK, WARN, BLOCKED, INFO }
@@ -407,14 +419,22 @@ object MudifGameUi {
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(context, bg, 16)
-            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
+            background = rounded(context, bg, 16, if (kind == BannerKind.BLOCKED) RED_LINE else null)
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(context, 12)
             }
-            addView(icon(context, iconRes, fg, 24).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd =
-                    dp(context, 11)
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = rounded(
+                    context,
+                    if (kind == BannerKind.BLOCKED) RED_SOLID else fg, 13
+                )
+                elevation = dp(context, 3).toFloat()
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(context, 40), dp(context, 40)
+                ).apply { marginEnd = dp(context, 11) }
+                addView(icon(context, iconRes, Color.WHITE, 22))
             })
             val texts = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -422,14 +442,14 @@ object MudifGameUi {
             }
             texts.addView(TextView(context).apply {
                 text = title
-                textSize = 14.5f
+                textSize = 15f
                 typeface = cairo(context)
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(fg)
                 includeFontPadding = false
             })
             if (detail.isNotBlank()) {
-                texts.addView(body(context, detail, 12.5f, textSoft(context)).apply {
+                texts.addView(body(context, detail, 12f, textMain(context)).apply {
                     setPadding(0, dp(context, 3), 0, 0)
                 })
             }
@@ -448,8 +468,10 @@ object MudifGameUi {
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setPadding(dp(context, 28), dp(context, 44), dp(context, 28), dp(context, 44))
-        addView(iconTile(context, iconRes, PURPLE, 76, 40))
+        background = rounded(context, cardBg(context), 28, cardStroke(context))
+        elevation = dp(context, 6).toFloat()
+        setPadding(dp(context, 24), dp(context, 28), dp(context, 24), dp(context, 28))
+        addView(iconTile(context, iconRes, PURPLE, 64, 34))
         addView(title(context, title, 18f).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(context, 16), 0, 0)
@@ -468,5 +490,46 @@ object MudifGameUi {
                 }
             })
         }
+    }
+
+    /** Compact stat tile for 2-column grids inside cards. */
+    fun statTile(
+        context: Context,
+        iconRes: Int,
+        label: String,
+        value: String
+    ): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(context, chipBg(context), 12)
+        setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+        layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginEnd = dp(context, 8)
+            bottomMargin = dp(context, 8)
+        }
+        val top = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(icon(context, iconRes, PURPLE, 16).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(context, 6)
+        })
+        top.addView(TextView(context).apply {
+            text = label
+            textSize = 11.5f
+            typeface = cairo(context)
+            setTextColor(textSoft(context))
+            includeFontPadding = false
+        })
+        addView(top)
+        addView(TextView(context).apply {
+            text = value
+            textSize = 13f
+            maxLines = 2
+            typeface = cairo(context)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textMain(context))
+            setPadding(0, dp(context, 4), 0, 0)
+            includeFontPadding = false
+        })
     }
 }

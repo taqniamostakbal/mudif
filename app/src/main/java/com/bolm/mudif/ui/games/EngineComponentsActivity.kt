@@ -31,8 +31,8 @@ import java.util.Locale
  * remove deletes the component tree. Source-required entries have NO
  * install button because no verified redistributable ARM64 artifact
  * exists yet; the card says why and links the source.
- * Nothing here claims GTA V or any game runs: that needs the full
- * chain plus a proof record on the same phone.
+ * Nothing here claims any game runs: that needs the full chain
+ * plus a proof record on the same phone.
  */
 class EngineComponentsActivity : MudifActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -74,28 +74,27 @@ class EngineComponentsActivity : MudifActivity() {
         }
         val header = MudifGameUi.header(
             this, com.bolm.mudif.R.drawable.ic_g_layers,
-            "مكونات محرك ألعاب PC",
-            "تثبيت حقيقي بهاش SHA-256 مثبت، ورجوع للنسخة السابقة. " +
-                "اللي ما عندوش artifact موثق ما عندوش زر تثبيت مزيف. Wine وحدو حوالي 474 MB."
+            "مكونات المحرك",
+            "تثبيت موثق بالهاش ورجوع آمن"
         )
         header.addView(MudifGameUi.button(
             this, "حالة بناء المكونات في CI",
             com.bolm.mudif.R.drawable.ic_g_wrench,
-            MudifGameUi.ButtonKind.ON_PURPLE
+            MudifGameUi.ButtonKind.SECONDARY
         ) {
             startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(ComponentManager.BUILD_WORKFLOW_URL))
             )
         }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(16)
+                topMargin = dp(10)
             }
         })
         root.addView(header)
         val scroll = ScrollView(this)
         listLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(16), dp(10), dp(16), dp(16))
         }
         scroll.addView(listLayout)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -217,26 +216,28 @@ class EngineComponentsActivity : MudifActivity() {
         })
         card.addView(head)
 
-        card.addView(MudifGameUi.infoRow(
-            this, com.bolm.mudif.R.drawable.ic_g_check,
-            "الحالة", stateText(entry, mgr)
-        ).apply { setPadding(0, dp(12), 0, 0) })
-        card.addView(MudifGameUi.infoRow(
+        val stats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        stats.addView(MudifGameUi.statTile(
             this, com.bolm.mudif.R.drawable.ic_g_code,
             "الرخصة", entry.license
         ))
-        card.addView(MudifGameUi.infoRow(
+        stats.addView(MudifGameUi.statTile(
             this, com.bolm.mudif.R.drawable.ic_g_chip,
             "المعمارية", entry.arch
-        ))
+        ).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        })
+        card.addView(stats)
         if (entry.sizeBytes > 0) {
             val mb = entry.sizeBytes / 1024.0 / 1024.0
             val needMb = entry.requiredSpaceBytes / 1024.0 / 1024.0
             card.addView(MudifGameUi.infoRow(
                 this, com.bolm.mudif.R.drawable.ic_g_cache,
                 "الحجم",
-                "${String.format(Locale.US, "%.1f", mb)} MB، " +
-                    "مساحة مطلوبة تقريبا ${String.format(Locale.US, "%.0f", needMb)} MB"
+                "${String.format(Locale.US, "%.1f", mb)} MB · مساحة ${String.format(Locale.US, "%.0f", needMb)} MB"
             ))
         }
         if (entry.noteAr.isNotBlank()) {
