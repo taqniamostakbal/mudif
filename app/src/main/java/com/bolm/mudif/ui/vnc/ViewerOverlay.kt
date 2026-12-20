@@ -32,6 +32,7 @@ import com.bolm.mudif.engine.XKeyInjector
 import com.bolm.mudif.engine.X11Session
 import java.io.File
 import com.bolm.mudif.ui.MudifDialog
+import com.bolm.mudif.ui.control.BluetoothActivity
 import com.bolm.mudif.ui.control.ControlCenterActivity
 import com.bolm.mudif.ui.remote.RemoteControlActivity
 import com.bolm.mudif.ui.keyboard.FloatingPcKeyboard
@@ -121,29 +122,28 @@ class ViewerOverlay(private val context: Context) {
         override fun onLowMemory() {}
     }
 
-    // Overlays must not remain over launcher/other apps after exit
-    // (owner p205). Track started activities: viewer started
-    // before VncActivity stops, so count never hits 0 between
-    // them; HOME/exit drops it to 0 and everything suspends.
-    // p207: a plain counter registered AFTER VncActivity had
-    // already started went 0 -> viewer start 1 -> VncActivity
-    // stop 0, suspending pill+edge on the desktop itself (p206
-    // rig: absent on desktop, back over the ready screen). Track
-    // started activity INSTANCES, seeded at registration with
-    // every activity already started.
-    private val startedActivities =
-        java.util.Collections.newSetFromMap(
-            java.util.WeakHashMap<android.app.Activity, Boolean>())
+    // Overlays belong to the viewer ONLY. The old any-activity
+    // tracking resumed pill/edge/HUD over MainActivity and other
+    // Mudif screens after leaving the desktop (owner: banners
+    // remain after exit). Count only the Termux:X11 viewer
+    // activity: when it stops, everything suspends immediately,
+    // even though VncActivity/MainActivity are started; when it
+    // starts again, overlays return.
+    private var viewerStarted = false
     private var suspended = false
     private val lifecycleCallbacks =
         object : android.app.Application.ActivityLifecycleCallbacks {
+            private fun isViewer(activity: android.app.Activity): Boolean =
+                activity.javaClass.name == "com.termux.x11.MainActivity"
             override fun onActivityStarted(activity: android.app.Activity) {
-                startedActivities.add(activity)
+                if (!isViewer(activity)) return
+                viewerStarted = true
                 if (suspended) resumeOverlays()
             }
             override fun onActivityStopped(activity: android.app.Activity) {
-                startedActivities.remove(activity)
-                if (startedActivities.isEmpty() && shown) suspendOverlays()
+                if (!isViewer(activity)) return
+                viewerStarted = false
+                if (shown) suspendOverlays()
             }
             override fun onActivityCreated(a: android.app.Activity,
                 b: android.os.Bundle?) {}
@@ -154,9 +154,30 @@ class ViewerOverlay(private val context: Context) {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         }
 
+    // Guest tray Bluetooth bridge: mudif-shell.py writes this
+    // request into the shared /tmp bind. Poll while shown, consume
+    // it once, open the real native Bluetooth menu.
+    private val bluetoothHandler = Handler(Looper.getMainLooper())
+    private val bluetoothPoll = object : Runnable {
+        override fun run() {
+            if (!shown) return
+            try {
+                val request = File(context.filesDir, "tmp/mudif-bluetooth.request")
+                if (request.exists()) {
+                    request.delete()
+                    context.startActivity(
+                        Intent(context, BluetoothActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            } catch (_: Exception) { }
+            bluetoothHandler.postDelayed(this, 500)
+        }
+    }
+
     private fun suspendOverlays() {
         suspended = true
         collapsePanel()
+        panelView?.visibility = View.GONE
         fabView?.visibility = View.GONE
         pillBar?.visibility = View.GONE
         hudView?.visibility = View.GONE
@@ -644,17 +665,12 @@ class ViewerOverlay(private val context: Context) {
                 pillBar = bar; pillParams = barParams; stalePillBar = bar
                 try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
                 try {
-                    // Seed with activities started before registration:
-                    // this screen, plus the viewer if it already won
-                    // the start race (lifecycle at least STARTED).
-                    (context as? android.app.Activity)?.let {
-                        startedActivities.add(it)
-                    }
+                    // Seed viewer state if it already won the start
+                    // race before registration.
                     try {
                         com.termux.x11.MainActivity.getInstance()?.let { v ->
-                            if (v.lifecycle.currentState.isAtLeast(
-                                    androidx.lifecycle.Lifecycle.State.STARTED))
-                                startedActivities.add(v)
+                            viewerStarted = v.lifecycle.currentState.isAtLeast(
+                                androidx.lifecycle.Lifecycle.State.STARTED)
                         }
                     } catch (_: Exception) { }
                     (context.applicationContext as? android.app.Application)
@@ -669,6 +685,8 @@ class ViewerOverlay(private val context: Context) {
             // cursor and ate the mouse. Overlay keeps only edge
             // tab, pill bar and PC keyboard.
             shown = true
+            bluetoothHandler.removeCallbacks(bluetoothPoll)
+            bluetoothHandler.post(bluetoothPoll)
             // F8 half A: notice a presentation display appearing or
             // disappearing while the viewer is open (plug / unplug,
             // Smart View connect / disconnect). Best-effort: a
@@ -700,7 +718,8 @@ class ViewerOverlay(private val context: Context) {
                 ?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         } catch (_: Exception) { }
         suspended = false
-        startedActivities.clear()
+        viewerStarted = false
+        bluetoothHandler.removeCallbacks(bluetoothPoll)
         pillParams = null
         pcKeyboard.hide()
         hideHud()
