@@ -105,8 +105,14 @@ class ArcadeAdapter(
             // only applies the bitmap while this holder is still
             // bound to this program.
             gameIcon.setImageResource(R.drawable.ic_gamepad)
-            StoreIconLoader.load(ctx, program.icon, ICON_TILE_DP, gameIcon) { bitmap ->
-                if (bitmap != null) gameIcon.setImageBitmap(bitmap)
+            gameIcon.setColorFilter(android.graphics.Color.WHITE)
+            if (program.icon.isNotBlank()) {
+                StoreIconLoader.load(ctx, program.icon, ICON_TILE_DP, gameIcon) { bitmap ->
+                    if (bitmap != null) {
+                        gameIcon.clearColorFilter()
+                        gameIcon.setImageBitmap(bitmap)
+                    }
+                }
             }
 
             gameName.text = program.displayName(ctx)
@@ -122,7 +128,7 @@ class ArcadeAdapter(
                 ProgramState.CHECKING -> ctx.getString(R.string.store_status_checking)
                 ProgramState.INSTALLING -> ctx.getString(R.string.store_status_installing)
                 ProgramState.UNINSTALLING -> ctx.getString(R.string.store_status_uninstalling)
-                ProgramState.UNKNOWN -> ctx.getString(R.string.store_status_unknown)
+                ProgramState.UNKNOWN -> "غير معروف"
             }
             val installed = state == ProgramState.INSTALLED || state == ProgramState.BROKEN
             gameAction.text = when {

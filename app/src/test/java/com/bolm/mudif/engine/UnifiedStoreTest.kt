@@ -44,10 +44,13 @@ class UnifiedStoreTest {
     }
 
     @Test
-    fun filtersExcludeUnknownSize() {
+    fun sizeFilterKeepsUnknownSizePrograms() {
+        // p243: catalog programs publish no size; excluding
+        // unknown size emptied the whole store under a size chip.
         val items = listOf(
             item("small", UnifiedStore.Verdict.UNKNOWN, size = 10),
             item("unknown-size", UnifiedStore.Verdict.UNKNOWN, size = null),
+            item("big", UnifiedStore.Verdict.UNKNOWN, size = 100),
             item(
                 "flat", UnifiedStore.Verdict.UNKNOWN,
                 source = "Flathub", size = 10
@@ -57,7 +60,55 @@ class UnifiedStoreTest {
             items,
             UnifiedStore.Filter(source = "Debian", maxSizeBytes = 20)
         )
-        assertEquals(listOf("small"), filtered.map { it.id })
+        assertEquals(
+            listOf("small", "unknown-size"), filtered.map { it.id }
+        )
+    }
+
+    @Test
+    fun emptyFilterShowsEveryProgram() {
+        val items = listOf(
+            item(
+                "curated", UnifiedStore.Verdict.UNKNOWN,
+                source = "Mudif"
+            ),
+            item("debian", UnifiedStore.Verdict.UNKNOWN),
+            item(
+                "flat", UnifiedStore.Verdict.UNKNOWN,
+                source = "Flathub"
+            )
+        )
+        assertEquals(
+            items.map { it.id },
+            UnifiedStore.applyFilter(items, UnifiedStore.Filter())
+                .map { it.id }
+        )
+        // The curated source is reachable by its own filter.
+        assertEquals(
+            listOf("curated"),
+            UnifiedStore.applyFilter(
+                items, UnifiedStore.Filter(source = "Mudif")
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("Debian", "Flathub", "Mudif"),
+            UnifiedStore.sourcesOf(items)
+        )
+    }
+
+    @Test
+    fun guestArchFallsBackToPhoneAbi() {
+        assertEquals(
+            "aarch64", UnifiedStore.resolveGuestArch("", "arm64-v8a")
+        )
+        assertEquals(
+            "x86_64", UnifiedStore.resolveGuestArch("", "x86_64")
+        )
+        assertEquals(
+            "aarch64",
+            UnifiedStore.resolveGuestArch("aarch64", "x86_64")
+        )
+        assertEquals("", UnifiedStore.resolveGuestArch("", "armeabi-v7a"))
     }
 
     @Test

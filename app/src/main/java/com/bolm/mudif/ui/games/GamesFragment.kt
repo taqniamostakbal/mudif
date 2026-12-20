@@ -81,6 +81,11 @@ class GamesFragment : Fragment() {
         )
         binding.recycler.adapter = adapter
         binding.btnSetupStation.setOnClickListener { confirmSetup() }
+        binding.btnGamesSettings.setOnClickListener {
+            startActivity(
+                android.content.Intent(requireContext(), EngineComponentsActivity::class.java)
+            )
+        }
         binding.btnEngineComponents.setOnClickListener {
             startActivity(
                 android.content.Intent(requireContext(), EngineComponentsActivity::class.java)
@@ -217,7 +222,7 @@ class GamesFragment : Fragment() {
      */
     private fun updateSetupButton() {
         val b = _binding?.btnSetupStation ?: return
-        b.isEnabled = games.isNotEmpty() && !setupRunning && busyIds.isEmpty() &&
+        b.isEnabled = GamesSetupPlan.select(games).isNotEmpty() && !setupRunning && busyIds.isEmpty() &&
             DebianSystem.isReady(requireContext())
     }
 
@@ -356,16 +361,27 @@ class GamesFragment : Fragment() {
         AppLauncher.launch(this, program) { busy -> setBusy(program.id, busy) }
     }
 
-    /** Confirm first: this installs every game (large downloads). */
+    /** Confirm the small starter pack by name, never the catalog. */
     private fun confirmSetup() {
-        if (!systemReady() || setupRunning || games.isEmpty()) return
+        if (!systemReady() || setupRunning) return
         if (busyIds.isNotEmpty()) return
+        val plan = GamesSetupPlan.select(games)
+        if (plan.isEmpty()) {
+            MudifDialog.info(
+                requireContext(), getString(R.string.games_setup_title),
+                getString(R.string.games_setup_empty), getString(R.string.ok)
+            )
+            return
+        }
         MudifDialog.info(
             requireContext(),
             getString(R.string.games_setup_title),
-            getString(R.string.games_setup_confirm, games.size),
+            getString(
+                R.string.games_setup_confirm, plan.size,
+                plan.joinToString("، ") { it.displayName(requireContext()) }
+            ),
             getString(R.string.games_setup_start),
-            onPositive = { runSetup(games) },
+            onPositive = { runSetup(plan) },
             negative = getString(R.string.cancel)
         )
     }
@@ -393,6 +409,8 @@ class GamesFragment : Fragment() {
         val progress = MudifDialog.progress(
             requireContext(), getString(R.string.games_setup_title)
         )
+        val control = ProgramStore.DownloadControl()
+        progress.setOnPauseListener { control.pause() }
         progress.setIndeterminate(false)
         progress.setProgress(0)
         progress.setStatus(
@@ -403,6 +421,7 @@ class GamesFragment : Fragment() {
             val results = ArrayList<SetupResult>()
             var done = 0
             for (program in toInstall) {
+                if (control.paused) break
                 if (states[program.id] == ProgramState.INSTALLED) {
                     results.add(SetupResult(program, true, true, ""))
                 } else {
@@ -422,13 +441,27 @@ class GamesFragment : Fragment() {
                         InstallService.updateProgress(stage, doneBefore * 100 / total)
                         setState(program.id, ProgramState.INSTALLING)
                     }
-                    val result = ProgramStore.install(appCtx, program, guestArch)
+                    val result = ProgramStore.install(
+                        appCtx, program, guestArch,
+                        onProgress = { stage, percent ->
+                            uiHandler.post {
+                                if (!isAdded) return@post
+                                val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
+                                progress.setProgress(((doneBefore + fraction) * 1000 / total).toInt())
+                                progress.setStatus(
+                                    getString(R.string.games_setup_progress, program.name, index, total) +
+                                        "\n" + stage + if (percent != null) " $percent%" else ""
+                                )
+                            }
+                        },
+                        control = control
+                    )
                     val (verified, _) = ProgramStore.verify(appCtx, program)
                     val ok = result.exitCode == 0 && verified
-                    // One line per failure in the end report, so the
-                    // report stays readable; the full output is shown
-                    // by the single-install retry for that program.
-                    val detail = if (ok) "" else ProgramStore.lastLine(appCtx, result.output)
+                    val detail = if (ok) "" else
+                        "exit ${result.exitCode}: " +
+                            ProgramStore.classifyFailure(result.output) + "\n" +
+                            ProgramStore.lastLines(appCtx, result.output)
                     results.add(SetupResult(program, ok, false, detail))
                     uiHandler.post {
                         if (!isAdded) return@post
@@ -456,12 +489,13 @@ class GamesFragment : Fragment() {
                     getString(R.string.games_setup_setup_step), null
                 )
             }
-            val scriptResult = ProgramStore.runSetupScript(appCtx, "setup-arcade.sh")
-            val scriptOk = scriptResult.exitCode == 0
-            val scriptDetail = if (scriptOk) {
-                scriptResult.output.trim()
-            } else {
-                ProgramStore.lastLines(appCtx, scriptResult.output)
+            val scriptResult = if (control.paused) null
+                else ProgramStore.runSetupScript(appCtx, "setup-arcade.sh")
+            val scriptOk = scriptResult?.exitCode == 0
+            val scriptDetail = when {
+                control.paused -> appCtx.getString(R.string.games_setup_cancelled)
+                scriptOk -> scriptResult!!.output.trim()
+                else -> ProgramStore.lastLines(appCtx, scriptResult!!.output)
             }
             uiHandler.post {
                 // Dismiss first: the fragment may be detached by now,

@@ -75,7 +75,9 @@
     <string name="games_import_pc">استيراد لعبة PC</string>
     <string name="games_retry">عاود المحاولة</string>
     <string name="games_setup_title">تجهيز محطة الألعاب</string>
-    <string name="games_setup_confirm">سيثبّت هذا الإجراء الألعاب والمحاكيات الـ%1$d كلها، ثم يجهّز مجلدات الألعاب واختصارات سطح المكتب. قد يستغرق ذلك وقتاً طويلاً ويستهلك بيانات كثيرة. هل تريد المتابعة؟</string>
+    <string name="games_setup_confirm">سيثبّت هذا الإجراء حزمة بداية صغيرة من %1$d فقط: %2$s. لن يثبّت كل الألعاب. هل تريد المتابعة؟</string>
+    <string name="games_setup_empty">حزمة البداية غير متاحة في الكتالوج الحالي. اختر لعبة أو محاكيا واحدا بنفسك من القائمة.</string>
+    <string name="games_setup_cancelled">ألغي التجهيز بطلبك. ما تثبّت قبل الإلغاء بقى كما هو، والباقي لم يبدأ.</string>
     <string name="games_setup_start">ابدأ التجهيز</string>
     <string name="games_setup_progress">جار تثبيت %1$s… (%2$d من %3$d)</string>
     <string name="games_setup_setup_step">جار تجهيز المجلدات والاختصارات…</string>

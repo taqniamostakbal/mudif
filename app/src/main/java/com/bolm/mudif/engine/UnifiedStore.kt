@@ -170,13 +170,36 @@ object UnifiedStore {
                 (f.genre == null ||
                     item.genre.equals(f.genre, true) ||
                     item.category.equals(f.genre, true)) &&
+                // Unknown size is not "too big": catalog programs
+                // publish no size, and hiding them all under a
+                // size chip emptied the store (p243). Known sizes
+                // still respect the cap; unknown stays visible
+                // with its honest "size not published" label.
                 (f.maxSizeBytes == null ||
-                    (item.sizeBytes != null &&
-                        item.sizeBytes <= f.maxSizeBytes)) &&
+                    item.sizeBytes == null ||
+                    item.sizeBytes <= f.maxSizeBytes) &&
                 (!f.installedOnly || item.installed) &&
                 (f.query.isBlank() ||
                     item.name.contains(f.query, true) ||
                     item.summary.contains(f.query, true))
+        }
+
+    /**
+     * Guest arch for the live catalog. When Debian is not ready
+     * yet (or the guest probe failed) guestArch is blank and the
+     * live Debian/Flathub catalog was skipped entirely, leaving
+     * only the curated list (p243). The phone ABI is the honest
+     * fallback: arm64-v8a guests are aarch64, x86_64 stays x86_64,
+     * anything else has no live catalog.
+     */
+    fun resolveGuestArch(guestArch: String, abi: String): String =
+        when (guestArch) {
+            "aarch64", "arm64", "x86_64", "amd64" -> guestArch
+            else -> when (abi) {
+                "arm64-v8a" -> "aarch64"
+                "x86_64" -> "x86_64"
+                else -> ""
+            }
         }
 
     fun sourcesOf(items: List<Item>): List<String> =

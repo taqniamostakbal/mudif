@@ -325,7 +325,7 @@
 </keyboard>
 
 <mouse>
-  <dragThreshold>12</dragThreshold>
+  <dragThreshold>4</dragThreshold>
   <!-- p215: finger taps jitter several guest pixels. At 1px every
        titlebar tap became a drag, so Close/Maximize Click and
        titlebar DoubleClick never fired on the owner's phone. -->

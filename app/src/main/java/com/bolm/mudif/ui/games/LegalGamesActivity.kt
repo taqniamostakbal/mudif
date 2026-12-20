@@ -292,6 +292,9 @@ class LegalGamesActivity : FragmentActivity() {
             )
             clipToOutline = true
             setImageResource(R.drawable.ic_g_gamepad)
+            setColorFilter(android.graphics.Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(18, 18, 18, 18)
         }
         loadCover(game, cover)
         top.addView(cover)
@@ -396,7 +399,7 @@ class LegalGamesActivity : FragmentActivity() {
             val bmp = runCatching {
                 open(url).inputStream.use { BitmapFactory.decodeStream(it) }
             }.getOrNull() ?: return@Thread
-            ui.post { if (into.tag == tag) into.setImageBitmap(bmp) }
+            ui.post { if (into.tag == tag) { into.clearColorFilter(); into.setPadding(0, 0, 0, 0); into.scaleType = ImageView.ScaleType.CENTER_CROP; into.setImageBitmap(bmp) } }
         }.start()
     }
 
