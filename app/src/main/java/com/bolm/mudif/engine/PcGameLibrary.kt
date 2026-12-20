@@ -42,7 +42,11 @@ object PcGameLibrary {
         val antiCheat: String = "",
         val launchers: String = "",
         /** Serialized ControlProfiles.Mapping chosen for this game. */
-        val controlMapping: String = ""
+        val controlMapping: String = "",
+        val perfMode: String = GamePerformance.Mode.AUTO.name,
+        val perfLearnedScale: Double = 0.0,
+        val perfLearnedCap: Int = 0,
+        val nativeSubstitution: Boolean = true
     ) {
         fun mapping(): ControlProfiles.Mapping =
             ControlProfiles.Mapping.deserialize(
@@ -259,7 +263,11 @@ object PcGameLibrary {
                 isGame = p.getOrNull(10)?.let { it == "1" } ?: true,
                 antiCheat = p.getOrNull(11) ?: "",
                 launchers = p.getOrNull(12) ?: "",
-                controlMapping = p.getOrNull(13) ?: ""
+                controlMapping = p.getOrNull(13) ?: "",
+                perfMode = p.getOrNull(14) ?: GamePerformance.Mode.AUTO.name,
+                perfLearnedScale = p.getOrNull(15)?.toDoubleOrNull() ?: 0.0,
+                perfLearnedCap = p.getOrNull(16)?.toIntOrNull() ?: 0,
+                nativeSubstitution = p.getOrNull(17)?.let { it == "1" } ?: true
             )
         }.filter { File(root, it.dirName).isDirectory }
     }
@@ -273,7 +281,9 @@ object PcGameLibrary {
                 g.graphics.name, g.sizeBytes.toString(), g.exeSha256,
                 g.importedAtMs.toString(), g.engine,
                 if (g.isGame) "1" else "0", g.antiCheat, g.launchers,
-                g.controlMapping
+                g.controlMapping, g.perfMode,
+                g.perfLearnedScale.toString(), g.perfLearnedCap.toString(),
+                if (g.nativeSubstitution) "1" else "0"
             ).joinToString("\t") { escape(it) }
         } + if (games.isEmpty()) "" else "\n")
         if (!tmp.renameTo(libraryFile(root))) {
@@ -395,7 +405,9 @@ object PcGameLibrary {
         installed: Map<String, String>,
         gpu: LightEngine.GpuFamily,
         gpuModel: String,
-        ramMb: Int
+        ramMb: Int,
+        capability: GamePerformance.Capability? = null,
+        nativeOverlayGuestDir: String? = null
     ): String {
         val plan = LightEngine.plan(
             binary = LightEngine.BinaryProfile(
@@ -421,6 +433,59 @@ object PcGameLibrary {
             components = installed
         )
         val env = LinkedHashMap(plan.environment)
+        // Per-game performance profile: device-bounded, learned
+        // from the governor on previous sessions of this game.
+        val cap = capability ?: GamePerformance.Capability(
+            gpuFamily = gpu, gpuModel = gpuModel, ramMb = ramMb,
+            cores = 0, refreshHz = 60,
+            gamescopeInstalled = !installed["gamescope"].isNullOrBlank()
+        )
+        val mode = runCatching { GamePerformance.Mode.valueOf(game.perfMode) }
+            .getOrDefault(GamePerformance.Mode.AUTO)
+        val perf = GamePerformance.choose(
+            cap, game.sizeBytes, mode,
+            game.perfLearnedScale, game.perfLearnedCap
+        )
+        val cache = GamePerformance.guestCacheRoot(game.id)
+        env["MUDIF_PERF_MODE"] = mode.name.lowercase()
+        env["MUDIF_RENDER_SCALE"] = perf.renderScale.toString()
+        env["MUDIF_INTERNAL_WIDTH"] = perf.internalWidth.toString()
+        env["MUDIF_INTERNAL_HEIGHT"] = perf.internalHeight.toString()
+        env["MUDIF_FRAME_CAP_FPS"] = perf.frameCapFps.toString()
+        env["MUDIF_TARGET_RENDERED_FPS"] = perf.frameCapFps.toString()
+        env["MUDIF_TEXTURE_SCALE"] = perf.textureScale.toString()
+        env["MUDIF_SHADOW_QUALITY"] = perf.shadowQuality.name.lowercase()
+        env["MUDIF_EFFECTS_QUALITY"] = perf.effectsQuality.name.lowercase()
+        env["MUDIF_DRAW_DISTANCE_SCALE"] = perf.drawDistanceScale.toString()
+        env["MUDIF_UPSCALER"] = perf.upscaler
+        env["XDG_CACHE_HOME"] = cache
+        env["MESA_SHADER_CACHE_DIR"] = "$cache/mesa"
+        env["DXVK_STATE_CACHE_PATH"] = "$cache/dxvk"
+        env["DXVK_CONFIG_FILE"] = "$cache/dxvk.conf"
+        env["VKD3D_SHADER_CACHE_PATH"] = "$cache/vkd3d"
+        env["FEX_APP_DATA_LOCATION"] = "$cache/fex"
+        env["BOX64_DYNACACHE_FOLDER"] = "$cache/box64"
+        env["WINEESYNC"] = "1"
+        if (env.containsKey("DXVK_CONFIG")) {
+            env["DXVK_CONFIG"] =
+                "dxvk.maxFrameRate=${perf.frameCapFps};" +
+                "dxgi.maxFrameLatency=1;d3d9.maxFrameLatency=1;" +
+                "d3d11.samplerAnisotropy=${perf.anisotropy};" +
+                "d3d9.samplerAnisotropy=${perf.anisotropy};" +
+                "d3d11.disableMsaa=True"
+        }
+        if (env.containsKey("VKD3D_FRAME_RATE")) {
+            env["VKD3D_FRAME_RATE"] = perf.frameCapFps.toString()
+        }
+        if (game.nativeSubstitution && !nativeOverlayGuestDir.isNullOrBlank()) {
+            val existing = env["WINEDLLPATH"]
+            env["WINEDLLPATH"] = if (existing.isNullOrBlank()) {
+                nativeOverlayGuestDir
+            } else {
+                "$nativeOverlayGuestDir:$existing"
+            }
+            env["MUDIF_NATIVE_OVERLAY"] = nativeOverlayGuestDir
+        }
         env["WINEPREFIX"] = "/root/.mudif-wine-${game.id}"
         env["WINEDEBUG"] = "-all"
         env["DISPLAY"] = "127.0.0.1:6"
@@ -429,10 +494,34 @@ object PcGameLibrary {
         }
         val pathPrefix = env["MUDIF_PATH_PREFIX"]?.let { "$it:" } ?: ""
         val exeDir = game.guestExe.substringBeforeLast('/', game.guestDir)
-        return "mkdir -p ${shellQuote(game.guestDir)} \"\$HOME/.mudif-wine-${game.id}\" && " +
+        // Cache dirs + DXVK config are created on first launch and
+        // reused after: shader/translation work is paid once.
+        val prewarm = "mkdir -p ${shellQuote(game.guestDir)} " +
+            "\"\$HOME/.mudif-wine-${game.id}\" " +
+            "${shellQuote("$cache/mesa")} ${shellQuote("$cache/dxvk")} " +
+            "${shellQuote("$cache/vkd3d")} ${shellQuote("$cache/fex")} " +
+            "${shellQuote("$cache/box64")} && " +
+            "printf 'dxvk.maxFrameRate=%s\n' ${perf.frameCapFps} " +
+            "> ${shellQuote("$cache/dxvk.conf")} && "
+        val affinity = if (perf.cpuAffinity.isNotBlank()) {
+            "if command -v taskset >/dev/null 2>&1; then " +
+                "nohup taskset -c ${perf.cpuAffinity} wine ${shellQuote(game.guestExe)}; " +
+                "else nohup wine ${shellQuote(game.guestExe)}; fi"
+        } else {
+            "nohup wine ${shellQuote(game.guestExe)}"
+        }
+        // gamescope FSR only when the component is really installed.
+        val runner = if (perf.upscaler == "fsr1-gamescope" &&
+            !installed["gamescope"].isNullOrBlank()
+        ) {
+            "nohup gamescope -W 1280 -H 720 " +
+                "-w ${perf.internalWidth} -h ${perf.internalHeight} " +
+                "--fsr-upscaling -- wine ${shellQuote(game.guestExe)}"
+        } else affinity
+        return prewarm +
             "cd ${shellQuote(exeDir)} && " +
-            "PATH=${shellQuote(pathPrefix)}\"\$PATH\" $exports " +
-            "nohup wine ${shellQuote(game.guestExe)} " +
+            "export PATH=${shellQuote(pathPrefix)}\"\$PATH\" $exports; " +
+            "$runner " +
             "> ${shellQuote(game.guestLog)} 2>&1 & echo \$! > ${shellQuote(game.guestPidFile)}; " +
             "echo mudif-pc-started ${game.id}"
     }

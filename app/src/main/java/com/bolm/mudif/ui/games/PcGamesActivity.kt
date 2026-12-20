@@ -19,8 +19,11 @@ import com.bolm.mudif.engine.ComponentManager
 import com.bolm.mudif.engine.ControlProfiles
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.GameDetector
+import com.bolm.mudif.engine.GamePerformance
+import com.bolm.mudif.engine.HudStats
 import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.engine.LightEngine
+import com.bolm.mudif.engine.MudifCore
 import com.bolm.mudif.engine.PcGameLibrary
 import com.bolm.mudif.engine.TerminalSession
 import com.bolm.mudif.ui.MudifActivity
@@ -48,6 +51,14 @@ class PcGamesActivity : MudifActivity() {
     private lateinit var listLayout: LinearLayout
     private var busy = false
     private var pad: TouchControllerOverlay? = null
+    @Volatile private var governorThread: Thread? = null
+    @Volatile private var governorRunning = false
+    @Volatile private var sessionSamples = mutableListOf<GamePerformance.Sample>()
+    @Volatile private var sessionGame: PcGameLibrary.Game? = null
+    @Volatile private var sessionScale = 0.0
+    @Volatile private var sessionCap = 0
+    @Volatile private var sessionStartMs = 0L
+    @Volatile private var sessionBatteryStart: Int? = null
 
     private fun gamesRoot(): File =
         PcGameLibrary.hostGamesRoot(DebianSystem.debianRootfsDir(this))
@@ -518,6 +529,75 @@ class PcGamesActivity : MudifActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         card.addView(row3)
+        val perfMode = runCatching {
+            GamePerformance.Mode.valueOf(game.perfMode)
+        }.getOrDefault(GamePerformance.Mode.AUTO)
+        val capability = collectCapability()
+        val perf = GamePerformance.choose(
+            capability, game.sizeBytes, perfMode,
+            game.perfLearnedScale, game.perfLearnedCap
+        )
+        val rootfs = DebianSystem.debianRootfsDir(this)
+        val cacheBytes = GamePerformance.cacheSizeBytes(rootfs, game.id)
+        card.addView(TextView(this).apply {
+            text = "نواة مضيف: " + MudifCore.plan(
+                game, components(), capability, rootfs,
+                File(gamesRoot(), game.dirName),
+                listOf(File(rootfs, "opt/mudif-engine")),
+                deviceKey = deviceKey()
+            ).summaryAr + "\n" +
+                "الأداء (${perfMode.labelAr}): ${perf.summaryAr}\n" +
+                "كاش الشيدر/الترجمة: ${formatBytes(cacheBytes)}" +
+                (if (cacheBytes > 0) " (دافئ، يعاد استعماله)" else " (يبنى في أول تشغيل)") +
+                "\nاستبدال DLL أصلي ARM64: " +
+                (if (game.nativeSubstitution) "مفعل عند وجوده" else "مطفي") +
+                "\nقياسات الأداء: " + benchmarkSummary(game) +
+                "\nقرارات الحاكم تطبق في التشغيل الموالي، حيث DXVK/Wine يقرآن الإعداد عند البدء."
+            textSize = 13f
+            setTextColor(Color.parseColor("#4A4370"))
+        })
+        val row4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row4.addView(Button(this).apply {
+            text = "الأداء: ${perfMode.labelAr}"
+            setOnClickListener {
+                val modes = GamePerformance.Mode.values()
+                val next = modes[(perfMode.ordinal + 1) % modes.size]
+                PcGameLibrary.updateGame(
+                    gamesRoot(), game.copy(perfMode = next.name)
+                )
+                refresh()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        row4.addView(Button(this).apply {
+            text = "مسح الكاش"
+            setOnClickListener {
+                Thread {
+                    val cleared = GamePerformance.clearCache(rootfs, game.id)
+                    uiHandler.post {
+                        refresh()
+                        Snackbar.make(
+                            listLayout,
+                            "تمسح كاش ${game.name}: ${formatBytes(cleared)}",
+                            Snackbar.LENGTH_SHORT
+                        ).show()
+                    }
+                }.start()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        row4.addView(Button(this).apply {
+            text = if (game.nativeSubstitution) "DLL أصلي: مفعل" else "DLL أصلي: مطفي"
+            setOnClickListener {
+                PcGameLibrary.updateGame(
+                    gamesRoot(),
+                    game.copy(nativeSubstitution = !game.nativeSubstitution)
+                )
+                refresh()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        card.addView(row4)
         return card
     }
 
@@ -611,6 +691,212 @@ class PcGamesActivity : MudifActivity() {
         MudifDialog.info(this, "سجل ${game.name}", text, "حسناً")
     }
 
+    // ---------- performance: capability, governor, native DLLs ----------
+
+    private fun deviceKey(): String =
+        (Build.MODEL ?: "android") + "|" + gpuFamily().name
+
+    private fun batteryPercent(): Int? {
+        val battery = registerReceiver(
+            null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        ) ?: return null
+        val level = battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        return if (level >= 0 && scale > 0) level * 100 / scale else null
+    }
+
+    private fun benchmarkSummary(game: PcGameLibrary.Game): String {
+        val history = GamePerformance.loadHistory(
+            DebianSystem.debianRootfsDir(this), game.id
+        ).filter { it.deviceKey == deviceKey() }
+        if (history.isEmpty()) return "حتى قياس بعد، أول تشغيل غادي يعلم"
+        val best = history.maxByOrNull { GamePerformance.scoreSession(it) }!!
+        return "${history.size} جلسة، الأفضل ${best.scale} عند ${best.cap} FPS " +
+            "بنقطة ${GamePerformance.scoreSession(best)} " +
+            "(متوسط ${best.avgFps} FPS، حرارة ${best.peakTempC})"
+    }
+
+    /** Finalize the measured session into benchmark history. */
+    private fun finalizeSession() {
+        val game = sessionGame ?: return
+        val seconds = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
+        val record = GamePerformance.sessionFromSamples(
+            sessionScale, sessionCap, sessionSamples.toList(), seconds,
+            sessionBatteryStart, batteryPercent(), deviceKey(),
+            System.currentTimeMillis()
+        )
+        sessionGame = null
+        sessionSamples = mutableListOf()
+        if (record == null) return
+        val rootfs = DebianSystem.debianRootfsDir(this)
+        GamePerformance.appendHistory(rootfs, game.id, record)
+        val capability = collectCapability()
+        val fallback = GamePerformance.choose(
+            capability, game.sizeBytes, GamePerformance.Mode.AUTO
+        )
+        val choice = GamePerformance.benchmarkChoice(
+            capability,
+            GamePerformance.loadHistory(rootfs, game.id),
+            fallback.renderScale, fallback.frameCapFps, deviceKey()
+        )
+        val current = PcGameLibrary.loadLibrary(gamesRoot())
+            .firstOrNull { it.id == game.id } ?: game
+        PcGameLibrary.updateGame(
+            gamesRoot(),
+            current.copy(
+                perfLearnedScale = choice.scale,
+                perfLearnedCap = choice.cap
+            )
+        )
+    }
+
+    private fun collectCapability(): GamePerformance.Capability {
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        val display = (getSystemService(DISPLAY_SERVICE)
+            as android.hardware.display.DisplayManager)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val thermal = if (Build.VERSION.SDK_INT >= 29) {
+            runCatching { pm.currentThermalStatus }.getOrNull()
+        } else null
+        val battery = registerReceiver(
+            null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        )
+        val tempTenths = battery?.getIntExtra(
+            android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE
+        ) ?: Int.MIN_VALUE
+        return GamePerformance.Capability(
+            gpuFamily = gpuFamily(),
+            gpuModel = listOf(
+                Build.MODEL ?: "", Build.HARDWARE ?: "",
+                if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL ?: "" else ""
+            ).joinToString(" "),
+            ramMb = (info.totalMem / (1024 * 1024)).toInt(),
+            cores = Runtime.getRuntime().availableProcessors(),
+            refreshHz = display?.refreshRate?.toInt() ?: 60,
+            thermalStatus = thermal,
+            batteryTempC = if (tempTenths == Int.MIN_VALUE) null else tempTenths / 10.0,
+            gamescopeInstalled = !components()["gamescope"].isNullOrBlank()
+        )
+    }
+
+    /**
+     * Stage real ARM64 DLLs into a per-game overlay outside the
+     * game folder. Returns the guest overlay dir or null when no
+     * ARM64 build exists on device. Rollback = toggle off; the
+     * game folder is never modified.
+     */
+    private fun stageNativeOverlay(game: PcGameLibrary.Game): String? {
+        if (!game.nativeSubstitution) return null
+        val rootfs = DebianSystem.debianRootfsDir(this)
+        val gameDir = File(gamesRoot(), game.dirName)
+        val nativeDirs = listOf(
+            File(rootfs, "opt/mudif-engine"),
+            File(rootfs, "usr/lib/aarch64-linux-gnu/wine")
+        ).filter { it.isDirectory }
+        val subs = GamePerformance.scanSubstitutions(gameDir, nativeDirs)
+        if (subs.isEmpty()) return null
+        val overlay = File(
+            GamePerformance.hostCacheRoot(rootfs, game.id), "native-overlay"
+        )
+        overlay.mkdirs()
+        for (sub in subs) {
+            File(sub.sourcePath).copyTo(File(overlay, sub.dll), overwrite = true)
+        }
+        return GamePerformance.guestOverlayDir(game.id)
+    }
+
+    /**
+     * Governor loop while a game runs: real FPS from the X server
+     * frame counter in logcat, real RAM, battery temperature and
+     * Android thermal status every 5 s. Decisions persist as the
+     * game's learned profile and a decision log; DXVK/Wine read
+     * settings at start, so they bite on the next launch.
+     */
+    private fun startGovernor(game: PcGameLibrary.Game) {
+        stopGovernor()
+        governorRunning = true
+        val capability = collectCapability()
+        val mode = runCatching {
+            GamePerformance.Mode.valueOf(game.perfMode)
+        }.getOrDefault(GamePerformance.Mode.AUTO)
+        val start = GamePerformance.choose(
+            capability, game.sizeBytes, mode,
+            game.perfLearnedScale, game.perfLearnedCap
+        )
+        val governor = GamePerformance.Governor(
+            capability, start.renderScale, start.frameCapFps
+        )
+        sessionGame = game
+        sessionSamples = mutableListOf()
+        sessionScale = start.renderScale
+        sessionCap = start.frameCapFps
+        sessionStartMs = System.currentTimeMillis()
+        sessionBatteryStart = batteryPercent()
+        governorThread = Thread {
+            val rootfs = DebianSystem.debianRootfsDir(this)
+            val logFile = File(rootfs, "root/.mudif-perf-${game.id}.log")
+            while (governorRunning) {
+                try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
+                if (!governorRunning) break
+                val fps = runCatching {
+                    val proc = Runtime.getRuntime().exec(
+                        arrayOf("logcat", "-d", "-t", "300", "-s", "LorieNative")
+                    )
+                    val text = proc.inputStream.bufferedReader().readText()
+                    proc.waitFor()
+                    HudStats.parseFpsFromLogcat(
+                        text, System.currentTimeMillis()
+                    ).fps?.toDouble()
+                }.getOrNull()
+                val am = getSystemService(ACTIVITY_SERVICE)
+                    as android.app.ActivityManager
+                val info = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                val ramPct = if (info.totalMem > 0) {
+                    ((info.totalMem - info.availMem) * 100 / info.totalMem).toInt()
+                } else null
+                val capNow = collectCapability()
+                val sample = GamePerformance.Sample(
+                    fps = fps,
+                    ramUsedPercent = ramPct,
+                    batteryTempC = capNow.batteryTempC,
+                    thermalStatus = capNow.thermalStatus
+                )
+                sessionSamples.add(sample)
+                val decision = governor.onSample(sample)
+                runCatching {
+                    logFile.appendText(
+                        "${System.currentTimeMillis()} fps=${fps ?: "?"} " +
+                            "ram=${ramPct ?: "?"}% temp=${capNow.batteryTempC ?: "?"} " +
+                            "${decision.action} scale=${decision.newScale} " +
+                            "cap=${decision.newCap} ${decision.reasonAr}\n"
+                    )
+                }
+                if (decision.action != "hold") {
+                    val current = PcGameLibrary.loadLibrary(gamesRoot())
+                        .firstOrNull { it.id == game.id } ?: game
+                    PcGameLibrary.updateGame(
+                        gamesRoot(),
+                        current.copy(
+                            perfLearnedScale = decision.newScale,
+                            perfLearnedCap = decision.newCap
+                        )
+                    )
+                }
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    private fun stopGovernor() {
+        finalizeSession()
+        governorRunning = false
+        governorThread?.interrupt()
+        governorThread = null
+    }
+
     // ---------- launch / stop ----------
 
     private fun gpuFamily(): LightEngine.GpuFamily {
@@ -688,14 +974,29 @@ class PcGamesActivity : MudifActivity() {
             )
             return
         }
-        val ramMb = try {
-            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-            val info = android.app.ActivityManager.MemoryInfo()
-            am.getMemoryInfo(info)
-            (info.totalMem / (1024 * 1024)).toInt()
-        } catch (_: Exception) { 0 }
+        val capability = collectCapability()
+        val benchFallback = GamePerformance.choose(
+            capability, game.sizeBytes,
+            runCatching { GamePerformance.Mode.valueOf(game.perfMode) }
+                .getOrDefault(GamePerformance.Mode.AUTO),
+            game.perfLearnedScale, game.perfLearnedCap
+        )
+        val benchChoice = GamePerformance.benchmarkChoice(
+            capability,
+            GamePerformance.loadHistory(
+                DebianSystem.debianRootfsDir(this), game.id
+            ),
+            benchFallback.renderScale, benchFallback.frameCapFps, deviceKey()
+        )
+        val tunedGame = game.copy(
+            perfLearnedScale = benchChoice.scale,
+            perfLearnedCap = benchChoice.cap
+        )
+        PcGameLibrary.updateGame(gamesRoot(), tunedGame)
+        val nativeOverlay = runCatching { stageNativeOverlay(tunedGame) }.getOrNull()
         val command = PcGameLibrary.launchCommand(
-            game, installed, gpu, Build.MODEL ?: "android", ramMb
+            tunedGame, installed, gpu, Build.MODEL ?: "android",
+            capability.ramMb, capability, nativeOverlay
         )
         // Touch pad only for a detected game, never for an
         // ordinary program. Mapping edits persist per game.
@@ -753,14 +1054,16 @@ class PcGamesActivity : MudifActivity() {
                 )
             })
         }
+        startGovernor(tunedGame)
         Snackbar.make(
             listLayout,
-            "كنشغلو ${game.name}. إلا ما بان والو، شوف السجل في البطاقة.",
+            "كنشغلو ${game.name}. الحاكم كيراقب FPS والحرارة والذاكرة.",
             Snackbar.LENGTH_LONG
         ).show()
     }
 
     private fun stop(game: PcGameLibrary.Game) {
+        stopGovernor()
         pad?.hide()
         pad = null
         Thread {
