@@ -5,6 +5,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
@@ -12,7 +14,7 @@ import java.util.zip.GZIPInputStream
  * Real component manager for the PC-game engine tranche.
  *
  * Honesty contract:
- * - Only pinned upstream artifacts are downloadable: exact version,
+ * - Only pinned artifacts are downloadable: exact version,
  *   HTTPS URL on an allow-listed official host, exact byte size and
  *   SHA-256 verified BEFORE anything is installed. An entry without
  *   a verified official artifact is SOURCE_BUILD_REQUIRED or
@@ -57,11 +59,11 @@ object EngineComponents {
     }
 
     /**
-     * Pinned manifest. Hashes and sizes below were computed from the
-     * official release artifacts themselves on 2026-12-20, not copied
-     * from a secondary page. Entries with no verified official
-     * redistributable ARM64/Android artifact stay source-required:
-     * inventing a download for them would be a fake component.
+     * Pinned manifest. DXVK/VKD3D hashes were computed from official
+     * release artifacts; FEX/Box64 hashes were recomputed locally
+     * from the CI-built release assets on 2026-12-20, and Wine uses
+     * the published asset size/hash from that same CI run. Entries
+     * with no verified artifact stay source-required.
      */
     val manifest: List<Entry> = listOf(
         Entry(
@@ -100,23 +102,41 @@ object EngineComponents {
         Entry(
             id = "fex", name = "FEX", version = "2612.1", license = "MIT",
             arch = "ARM64 Linux (x86/x86-64 translator)", gpuRoute = "CPU route, GPU via Wine/DXVK",
-            availability = Availability.SOURCE_BUILD_REQUIRED,
+            availability = Availability.DOWNLOADABLE,
             sourceUrl = "https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612.1",
-            noteAr = "لا يوجد artifact رسمي جاهز. البناء مجهز في CI (build-engine-components)، والتثبيت يفتح بعد تثبيت هاش الـartifact الحقيقي، بلا زر مزيف."
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/mudif-engine-components/fex-2612.1.tar.gz",
+            sha256 = "faf9b12c4cc27ffb686f78387ffa0c0a4f82a4e48a521309470137733e752965",
+            sizeBytes = 5752962, archiveKind = ArchiveKind.TAR_GZ,
+            requiredFiles = listOf(
+                "bin/FEX", "bin/FEXServer", "lib/libFEXCore.so",
+                "lib/wine/aarch64-windows/libarm64ecfex.dll", "LICENSE", "SOURCE.txt"
+            ),
+            noteAr = "بني في CI من مصدر FEX الرسمي المثبت. فيه ARM64EC DLL، لكن WOW64 DLL غير موجود في هذا الـartifact، وغير مثبت بعد على تيليفونك."
         ),
         Entry(
             id = "box64", name = "Box64", version = "0.4.4", license = "MIT",
             arch = "ARM64 Linux (x86-64 translator)", gpuRoute = "CPU route, GPU via Wine/DXVK",
-            availability = Availability.SOURCE_BUILD_REQUIRED,
+            availability = Availability.DOWNLOADABLE,
             sourceUrl = "https://github.com/ptitSeb/box64/releases/tag/v0.4.4",
-            noteAr = "إصدار upstream الرسمي فيه bundles مكتبات x86 فقط. البناء من المصدر مجهز في CI، والتثبيت يفتح بعد تثبيت الهاش الحقيقي."
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/mudif-engine-components/box64-0.4.4.tar.gz",
+            sha256 = "f538b6e3f8bd22b643e8fbc9bf4033a804e06ac54595d18a7f9c51fdce4d4357",
+            sizeBytes = 9098412, archiveKind = ArchiveKind.TAR_GZ,
+            requiredFiles = listOf(
+                "bin/box64", "lib/wine/aarch64-windows/wowbox64.dll",
+                "LICENSE", "SOURCE.txt"
+            ),
+            noteAr = "بني في CI من مصدر Box64 الرسمي المثبت، وفيه WowBox64 DLL. غير مثبت بعد على تيليفونك."
         ),
         Entry(
             id = "wine", name = "Wine", version = "11.0", license = "LGPL-2.1-or-later",
             arch = "ARM64EC / WOW64 (source)", gpuRoute = "Windows layer, GPU via DXVK/VKD3D",
-            availability = Availability.SOURCE_BUILD_REQUIRED,
+            availability = Availability.DOWNLOADABLE,
             sourceUrl = "https://dl.winehq.org/wine/source/11.0/",
-            noteAr = "ARM64EC موجود في Wine منذ 10.0، لكن لا يوجد binary رسمي جاهز. البناء مجهز في CI، والتثبيت يفتح بعد تثبيت الهاش الحقيقي."
+            downloadUrl = "https://github.com/taqniamostakbal/mudif/releases/download/mudif-engine-components/wine-11.0.tar.gz",
+            sha256 = "b26d503c9e032f9f6fa481b98a2947b7386f53d19bc1f7ff6f1b8039e7772bb8",
+            sizeBytes = 473952020, archiveKind = ArchiveKind.TAR_GZ,
+            requiredFiles = listOf("bin/wine", "LICENSE", "SOURCE.txt"),
+            noteAr = "تحذير مساحة: التحميل وحده 474 MB تقريبا، والتثبيت يحتاج مساحة أكبر بكثير أثناء فك الضغط. بني في CI من مصدر Wine الرسمي ARM64EC/aarch64/i386، وغير مثبت بعد على تيليفونك."
         ),
         Entry(
             id = "proton", name = "Proton", version = "11.0", license = "Mixed, per-component",
@@ -404,25 +424,71 @@ class ComponentManager(
     }
 
     /**
-     * Minimal ustar reader for .tar.gz release archives. Path
-     * traversal entries are rejected; only regular files and
-     * directories are written, symlinks are skipped.
+     * Minimal tar reader for .tar.gz release archives. Path
+     * traversal entries are rejected. Regular files keep their
+     * executable bits (FEX/Box64/Wine are useless without them),
+     * safe symlinks/hardlinks are preserved (Wine ships many), and
+     * GNU longname/longlink plus pax path/linkpath records are
+     * honoured so long Wine paths are not silently dropped.
      */
     private fun extractTarGz(archive: File, destDir: File) {
         val destCanonical = destDir.canonicalPath
         GZIPInputStream(FileInputStream(archive)).use { input ->
             val header = ByteArray(512)
+            var pendingPath: String? = null
+            var pendingLink: String? = null
             while (true) {
                 if (!readFully(input, header)) break
                 if (header.all { it == 0.toByte() }) break
                 val name = tarString(header, 0, 100)
                 val prefix = tarString(header, 345, 155)
-                val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                val headerPath = if (prefix.isEmpty()) name else "$prefix/$name"
+                val path = pendingPath ?: headerPath
+                val linkName = pendingLink ?: tarString(header, 157, 100)
+                pendingPath = null
+                pendingLink = null
                 val size = tarString(header, 124, 12).trim().trim('\u0000')
                     .toLongOrNull(8) ?: 0L
+                val mode = tarString(header, 100, 8).trim().trim('\u0000')
+                    .toIntOrNull(8) ?: 0
                 val type = header[156].toInt().toChar()
                 val padded = ((size + 511) / 512) * 512
-                if (path.isBlank() || path.contains("..")) {
+
+                fun readEntryBytes(): ByteArray {
+                    val data = ByteArray(size.toInt())
+                    var off = 0
+                    while (off < data.size) {
+                        val n = input.read(data, off, data.size - off)
+                        if (n < 0) throw IllegalStateException("truncated-archive")
+                        off += n
+                    }
+                    skipFully(input, padded - size)
+                    return data
+                }
+
+                when (type) {
+                    'L' -> { pendingPath = readEntryBytes().toString(Charsets.UTF_8).trim('\u0000'); continue }
+                    'K' -> { pendingLink = readEntryBytes().toString(Charsets.UTF_8).trim('\u0000'); continue }
+                    'x', 'g' -> {
+                        val text = readEntryBytes().toString(Charsets.UTF_8)
+                        var i = 0
+                        while (i < text.length) {
+                            val sp = text.indexOf(' ', i)
+                            if (sp < 0) break
+                            val len = text.substring(i, sp).toIntOrNull() ?: break
+                            if (len <= 0 || i + len > text.length) break
+                            val record = text.substring(sp + 1, i + len).trim()
+                            when {
+                                record.startsWith("path=") -> pendingPath = record.removePrefix("path=")
+                                record.startsWith("linkpath=") -> pendingLink = record.removePrefix("linkpath=")
+                            }
+                            i += len
+                        }
+                        continue
+                    }
+                }
+
+                if (path.isBlank() || path.split('/').any { it == ".." }) {
                     skipFully(input, padded)
                     continue
                 }
@@ -434,10 +500,12 @@ class ComponentManager(
                 when (type) {
                     '5' -> {
                         outFile.mkdirs()
+                        outFile.setExecutable(true, false)
                         skipFully(input, padded)
                     }
                     '0', '\u0000' -> {
                         outFile.parentFile?.mkdirs()
+                        if (Files.isSymbolicLink(outFile.toPath())) outFile.delete()
                         FileOutputStream(outFile).use { out ->
                             var remaining = size
                             val buf = ByteArray(64 * 1024)
@@ -449,6 +517,44 @@ class ComponentManager(
                             }
                         }
                         skipFully(input, padded - size)
+                        outFile.setReadable(true, false)
+                        outFile.setWritable(mode and 0b010000000 != 0, true)
+                        outFile.setExecutable(mode and 0b001001001 != 0, false)
+                    }
+                    '2' -> {
+                        skipFully(input, padded)
+                        val target = linkName.trim()
+                        val safe = target.isNotEmpty() && (
+                            target.startsWith("$GUEST_ROOT/") ||
+                                (!target.startsWith("/") &&
+                                    File(outFile.parentFile, target).canonicalPath
+                                        .startsWith(destCanonical))
+                            )
+                        if (safe) {
+                            outFile.parentFile?.mkdirs()
+                            if (outFile.exists() || Files.isSymbolicLink(outFile.toPath())) {
+                                deleteRecursively(outFile)
+                            }
+                            Files.createSymbolicLink(outFile.toPath(), Paths.get(target))
+                        }
+                    }
+                    '1' -> {
+                        skipFully(input, padded)
+                        val source = File(destDir, linkName)
+                        if (source.isFile &&
+                            source.canonicalPath.startsWith(destCanonical)
+                        ) {
+                            outFile.parentFile?.mkdirs()
+                            if (outFile.exists() || Files.isSymbolicLink(outFile.toPath())) {
+                                deleteRecursively(outFile)
+                            }
+                            try {
+                                Files.createLink(outFile.toPath(), source.toPath())
+                            } catch (e: Exception) {
+                                source.copyTo(outFile, overwrite = true)
+                                outFile.setExecutable(source.canExecute(), false)
+                            }
+                        }
                     }
                     else -> skipFully(input, padded)
                 }
@@ -488,12 +594,17 @@ class ComponentManager(
     }
 
     private fun copyRecursively(src: File, dest: File) {
-        if (src.isDirectory) {
+        if (Files.isSymbolicLink(src.toPath())) {
+            dest.parentFile?.mkdirs()
+            if (dest.exists() || Files.isSymbolicLink(dest.toPath())) deleteRecursively(dest)
+            Files.createSymbolicLink(dest.toPath(), Files.readSymbolicLink(src.toPath()))
+        } else if (src.isDirectory) {
             dest.mkdirs()
             src.listFiles()?.forEach { copyRecursively(it, File(dest, it.name)) }
         } else {
             dest.parentFile?.mkdirs()
             src.copyTo(dest, overwrite = true)
+            dest.setExecutable(src.canExecute(), false)
         }
     }
 }

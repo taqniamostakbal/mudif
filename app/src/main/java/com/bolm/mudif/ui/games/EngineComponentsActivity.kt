@@ -83,7 +83,7 @@ class EngineComponentsActivity : MudifActivity() {
             setTextColor(Color.WHITE)
         })
         header.addView(TextView(this).apply {
-            text = "تثبيت حقيقي بمصدر رسمي وSHA-256. اللي ما عندوش artifact رسمي ما عندوش زر تثبيت مزيف."
+            text = "تثبيت حقيقي بهاش SHA-256 مثبت. اللي ما عندوش artifact موثق ما عندوش زر تثبيت مزيف. Wine وحدو حوالي 474 MB."
             textSize = 14f
             setTextColor(Color.parseColor("#DCD6FF"))
         })

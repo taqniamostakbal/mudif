@@ -51,7 +51,35 @@ Build shapes, from upstream docs:
 Proton stays `SOURCE_BUILD_REQUIRED`: no official ARM64 artifact,
 and extracting a Steam depot is not a redistribution route.
 
-## Stage 2: pin the built artifacts (after a green CI run)
+## Stage 2 status (run 50643523915, 2026-12-20)
+
+FEX, Box64 and Wine built and published; Mesa failed in its build
+step after 53 s, so Turnip/PanVK remain `SOURCE_BUILD_REQUIRED`.
+Pinned in the manifest from the published assets:
+
+| Asset | Bytes | SHA-256 |
+|---|---:|---|
+| box64-0.4.4.tar.gz | 9,098,412 | f538b6e3f8bd22b643e8fbc9bf4033a804e06ac54595d18a7f9c51fdce4d4357 |
+| fex-2612.1.tar.gz | 5,752,962 | faf9b12c4cc27ffb686f78387ffa0c0a4f82a4e48a521309470137733e752965 |
+| wine-11.0.tar.gz | 473,952,020 | b26d503c9e032f9f6fa481b98a2947b7386f53d19bc1f7ff6f1b8039e7772bb8 |
+
+FEX/Box64 were downloaded and re-hashed locally; their tar
+contents set `requiredFiles`. Wine was not downloaded again
+(474 MB); `bin/wine` + `LICENSE` + `SOURCE.txt` come from the
+workflow packaging step, and the UI warns about the download and
+extraction space. Future Wine packages prune headers/man pages,
+static/import libraries and strip PE DLLs; that changes the next
+asset hash, never the pinned one above.
+
+Mesa exact error line is unknown: public annotations show only
+the failed build step, and the API log endpoint rate-limited.
+The workflow now names the versioned LLVM 18 toolchain explicitly
+(`LLVM_CONFIG=/usr/bin/llvm-config-18`, `llvm-18` + `clang-18`
+packages), splits configure from compile, and uploads the meson
+configure log on failure. That is a hypothesis fix, not a proven
+root cause; the next Mesa run decides.
+
+## Stage 2 procedure (for the next green component)
 
 1. Run the workflow with `component=all`, `publish=true`. Assets
    land on the `mudif-engine-components` prerelease:
