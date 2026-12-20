@@ -157,8 +157,11 @@ for pair in "pcmanfm-qt:files" "firefox-esr:browser" "qterminal:terminal" "lxqt-
   [ -f "$f" ] && sed -i "s|^Icon=.*|Icon=/usr/share/icons/mudif-sample/$ic.png|" "$f"
 done
 # B calm desktop: trust every desktop launcher (red ! badge = untrusted .desktop)
-# replace untrusted desktop copies with symlinks to system entries (no red badge)
-for d in /root/Desktop/*.desktop; do b=$(basename "$d"); [ -f "/usr/share/applications/$b" ] && ln -sf "/usr/share/applications/$b" "$d"; done
+# p213: do NOT symlink Desktop copies to /usr/share/applications. The
+# absolute guest target dangles on the Android host side, so the next
+# marker-gated LxqtLook writeText followed it and died ENOENT before
+# the marker write, re-running gated staging (and its old rc.xml) on
+# every start. Regular files + the trust xattr below are enough.
 chmod +x /root/Desktop/*.desktop 2>/dev/null
 python3 -c "import glob,os; [os.setxattr(p,'user.metadata::trust',b'true') for p in glob.glob('/root/Desktop/*.desktop')]" 2>/dev/null
 # p188: force sample layout EVERY boot before startlxqt. Root cause
