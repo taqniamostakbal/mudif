@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
 
     <!-- F3 fix (23 Nov 2026): SharedFilesActivity grants the shared
          file URI explicitly to every app that can open/share it
@@ -107,6 +111,11 @@
             android:name=".ui.control.ControlCenterActivity"
             android:exported="false"
             android:label="@string/control_center" />
+        <activity
+            android:name=".ui.control.BluetoothActivity"
+            android:exported="false"
+            android:label="البلوتوث"
+            android:configChanges="orientation|screenSize|screenLayout" />
         <activity
             android:name=".ui.control.TaskManagerActivity"
             android:exported="false"
