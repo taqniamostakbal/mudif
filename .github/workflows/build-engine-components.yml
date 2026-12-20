@@ -60,11 +60,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
+      - name: Check out Mudif (gh repo context for release upload)
+        uses: actions/checkout@v4
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git cmake ninja-build pkgconf ccache clang llvm lld \
+            git cmake ninja-build pkgconf ccache clang llvm lld file \
             python3-setuptools squashfs-tools libepoxy-dev
 
       - name: Cache ccache
@@ -138,6 +141,7 @@ jobs:
       - name: Package fex-2612.1.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
@@ -168,7 +172,8 @@ jobs:
             gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
               gh release create "$RELEASE_TAG" --title "Mudif engine components" \
                 --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
-                --prerelease
+                --prerelease || \
+              gh release view "$RELEASE_TAG" >/dev/null
             gh release upload "$RELEASE_TAG" fex-2612.1.tar.gz fex-2612.1.tar.gz.sha256 --clobber
           fi
 
@@ -183,11 +188,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
+      - name: Check out Mudif (gh repo context for release upload)
+        uses: actions/checkout@v4
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git cmake make gcc ccache python3
+            git cmake make gcc ccache python3 file
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -240,6 +248,7 @@ jobs:
       - name: Package box64-0.4.4.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
@@ -268,7 +277,8 @@ jobs:
             gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
               gh release create "$RELEASE_TAG" --title "Mudif engine components" \
                 --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
-                --prerelease
+                --prerelease || \
+              gh release view "$RELEASE_TAG" >/dev/null
             gh release upload "$RELEASE_TAG" box64-0.4.4.tar.gz box64-0.4.4.tar.gz.sha256 --clobber
           fi
 
@@ -283,11 +293,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
+      - name: Check out Mudif (gh repo context for release upload)
+        uses: actions/checkout@v4
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git ccache flex bison gettext perl pkgconf \
+            git ccache flex bison gettext perl pkgconf file \
             libfreetype-dev libfontconfig1-dev \
             libx11-dev libxext-dev libxrandr-dev libxcomposite-dev \
             libxi-dev libxcursor-dev libxfixes-dev libxrender-dev \
@@ -341,6 +354,7 @@ jobs:
       - name: Package wine-11.0.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
@@ -375,7 +389,8 @@ jobs:
             gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
               gh release create "$RELEASE_TAG" --title "Mudif engine components" \
                 --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
-                --prerelease
+                --prerelease || \
+              gh release view "$RELEASE_TAG" >/dev/null
             gh release upload "$RELEASE_TAG" wine-11.0.tar.gz wine-11.0.tar.gz.sha256 --clobber
           fi
 
@@ -390,16 +405,22 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
+      - name: Check out Mudif (gh repo context for release upload)
+        uses: actions/checkout@v4
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git meson ninja-build pkg-config ccache bison flex \
-            python3-mako python3-yaml \
+            git meson ninja-build pkg-config ccache bison flex file \
+            python3-mako python3-yaml python3-packaging \
+            llvm-18-dev clang-18 libclang-18-dev libclc-18-dev \
+            libllvmspirvlib-18-dev spirv-headers libffi-dev libunwind-dev \
             libdrm-dev libexpat1-dev libelf-dev zlib1g-dev libzstd-dev \
             libx11-dev libxext-dev libxcb1-dev libxcb-dri3-dev \
             libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
             libxcb-xfixes0-dev libxshmfence-dev libxxf86vm-dev \
+            libx11-xcb-dev libxcb-glx0-dev \
             libvulkan-dev glslang-tools spirv-tools
 
       - name: Cache ccache
@@ -430,14 +451,16 @@ jobs:
             -Dplatforms=x11 \
             -Dvulkan-drivers=freedreno,panfrost \
             -Dfreedreno-kmds=kgsl,msm \
-            -Dgallium-drivers= \
+            -Dgallium-drivers=panfrost \
             -Degl=disabled \
             -Dglx=disabled \
             -Dgbm=disabled \
             -Dopengl=false \
             -Dgles1=disabled \
             -Dgles2=disabled \
-            -Dllvm=disabled \
+            -Dllvm=enabled \
+            -Dmesa-clc=enabled \
+            -Dprecomp-compiler=enabled \
             -Dvalgrind=disabled \
             -Dbuild-tests=false \
             -Dtools=panfrost \
@@ -449,6 +472,7 @@ jobs:
       - name: Package turnip-26.3.2.tar.gz and panvk-26.3.2.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
@@ -497,7 +521,8 @@ jobs:
             gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
               gh release create "$RELEASE_TAG" --title "Mudif engine components" \
                 --notes "Pinned upstream engine components built by CI. Stage-2 manifest pins come from these assets." \
-                --prerelease
+                --prerelease || \
+              gh release view "$RELEASE_TAG" >/dev/null
             gh release upload "$RELEASE_TAG" dist/* --clobber
           fi
 
