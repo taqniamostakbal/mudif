@@ -325,9 +325,11 @@
 </keyboard>
 
 <mouse>
-  <dragThreshold>1</dragThreshold>
-  <!-- number of pixels the mouse must move before a drag begins -->
-  <doubleClickTime>500</doubleClickTime>
+  <dragThreshold>12</dragThreshold>
+  <!-- p215: finger taps jitter several guest pixels. At 1px every
+       titlebar tap became a drag, so Close/Maximize Click and
+       titlebar DoubleClick never fired on the owner's phone. -->
+  <doubleClickTime>700</doubleClickTime>
   <!-- in milliseconds (1000 = 1 second) -->
   <screenEdgeWarpTime>400</screenEdgeWarpTime>
   <!-- Time before changing desktops when the pointer touches the edge of the
@@ -525,12 +527,14 @@
     </mousebind>
   </context>
 
+  <!-- p215: titlebar buttons act on Press, not Click. A finger tap
+       always jitters a few pixels; Openbox then treats it as a drag
+       and the Click action never fires (rig-proven: direct tap
+       worked, 8px-jitter tap did nothing). -->
   <context name="Iconify">
     <mousebind button="Left" action="Press">
       <action name="Focus"/>
       <action name="Raise"/>
-    </mousebind>
-    <mousebind button="Left" action="Click">
       <action name="Iconify"/>
     </mousebind>
   </context>
@@ -540,24 +544,18 @@
       <action name="Focus"/>
       <action name="Raise"/>
       <action name="Unshade"/>
+      <action name="ToggleMaximize"/>
     </mousebind>
     <mousebind button="Middle" action="Press">
       <action name="Focus"/>
       <action name="Raise"/>
       <action name="Unshade"/>
+      <action name="ToggleMaximize"><direction>vertical</direction></action>
     </mousebind>
     <mousebind button="Right" action="Press">
       <action name="Focus"/>
       <action name="Raise"/>
       <action name="Unshade"/>
-    </mousebind>
-    <mousebind button="Left" action="Click">
-      <action name="ToggleMaximize"/>
-    </mousebind>
-    <mousebind button="Middle" action="Click">
-      <action name="ToggleMaximize"><direction>vertical</direction></action>
-    </mousebind>
-    <mousebind button="Right" action="Click">
       <action name="ToggleMaximize"><direction>horizontal</direction></action>
     </mousebind>
   </context>
@@ -567,8 +565,6 @@
       <action name="Focus"/>
       <action name="Raise"/>
       <action name="Unshade"/>
-    </mousebind>
-    <mousebind button="Left" action="Click">
       <action name="Close"/>
     </mousebind>
   </context>
