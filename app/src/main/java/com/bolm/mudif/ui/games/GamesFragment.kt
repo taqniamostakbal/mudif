@@ -81,6 +81,11 @@ class GamesFragment : Fragment() {
         )
         binding.recycler.adapter = adapter
         binding.btnSetupStation.setOnClickListener { confirmSetup() }
+        binding.btnEngineComponents.setOnClickListener {
+            startActivity(
+                android.content.Intent(requireContext(), EngineComponentsActivity::class.java)
+            )
+        }
         updateSetupButton()
         loadGames()
     }

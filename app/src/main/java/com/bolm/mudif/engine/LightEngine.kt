@@ -137,11 +137,22 @@ object LightEngine {
         val routeKey: String get() = "$cpuRoute+$graphicsRoute@${performance.key}"
     }
 
+    /**
+     * [components] maps component id to its installed guest path
+     * (ComponentManager.guestPath), e.g. "dxvk" to
+     * "/opt/mudif-engine/dxvk/2.7.1". Null keeps the legacy
+     * route-only plan; a provided map is checked honestly: a route
+     * whose component is not installed gets a
+     * "component-missing:<id>" warning and can never read as
+     * READY. Installed paths feed WINEDLLPATH/WINEDLLOVERRIDES so
+     * Wine loads the pinned DXVK/VKD3D DLLs, not a silent fallback.
+     */
     fun plan(
         binary: BinaryProfile,
         device: DeviceProfile,
         proofs: List<ProofRecord> = emptyList(),
-        mode: OptimizationMode = OptimizationMode.BALANCED
+        mode: OptimizationMode = OptimizationMode.BALANCED,
+        components: Map<String, String>? = null
     ): Plan {
         val blockers = mutableListOf<String>()
         val warnings = mutableListOf<String>()
@@ -198,7 +209,36 @@ object LightEngine {
             if (performance.upscaler == Upscaler.TEMPORAL_GAME_NATIVE) add("Game-native temporal upscale")
         }
 
-        val env = environmentFor(binary, cpu, graphics, performance)
+        if (components != null) {
+            val needed = buildList {
+                if (binary.kind == BinaryKind.WINDOWS) add("wine")
+                when (cpu) {
+                    CpuRoute.FEX -> add("fex")
+                    CpuRoute.BOX64 -> add("box64")
+                    CpuRoute.BOX86_BOX64 -> { add("box86"); add("box64") }
+                    else -> Unit
+                }
+                when (graphics) {
+                    GraphicsRoute.DXVK_PANVK, GraphicsRoute.DXVK_TURNIP,
+                    GraphicsRoute.DXVK_VENDOR_VULKAN -> add("dxvk")
+                    GraphicsRoute.VKD3D_PANVK, GraphicsRoute.VKD3D_TURNIP,
+                    GraphicsRoute.VKD3D_VENDOR_VULKAN -> add("vkd3d-proton")
+                    else -> Unit
+                }
+                when (graphics) {
+                    GraphicsRoute.ZINK_TURNIP, GraphicsRoute.DXVK_TURNIP,
+                    GraphicsRoute.VKD3D_TURNIP -> add("turnip")
+                    GraphicsRoute.ZINK_PANVK, GraphicsRoute.DXVK_PANVK,
+                    GraphicsRoute.VKD3D_PANVK -> add("panvk")
+                    else -> Unit
+                }
+            }
+            for (id in needed) {
+                if (components[id].isNullOrBlank()) warnings += "component-missing:$id"
+            }
+        }
+
+        val env = environmentFor(binary, cpu, graphics, performance, components)
         val routeKey = "$cpu+$graphics@${performance.key}"
         val proven = proofs.any {
             it.deviceKey == device.deviceKey &&
@@ -420,7 +460,8 @@ object LightEngine {
         binary: BinaryProfile,
         cpu: CpuRoute,
         graphics: GraphicsRoute,
-        profile: PerformanceProfile
+        profile: PerformanceProfile,
+        components: Map<String, String>? = null
     ): Map<String, String> {
         val env = LinkedHashMap(performanceEnvironment(profile))
         if (binary.kind == BinaryKind.WINDOWS) {
@@ -459,7 +500,38 @@ object LightEngine {
         }
         if (graphics.name.startsWith("VKD3D")) {
             env["VKD3D_FRAME_RATE"] = profile.frameCapFps.toString()
-            env["VKD3D_CONFIG"] = "nodxr"
+            // nodxr: no ray tracing on phone GPUs. no_descriptor_heap:
+            // VKD3D-Proton 3.2 enables descriptor heap by default where
+            // supported; older phone drivers need the descriptor-buffer
+            // path upstream documents as the fallback.
+            env["VKD3D_CONFIG"] = "nodxr,no_descriptor_heap"
+        }
+        if (components != null) {
+            // Real installed paths only. WINEDLLPATH is Wine's own
+            // DLL search path; the overrides are the same native-first
+            // set upstream setup_dxvk.sh / setup_vkd3d_proton.sh write.
+            val dllDirs = mutableListOf<String>()
+            val overrides = mutableListOf<String>()
+            components["dxvk"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_DXVK_DIR"] = dir
+                dllDirs += "$dir/x64"
+                overrides += "d3d11,d3d10core,d3d9,dxgi=n,b"
+            }
+            components["vkd3d-proton"]?.takeIf { it.isNotBlank() }?.let { dir ->
+                env["MUDIF_VKD3D_DIR"] = dir
+                dllDirs += "$dir/x64"
+                overrides += "d3d12,d3d12core=n,b"
+            }
+            components["fex"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_FEX_DIR"] = it }
+            components["box64"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_BOX64_DIR"] = it }
+            components["wine"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_WINE_DIR"] = it }
+            // Driver dirs only: VK_ICD_FILENAMES is set by the driver
+            // tranche once the built ICD json name is verified on
+            // device, never guessed here.
+            components["turnip"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_TURNIP_DIR"] = it }
+            components["panvk"]?.takeIf { it.isNotBlank() }?.let { env["MUDIF_PANVK_DIR"] = it }
+            if (dllDirs.isNotEmpty()) env["WINEDLLPATH"] = dllDirs.joinToString(":")
+            if (overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = overrides.joinToString(";")
         }
         if (cpu == CpuRoute.FEX) {
             // TSO stays on by default: disabling it can be much faster but

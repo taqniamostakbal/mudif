@@ -112,6 +112,11 @@
             android:exported="false"
             android:label="@string/control_center" />
         <activity
+            android:name=".ui.games.EngineComponentsActivity"
+            android:exported="false"
+            android:label="مكونات محرك ألعاب PC"
+            android:configChanges="orientation|screenSize|screenLayout" />
+        <activity
             android:name=".ui.control.BluetoothActivity"
             android:exported="false"
             android:label="البلوتوث"
