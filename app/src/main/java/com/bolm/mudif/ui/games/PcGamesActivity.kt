@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.bolm.mudif.engine.CompatibilityGate
 import com.bolm.mudif.engine.ComponentManager
 import com.bolm.mudif.engine.ControlProfiles
 import com.bolm.mudif.engine.DebianSystem
@@ -72,47 +73,51 @@ class PcGamesActivity : MudifActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(MudifGameUi.screenBg(this@PcGamesActivity))
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#593BFE"))
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-        }
-        header.addView(TextView(this).apply {
-            text = "ألعاب PC المستوردة"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-        })
-        header.addView(TextView(this).apply {
-            text = "استورد مجلد لعبة مفكوك أو ZIP من الهاتف. الأصل ما كيتبدلش. " +
-                "الاستيراد ما كيعنيش أن لعبة ثقيلة بحال GTA V غادي تخدم في Nova 9 أو A07: " +
+        val header = MudifGameUi.header(
+            this, com.bolm.mudif.R.drawable.ic_gamepad,
+            "ألعاب PC المستوردة",
+            "استورد مجلد لعبة مفكوك أو ZIP من الهاتف، الأصل ما كيتبدلش. " +
                 "الإثبات هو تشغيل 30 ثانية في نفس التيليفون."
-            textSize = 14f
-            setTextColor(Color.parseColor("#DCD6FF"))
+        )
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(16), 0, 0)
+        }
+        actions.addView(MudifGameUi.button(
+            this, "استيراد مجلد", com.bolm.mudif.R.drawable.ic_g_folder,
+            MudifGameUi.ButtonKind.ON_PURPLE
+        ) { pickFolder() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = dp(8)
+            }
         })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(Button(this).apply {
-            text = "استيراد مجلد لعبة"
-            setOnClickListener { pickFolder() }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        actions.addView(Button(this).apply {
-            text = "استيراد ZIP"
-            setOnClickListener { pickZip() }
+        actions.addView(MudifGameUi.button(
+            this, "استيراد ZIP", com.bolm.mudif.R.drawable.ic_g_archive,
+            MudifGameUi.ButtonKind.ON_PURPLE
+        ) { pickZip() }.apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         header.addView(actions)
-        header.addView(Button(this).apply {
-            text = "مكونات محرك ألعاب PC"
-            setOnClickListener {
-                startActivity(Intent(this@PcGamesActivity, EngineComponentsActivity::class.java))
+        header.addView(MudifGameUi.button(
+            this, "مكونات محرك ألعاب PC",
+            com.bolm.mudif.R.drawable.ic_g_layers,
+            MudifGameUi.ButtonKind.ON_PURPLE
+        ) {
+            startActivity(
+                Intent(this@PcGamesActivity, EngineComponentsActivity::class.java)
+            )
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(8)
             }
         })
         root.addView(header)
         val scroll = ScrollView(this)
         listLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         scroll.addView(listLayout)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -422,113 +427,26 @@ class PcGamesActivity : MudifActivity() {
         val games = PcGameLibrary.loadLibrary(gamesRoot())
         listLayout.removeAllViews()
         if (games.isEmpty()) {
-            listLayout.addView(TextView(this).apply {
-                text = "ما كاينة حتى لعبة PC مستوردة بعد.\n" +
-                    "استورد مجلد لعبة مفكوك أو ZIP من الهاتف، وغادي تظهر هنا ببطاقة تشغيل."
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setPadding(dp(16), dp(32), dp(16), dp(32))
-            })
+            listLayout.addView(MudifGameUi.emptyState(
+                this, com.bolm.mudif.R.drawable.ic_gamepad,
+                "ما كاينة حتى لعبة PC بعد",
+                "استورد مجلد لعبة مفكوك أو ZIP من الهاتف، " +
+                    "وغادي تظهر هنا ببطاقة تشغيل ومصفوفة توافق.",
+                actionLabel = "استيراد مجلد لعبة",
+                onAction = { pickFolder() }
+            ))
             return
         }
         for (game in games) listLayout.addView(gameCard(game))
     }
 
     private fun gameCard(game: PcGameLibrary.Game): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#F1EDFF"))
-                setStroke(dp(1), Color.parseColor("#593BFE"))
-            }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(0, 0, 0, dp(12))
-            }
-        }
-        card.addView(TextView(this).apply {
-            text = game.name
-            textSize = 19f
-            setTextColor(Color.parseColor("#241B4D"))
-        })
+        val card = MudifGameUi.card(this)
         val engineLabel = runCatching {
             GameDetector.Engine.valueOf(game.engine).label
         }.getOrDefault(GameDetector.Engine.UNKNOWN.label)
         val mapping = game.mapping()
-        val missing = PcGameLibrary.missingComponents(
-            game, components(), gpuFamily()
-        )
-        card.addView(TextView(this).apply {
-            text = "${game.exeRelativePath}\n" +
-                (if (game.isGame) "لعبة" else "برنامج عادي، يد اللمس ما غاديش تظهر") +
-                " · $engineLabel · ${archLabel(game.arch)} · " +
-                "${graphicsLabel(game.graphics)} · ${formatBytes(game.sizeBytes)}\n" +
-                "ملف التحكم: ${mapping.profile.labelAr}" +
-                (if (mapping.customized) " (معدّل)" else "") + "\n" +
-                (if (missing.isEmpty()) {
-                    "المكونات: السلسلة كاملة (ماشي وعد تشغيل)"
-                } else {
-                    "المكونات الناقصة: ${missing.joinToString("، ")}"
-                }) +
-                (if (game.antiCheat.isNotBlank()) {
-                    "\nحماية ضد الغش: ${game.antiCheat}"
-                } else "") +
-                (if (game.launchers.isNotBlank()) {
-                    "\nمشغّل/حماية: ${game.launchers} (تسجيل رسمي، بلا تجاوز)"
-                } else "") +
-                "\nغير مثبتة بعد في هاد التيليفون حتى تخدم 30 ثانية."
-            textSize = 13f
-            setTextColor(Color.parseColor("#4A4370"))
-        })
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(Button(this).apply {
-            text = "تشغيل"
-            setOnClickListener { launch(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        row1.addView(Button(this).apply {
-            text = "إيقاف"
-            setOnClickListener { stop(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        card.addView(row1)
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(Button(this).apply {
-            text = "تغيير exe"
-            setOnClickListener { changeExe(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        row2.addView(Button(this).apply {
-            text = "السجل"
-            setOnClickListener { showLog(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        row2.addView(Button(this).apply {
-            text = "حذف"
-            setOnClickListener { confirmDelete(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        card.addView(row2)
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row3.addView(Button(this).apply {
-            text = "ملف التحكم: ${mapping.profile.labelAr}"
-            setOnClickListener { cycleProfile(game) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        row3.addView(Button(this).apply {
-            text = "إعادة تعيين التحكم"
-            setOnClickListener {
-                val reset = game.copy(
-                    controlMapping = ControlProfiles
-                        .defaults(mapping.profile).serialize()
-                )
-                PcGameLibrary.updateGame(gamesRoot(), reset)
-                refresh()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        card.addView(row3)
+        val gate = gateFor(game, null)
         val perfMode = runCatching {
             GamePerformance.Mode.valueOf(game.perfMode)
         }.getOrDefault(GamePerformance.Mode.AUTO)
@@ -539,66 +457,254 @@ class PcGamesActivity : MudifActivity() {
         )
         val rootfs = DebianSystem.debianRootfsDir(this)
         val cacheBytes = GamePerformance.cacheSizeBytes(rootfs, game.id)
-        card.addView(TextView(this).apply {
-            text = "نواة مضيف: " + MudifCore.plan(
+
+        // Header: icon tile + name + exe, state chip on the side.
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(MudifGameUi.iconTile(
+            this, com.bolm.mudif.R.drawable.ic_gamepad
+        ).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+        })
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        titles.addView(MudifGameUi.title(this, game.name, 19f))
+        titles.addView(MudifGameUi.body(
+            this,
+            game.exeRelativePath + " · " + formatBytes(game.sizeBytes),
+            12.5f
+        ).apply { setPadding(0, dp(3), 0, 0) })
+        head.addView(titles)
+        head.addView(stateChip(gate.state))
+        card.addView(head)
+
+        // Meta chips: kind, engine, arch, graphics.
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        chips.addView(MudifGameUi.chip(
+            this,
+            if (game.isGame) "لعبة" else "برنامج عادي",
+            com.bolm.mudif.R.drawable.ic_gamepad
+        ))
+        chips.addView(MudifGameUi.chip(
+            this, engineLabel, com.bolm.mudif.R.drawable.ic_g_code
+        ))
+        chips.addView(MudifGameUi.chip(
+            this, archLabel(game.arch), com.bolm.mudif.R.drawable.ic_g_chip
+        ))
+        chips.addView(MudifGameUi.chip(
+            this, graphicsLabel(game.graphics),
+            com.bolm.mudif.R.drawable.ic_g_gauge
+        ))
+        card.addView(chips)
+
+        // Compatibility banner: the matrix state, honestly.
+        val bannerKind = when (gate.state) {
+            CompatibilityGate.MatrixState.PROVEN_WORKING ->
+                MudifGameUi.BannerKind.OK
+            CompatibilityGate.MatrixState.UNTESTED ->
+                MudifGameUi.BannerKind.INFO
+            CompatibilityGate.MatrixState.NEEDS_COMPONENT ->
+                MudifGameUi.BannerKind.WARN
+            else -> MudifGameUi.BannerKind.BLOCKED
+        }
+        val bannerDetail = buildString {
+            append(gate.gpu.routeAr)
+            append(" · ")
+            append(gate.memory.summaryAr)
+            if (gate.blockersAr.isNotEmpty()) {
+                append("\n")
+                append(gate.blockersAr.joinToString("؛ "))
+            }
+            if (gate.state == CompatibilityGate.MatrixState.UNTESTED) {
+                append("\nالختم \"خدام\" خاصو جلسة مقاسة 30 ثانية في هاد التيليفون.")
+            }
+        }
+        card.addView(MudifGameUi.banner(
+            this, bannerKind,
+            "التوافق: ${gate.state.labelAr}", bannerDetail
+        ))
+        if (game.antiCheat.isNotBlank()) {
+            card.addView(MudifGameUi.infoRow(
+                this, com.bolm.mudif.R.drawable.ic_g_shield,
+                "anti-cheat", game.antiCheat
+            ))
+        }
+        if (game.launchers.isNotBlank()) {
+            card.addView(MudifGameUi.infoRow(
+                this, com.bolm.mudif.R.drawable.ic_key,
+                "مشغّل/حماية", game.launchers + " (تسجيل رسمي)"
+            ))
+        }
+
+        // Primary actions: play (or why-blocked) + stop.
+        val blocked = !gate.canLaunch
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        row1.addView(MudifGameUi.button(
+            this,
+            if (blocked) "علاش محبوسة؟" else "تشغيل",
+            if (blocked) com.bolm.mudif.R.drawable.ic_g_shield
+            else com.bolm.mudif.R.drawable.ic_g_play,
+            if (blocked) MudifGameUi.ButtonKind.DANGER
+            else MudifGameUi.ButtonKind.PRIMARY
+        ) { launch(game) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1.6f).apply {
+                marginEnd = dp(8)
+            }
+        })
+        row1.addView(MudifGameUi.button(
+            this, "إيقاف", com.bolm.mudif.R.drawable.ic_g_stop,
+            MudifGameUi.ButtonKind.SECONDARY
+        ) { stop(game) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        card.addView(row1)
+
+        // Secondary icon actions, every one real.
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        row2.addView(MudifGameUi.smallAction(
+            this, "تغيير exe", com.bolm.mudif.R.drawable.ic_g_swap
+        ) { changeExe(game) })
+        row2.addView(MudifGameUi.smallAction(
+            this, "السجل", com.bolm.mudif.R.drawable.ic_g_log
+        ) { showLog(game) })
+        row2.addView(MudifGameUi.smallAction(
+            this, "التحكم", com.bolm.mudif.R.drawable.ic_controls
+        ) { cycleProfile(game) })
+        row2.addView(MudifGameUi.smallAction(
+            this, "حذف", com.bolm.mudif.R.drawable.ic_g_trash,
+            danger = true
+        ) { confirmDelete(game) }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        })
+        card.addView(row2)
+
+        // Engine truth rows instead of a stacked paragraph.
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_controls,
+            "ملف التحكم",
+            mapping.profile.labelAr + if (mapping.customized) " (معدّل)" else ""
+        ).apply { setPadding(0, dp(12), 0, 0) })
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_gauge,
+            "الأداء (${perfMode.labelAr})", perf.summaryAr
+        ))
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_layers,
+            "نواة مضيف",
+            MudifCore.plan(
                 game, components(), capability, rootfs,
                 File(gamesRoot(), game.dirName),
                 listOf(File(rootfs, "opt/mudif-engine")),
                 deviceKey = deviceKey()
-            ).summaryAr + "\n" +
-                "الأداء (${perfMode.labelAr}): ${perf.summaryAr}\n" +
-                "كاش الشيدر/الترجمة: ${formatBytes(cacheBytes)}" +
-                (if (cacheBytes > 0) " (دافئ، يعاد استعماله)" else " (يبنى في أول تشغيل)") +
-                "\nاستبدال DLL أصلي ARM64: " +
-                (if (game.nativeSubstitution) "مفعل عند وجوده" else "مطفي") +
-                "\nقياسات الأداء: " + benchmarkSummary(game) +
-                "\nقرارات الحاكم تطبق في التشغيل الموالي، حيث DXVK/Wine يقرآن الإعداد عند البدء."
-            textSize = 13f
-            setTextColor(Color.parseColor("#4A4370"))
+            ).summaryAr
+        ))
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_cache,
+            "الكاش",
+            formatBytes(cacheBytes) +
+                if (cacheBytes > 0) " (دافئ)" else " (يبنى أول تشغيل)"
+        ))
+        card.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_check,
+            "القياسات", benchmarkSummary(game)
+        ))
+        card.addView(MudifGameUi.body(
+            this,
+            "قرارات الحاكم تطبق في التشغيل الموالي، حيث DXVK/Wine " +
+                "يقرآن الإعداد عند البدء.",
+            12f
+        ).apply { setPadding(0, dp(6), 0, 0) })
+
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        row3.addView(MudifGameUi.smallAction(
+            this, "الأداء: ${perfMode.labelAr}",
+            com.bolm.mudif.R.drawable.ic_g_tune
+        ) {
+            val modes = GamePerformance.Mode.values()
+            val next = modes[(perfMode.ordinal + 1) % modes.size]
+            PcGameLibrary.updateGame(
+                gamesRoot(), game.copy(perfMode = next.name)
+            )
+            refresh()
         })
-        val row4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row4.addView(Button(this).apply {
-            text = "الأداء: ${perfMode.labelAr}"
-            setOnClickListener {
-                val modes = GamePerformance.Mode.values()
-                val next = modes[(perfMode.ordinal + 1) % modes.size]
-                PcGameLibrary.updateGame(
-                    gamesRoot(), game.copy(perfMode = next.name)
+        row3.addView(MudifGameUi.smallAction(
+            this, "مسح الكاش", com.bolm.mudif.R.drawable.ic_g_cache
+        ) {
+            Thread {
+                val cleared = GamePerformance.clearCache(rootfs, game.id)
+                uiHandler.post {
+                    refresh()
+                    Snackbar.make(
+                        listLayout,
+                        "تمسح كاش ${game.name}: ${formatBytes(cleared)}",
+                        Snackbar.LENGTH_SHORT
+                    ).show()
+                }
+            }.start()
+        })
+        row3.addView(MudifGameUi.smallAction(
+            this,
+            if (game.nativeSubstitution) "DLL أصلي: مفعل" else "DLL أصلي: مطفي",
+            com.bolm.mudif.R.drawable.ic_g_code
+        ) {
+            PcGameLibrary.updateGame(
+                gamesRoot(),
+                game.copy(nativeSubstitution = !game.nativeSubstitution)
+            )
+            refresh()
+        })
+        row3.addView(MudifGameUi.smallAction(
+            this, "تصفير التحكم", com.bolm.mudif.R.drawable.ic_g_rollback
+        ) {
+            PcGameLibrary.updateGame(
+                gamesRoot(),
+                game.copy(
+                    controlMapping = ControlProfiles
+                        .defaults(mapping.profile).serialize()
                 )
-                refresh()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            )
+            refresh()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
         })
-        row4.addView(Button(this).apply {
-            text = "مسح الكاش"
-            setOnClickListener {
-                Thread {
-                    val cleared = GamePerformance.clearCache(rootfs, game.id)
-                    uiHandler.post {
-                        refresh()
-                        Snackbar.make(
-                            listLayout,
-                            "تمسح كاش ${game.name}: ${formatBytes(cleared)}",
-                            Snackbar.LENGTH_SHORT
-                        ).show()
-                    }
-                }.start()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        row4.addView(Button(this).apply {
-            text = if (game.nativeSubstitution) "DLL أصلي: مفعل" else "DLL أصلي: مطفي"
-            setOnClickListener {
-                PcGameLibrary.updateGame(
-                    gamesRoot(),
-                    game.copy(nativeSubstitution = !game.nativeSubstitution)
-                )
-                refresh()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        card.addView(row4)
+        card.addView(row3)
         return card
+    }
+
+    private fun stateChip(
+        state: CompatibilityGate.MatrixState
+    ): View = when (state) {
+        CompatibilityGate.MatrixState.PROVEN_WORKING -> MudifGameUi.chip(
+            this, "خدام مثبت", com.bolm.mudif.R.drawable.ic_g_check,
+            MudifGameUi.GREEN, MudifGameUi.GREEN_BG
+        )
+        CompatibilityGate.MatrixState.UNTESTED -> MudifGameUi.chip(
+            this, "غير مختبر", com.bolm.mudif.R.drawable.ic_g_clock
+        )
+        CompatibilityGate.MatrixState.NEEDS_COMPONENT -> MudifGameUi.chip(
+            this, "يحتاج مكون", com.bolm.mudif.R.drawable.ic_g_download,
+            MudifGameUi.AMBER, MudifGameUi.AMBER_BG
+        )
+        else -> MudifGameUi.chip(
+            this, "محبوسة", com.bolm.mudif.R.drawable.ic_g_shield,
+            MudifGameUi.RED, MudifGameUi.RED_BG
+        )
     }
 
     private fun cycleProfile(game: PcGameLibrary.Game) {
@@ -747,6 +853,59 @@ class PcGamesActivity : MudifActivity() {
                 perfLearnedScale = choice.scale,
                 perfLearnedCap = choice.cap
             )
+        )
+    }
+
+    /**
+     * Real Vulkan facts Android exposes: hardware version via
+     * PackageManager. Feature bits (storageBuffer8BitAccess...)
+     * are not exposed by Android, so they stay null = unprobed;
+     * the gate warns instead of guessing.
+     */
+    private fun vulkanFeatures(): CompatibilityGate.VulkanFeatures {
+        val version = runCatching {
+            packageManager.systemAvailableFeatures
+                .firstOrNull {
+                    it.name == "android.hardware.vulkan.version"
+                }?.version
+        }.getOrNull()
+        // Feature version encodes (major shl 22) or (minor shl 12).
+        return if (version != null && version > 0) {
+            CompatibilityGate.VulkanFeatures(
+                apiMajor = version shr 22,
+                apiMinor = (version shr 12) and 0x3FF,
+                sourceAr = "نسخة Vulkan من نظام Android، الخصائص غير مفحوصة"
+            )
+        } else {
+            CompatibilityGate.VulkanFeatures(
+                sourceAr = "Android ما عطاش نسخة Vulkan"
+            )
+        }
+    }
+
+    /** Zink counts only when the guest Mesa really ships it. */
+    private fun zinkAvailable(): Boolean {
+        val rootfs = DebianSystem.debianRootfsDir(this)
+        return listOf(
+            "usr/lib/aarch64-linux-gnu/dri/zink_dri.so",
+            "usr/lib/x86_64-linux-gnu/dri/zink_dri.so"
+        ).any { File(rootfs, it).exists() }
+    }
+
+    private fun gateFor(
+        game: PcGameLibrary.Game,
+        detection: GameDetector.Detection?
+    ): CompatibilityGate.GateResult {
+        val rootfs = DebianSystem.debianRootfsDir(this)
+        return CompatibilityGate.evaluate(
+            game = game,
+            detection = detection,
+            installed = components(),
+            capability = collectCapability(),
+            features = vulkanFeatures(),
+            history = GamePerformance.loadHistory(rootfs, game.id),
+            deviceKey = deviceKey(),
+            zinkAvailable = zinkAvailable()
         )
     }
 
@@ -925,18 +1084,47 @@ class PcGamesActivity : MudifActivity() {
             val game = PcGameLibrary.applyDetection(rawGame, detection)
             PcGameLibrary.updateGame(gamesRoot(), game)
             uiHandler.post {
-                val warning = detection.warningAr()
-                if (warning != null) {
-                    MudifDialog.info(
+                // Strict compatibility gate: blocked means blocked.
+                // No "try anyway" for kernel anti-cheat, hard DRM,
+                // missing GPU feature, or RAM that cannot fit.
+                val gate = gateFor(game, detection)
+                when {
+                    !gate.canLaunch -> MudifDialog.info(
+                        this, "التشغيل محبوس: ${game.name}",
+                        detection.summaryAr() + "\n" + gate.summaryAr +
+                            "\n\n" + gate.blockersAr.joinToString("\n") { "• $it" } +
+                            (if (gate.guidanceAr.isNotEmpty()) {
+                                "\n\n" + gate.guidanceAr.joinToString("\n")
+                            } else ""),
+                        if (gate.state ==
+                            CompatibilityGate.MatrixState.NEEDS_COMPONENT
+                        ) "فتح المكونات" else "حسناً",
+                        onPositive = {
+                            if (gate.state ==
+                                CompatibilityGate.MatrixState.NEEDS_COMPONENT
+                            ) {
+                                startActivity(
+                                    Intent(
+                                        this,
+                                        EngineComponentsActivity::class.java
+                                    )
+                                )
+                            }
+                        }
+                    )
+                    gate.warningsAr.isNotEmpty() -> MudifDialog.info(
                         this, "تحذير قبل تشغيل ${game.name}",
-                        detection.summaryAr() + "\n" + warning +
-                            "\n\nنكملو المحاولة بلا تجاوز أي حماية؟",
+                        detection.summaryAr() + "\n" + gate.summaryAr +
+                            "\n" + gate.warningsAr.joinToString("\n") { "• $it" } +
+                            (if (gate.guidanceAr.isNotEmpty()) {
+                                "\n\n" + gate.guidanceAr.joinToString("\n")
+                            } else "") +
+                            "\n\nنكملو بلا تجاوز أي حماية؟",
                         "تشغيل",
-                        onPositive = { launchDetected(game, detection) },
+                        onPositive = { launchDetected(game, detection, gate) },
                         negative = "إلغاء"
                     )
-                } else {
-                    launchDetected(game, detection)
+                    else -> launchDetected(game, detection, gate)
                 }
             }
         }.start()
@@ -944,7 +1132,8 @@ class PcGamesActivity : MudifActivity() {
 
     private fun launchDetected(
         game: PcGameLibrary.Game,
-        detection: GameDetector.Detection
+        detection: GameDetector.Detection,
+        gate: CompatibilityGate.GateResult
     ) {
         if (!DebianSystem.isReady(this)) {
             MudifDialog.info(
@@ -993,10 +1182,22 @@ class PcGamesActivity : MudifActivity() {
             perfLearnedCap = benchChoice.cap
         )
         PcGameLibrary.updateGame(gamesRoot(), tunedGame)
+        // Tight RAM: free other games' rebuildable caches first;
+        // this game's shader cache is never touched.
+        if (gate.memory.lowMemory) {
+            Thread {
+                CompatibilityGate.trimOtherCaches(
+                    DebianSystem.debianRootfsDir(this),
+                    tunedGame.id,
+                    maxTotalBytes = 256L * 1024 * 1024
+                )
+            }.start()
+        }
         val nativeOverlay = runCatching { stageNativeOverlay(tunedGame) }.getOrNull()
         val command = PcGameLibrary.launchCommand(
             tunedGame, installed, gpu, Build.MODEL ?: "android",
-            capability.ramMb, capability, nativeOverlay
+            capability.ramMb, capability, nativeOverlay,
+            memoryPlan = gate.memory
         )
         // Touch pad only for a detected game, never for an
         // ordinary program. Mapping edits persist per game.

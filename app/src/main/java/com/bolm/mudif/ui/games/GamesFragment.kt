@@ -91,6 +91,7 @@ class GamesFragment : Fragment() {
                 android.content.Intent(requireContext(), PcGamesActivity::class.java)
             )
         }
+        binding.btnStateRetry.setOnClickListener { loadGames() }
         updateSetupButton()
         loadGames()
     }
@@ -167,18 +168,25 @@ class GamesFragment : Fragment() {
 
     private fun showLoading() {
         binding.emptyState.text = getString(R.string.downloading)
-        binding.emptyState.visibility = View.VISIBLE
+        binding.stateLayout.visibility = View.VISIBLE
+        binding.stateProgress.visibility = View.VISIBLE
+        binding.stateIcon.visibility = View.GONE
+        binding.btnStateRetry.visibility = View.GONE
         binding.recycler.visibility = View.GONE
     }
 
+    /** Empty or failed catalog: icon, honest message, real retry. */
     private fun showEmpty(message: String) {
         binding.emptyState.text = message
-        binding.emptyState.visibility = View.VISIBLE
+        binding.stateLayout.visibility = View.VISIBLE
+        binding.stateProgress.visibility = View.GONE
+        binding.stateIcon.visibility = View.VISIBLE
+        binding.btnStateRetry.visibility = View.VISIBLE
         binding.recycler.visibility = View.GONE
     }
 
     private fun showList() {
-        binding.emptyState.visibility = View.GONE
+        binding.stateLayout.visibility = View.GONE
         binding.recycler.visibility = View.VISIBLE
     }
 

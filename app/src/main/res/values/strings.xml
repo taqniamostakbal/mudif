@@ -73,6 +73,7 @@
     <string name="games_setup_station">جهّز محطة الألعاب</string>
     <string name="games_engine_components">مكونات محرك ألعاب PC</string>
     <string name="games_import_pc">استيراد لعبة PC</string>
+    <string name="games_retry">عاود المحاولة</string>
     <string name="games_setup_title">تجهيز محطة الألعاب</string>
     <string name="games_setup_confirm">سيثبّت هذا الإجراء الألعاب والمحاكيات الـ%1$d كلها، ثم يجهّز مجلدات الألعاب واختصارات سطح المكتب. قد يستغرق ذلك وقتاً طويلاً ويستهلك بيانات كثيرة. هل تريد المتابعة؟</string>
     <string name="games_setup_start">ابدأ التجهيز</string>

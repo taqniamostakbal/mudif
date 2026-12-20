@@ -385,10 +385,9 @@ object PcGameLibrary {
                 if (installed["turnip"].isNullOrBlank()) {
                     missing += "Turnip (درايفر Adreno Vulkan)"
                 }
-            LightEngine.GpuFamily.MALI ->
-                if (installed["panvk"].isNullOrBlank()) {
-                    missing += "PanVK أو درايفر Mali ديال النظام (تجريبي على Mali-G57)"
-                }
+            // Mali: vendor Vulkan is the safe route on Mali-G57;
+            // PanVK is experimental and optional, never a blocker.
+            LightEngine.GpuFamily.MALI -> Unit
             else -> Unit
         }
         return missing
@@ -407,7 +406,8 @@ object PcGameLibrary {
         gpuModel: String,
         ramMb: Int,
         capability: GamePerformance.Capability? = null,
-        nativeOverlayGuestDir: String? = null
+        nativeOverlayGuestDir: String? = null,
+        memoryPlan: CompatibilityGate.MemoryPlan? = null
     ): String {
         val plan = LightEngine.plan(
             binary = LightEngine.BinaryProfile(
@@ -466,13 +466,29 @@ object PcGameLibrary {
         env["FEX_APP_DATA_LOCATION"] = "$cache/fex"
         env["BOX64_DYNACACHE_FOLDER"] = "$cache/box64"
         env["WINEESYNC"] = "1"
+        if (memoryPlan != null) {
+            // Strict-gate memory contract: texture scale is capped
+            // by the gate, and DXVK is told the real texture pool
+            // ceiling (dxgi.maxDeviceMemory / d3d9.maxAvailableMemory
+            // are upstream DXVK config keys, in MB).
+            env["MUDIF_LOW_MEMORY"] = if (memoryPlan.lowMemory) "1" else "0"
+            env["MUDIF_TEXTURE_POOL_MB"] = memoryPlan.texturePoolMb.toString()
+            env["MUDIF_TEXTURE_SCALE"] =
+                minOf(perf.textureScale, memoryPlan.textureScaleCap).toString()
+            env["MUDIF_RAM_ESTIMATE_MB"] = memoryPlan.estimatedMb.toString()
+            env["MUDIF_RAM_BUDGET_MB"] = memoryPlan.budgetMb.toString()
+        }
         if (env.containsKey("DXVK_CONFIG")) {
             env["DXVK_CONFIG"] =
                 "dxvk.maxFrameRate=${perf.frameCapFps};" +
                 "dxgi.maxFrameLatency=1;d3d9.maxFrameLatency=1;" +
                 "d3d11.samplerAnisotropy=${perf.anisotropy};" +
                 "d3d9.samplerAnisotropy=${perf.anisotropy};" +
-                "d3d11.disableMsaa=True"
+                "d3d11.disableMsaa=True" +
+                if (memoryPlan != null && memoryPlan.lowMemory) {
+                    ";dxgi.maxDeviceMemory=${memoryPlan.texturePoolMb}" +
+                    ";d3d9.maxAvailableMemory=${memoryPlan.texturePoolMb}"
+                } else ""
         }
         if (env.containsKey("VKD3D_FRAME_RATE")) {
             env["VKD3D_FRAME_RATE"] = perf.frameCapFps.toString()
