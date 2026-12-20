@@ -173,4 +173,22 @@ class PcGameLibraryTest {
         val stop = PcGameLibrary.stopCommand(game)
         assertTrue("wineserver -k" in stop)
     }
+
+    @Test
+    fun realCoverExtractedWithPriorityAndNoCoverIsHonest() {
+        val dir = tempDir()
+        File(dir, "game.exe").writeBytes(peBytes(0x8664, listOf("d3d11.dll")))
+        File(dir, "logo.png").writeBytes(ByteArray(60_000) { 1 })
+        File(dir, "assets").mkdirs()
+        val coverBytes = ByteArray(80_000) { 2 }
+        File(dir, "assets/cover.jpg").writeBytes(coverBytes)
+        val cover = GameCover.extract(dir, "game.exe")!!
+        assertEquals(".mudif-cover.jpg", cover.relativePath)
+        assertTrue(cover.source.contains("cover.jpg"))
+        assertTrue(File(dir, cover.relativePath).readBytes().contentEquals(coverBytes))
+
+        val bare = tempDir()
+        File(bare, "game.exe").writeBytes(peBytes(0x8664, emptyList()))
+        assertEquals(null, GameCover.extract(bare, "game.exe"))
+    }
 }

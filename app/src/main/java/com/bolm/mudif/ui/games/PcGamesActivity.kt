@@ -2,7 +2,10 @@ package com.bolm.mudif.ui.games
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +15,8 @@ import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -19,6 +24,7 @@ import com.bolm.mudif.engine.CompatibilityGate
 import com.bolm.mudif.engine.ComponentManager
 import com.bolm.mudif.engine.ControlProfiles
 import com.bolm.mudif.engine.DebianSystem
+import com.bolm.mudif.engine.GameCover
 import com.bolm.mudif.engine.GameDetector
 import com.bolm.mudif.engine.GamePerformance
 import com.bolm.mudif.engine.HudStats
@@ -41,11 +47,8 @@ import java.util.Locale
  * with launch/stop/change-exe/delete, missing-component check in
  * Arabic before any launch, and the touch gamepad over the viewer.
  *
- * Honest limits, shown in the UI: importing GTA V or any heavy
- * game does not promise it runs on Nova 9 / Galaxy A07; that is
- * proven only by a 30s run on the same phone. No DRM bypass:
- * games needing kernel anti-cheat or a launcher account stay
- * blocked by their own protection.
+ * Honest limits: no imported game is claimed to run until a
+ * measured 30s session on the same phone proves it.
  */
 class PcGamesActivity : MudifActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -76,18 +79,17 @@ class PcGamesActivity : MudifActivity() {
             setBackgroundColor(MudifGameUi.screenBg(this@PcGamesActivity))
         }
         val header = MudifGameUi.header(
-            this, com.bolm.mudif.R.drawable.ic_gamepad,
-            "ألعاب PC المستوردة",
-            "استورد مجلد لعبة مفكوك أو ZIP من الهاتف، الأصل ما كيتبدلش. " +
-                "الإثبات هو تشغيل 30 ثانية في نفس التيليفون."
+            this, com.bolm.mudif.R.drawable.ic_g_gamepad,
+            "ألعاب PC",
+            "مكتبة مضيف المستوردة"
         )
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         }
         actions.addView(MudifGameUi.button(
-            this, "استيراد مجلد", com.bolm.mudif.R.drawable.ic_g_folder,
-            MudifGameUi.ButtonKind.ON_PURPLE
+            this, "استيراد لعبة", com.bolm.mudif.R.drawable.ic_g_plus,
+            MudifGameUi.ButtonKind.PRIMARY
         ) { pickFolder() }.apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginEnd = dp(8)
@@ -95,7 +97,7 @@ class PcGamesActivity : MudifActivity() {
         })
         actions.addView(MudifGameUi.button(
             this, "استيراد ZIP", com.bolm.mudif.R.drawable.ic_g_archive,
-            MudifGameUi.ButtonKind.ON_PURPLE
+            MudifGameUi.ButtonKind.SECONDARY
         ) { pickZip() }.apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
@@ -110,14 +112,14 @@ class PcGamesActivity : MudifActivity() {
             )
         }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(8)
+                topMargin = dp(10)
             }
         })
         root.addView(header)
         val scroll = ScrollView(this)
         listLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(16), dp(10), dp(16), dp(16))
         }
         scroll.addView(listLayout)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -398,8 +400,10 @@ class PcGamesActivity : MudifActivity() {
                     ),
                     detection
                 )
+                val cover = GameCover.extract(dest, exe.relativePath)
+                val withCover = game.copy(coverPath = cover?.relativePath ?: "")
                 val games = PcGameLibrary.loadLibrary(root)
-                    .filter { it.id != game.id } + game
+                    .filter { it.id != game.id } + withCover
                 PcGameLibrary.saveLibrary(root, games)
                 uiHandler.post {
                     busy = false
@@ -424,20 +428,213 @@ class PcGamesActivity : MudifActivity() {
     // ---------- library UI ----------
 
     private fun refresh() {
-        val games = PcGameLibrary.loadLibrary(gamesRoot())
+        var games = PcGameLibrary.loadLibrary(gamesRoot())
+        // Backfill real covers for games imported before covers existed.
+        var changed = false
+        games = games.map { game ->
+            if (game.coverPath.isBlank()) {
+                val cover = GameCover.extract(
+                    File(gamesRoot(), game.dirName), game.exeRelativePath
+                )
+                if (cover != null) {
+                    changed = true
+                    game.copy(coverPath = cover.relativePath)
+                } else game
+            } else game
+        }
+        if (changed) PcGameLibrary.saveLibrary(gamesRoot(), games)
         listLayout.removeAllViews()
         if (games.isEmpty()) {
             listLayout.addView(MudifGameUi.emptyState(
-                this, com.bolm.mudif.R.drawable.ic_gamepad,
-                "ما كاينة حتى لعبة PC بعد",
-                "استورد مجلد لعبة مفكوك أو ZIP من الهاتف، " +
-                    "وغادي تظهر هنا ببطاقة تشغيل ومصفوفة توافق.",
-                actionLabel = "استيراد مجلد لعبة",
+                this, com.bolm.mudif.R.drawable.ic_g_gamepad,
+                "ما كاينة حتى لعبة بعد",
+                "استورد مجلد لعبة مفكوك أو ZIP من الهاتف. " +
+                    "الأصل ما كيتبدلش، والبطاقة تظهر غير من لعبة مستوردة حقيقية.",
+                actionLabel = "استيراد لعبة",
                 onAction = { pickFolder() }
             ))
             return
         }
+        listLayout.addView(heroCard(games.first()))
+        listLayout.addView(statsRow(games))
+        for (game in games.drop(1)) listLayout.addView(gameRow(game))
         for (game in games) listLayout.addView(gameCard(game))
+    }
+
+    private fun coverView(
+        game: PcGameLibrary.Game, heightDp: Int, radiusDp: Int
+    ): View {
+        val file = if (game.coverPath.isBlank()) null
+            else File(File(gamesRoot(), game.dirName), game.coverPath)
+        val bitmap = file?.takeIf { it.isFile }?.let {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                BitmapFactory.decodeFile(it.path, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 1080) sample *= 2
+                BitmapFactory.decodeFile(
+                    it.path,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )
+            }.getOrNull()
+        }
+        if (bitmap != null) {
+            return ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(
+                        view: View, outline: Outline
+                    ) {
+                        outline.setRoundRect(
+                            0, 0, view.width, view.height,
+                            dp(radiusDp).toFloat()
+                        )
+                    }
+                }
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
+                contentDescription = "غلاف ${game.name} الحقيقي"
+            }
+        }
+        // Honest generic cover: no invented art.
+        return FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#2A0E6E"), MudifGameUi.PURPLE,
+                    Color.parseColor("#7A1E3C")
+                )
+            ).apply { cornerRadius = dp(radiusDp).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
+            addView(MudifGameUi.icon(
+                this@PcGamesActivity,
+                com.bolm.mudif.R.drawable.ic_g_gamepad,
+                Color.argb(90, 255, 255, 255), 72
+            ).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(72), dp(72)).apply {
+                    gravity = Gravity.CENTER
+                }
+            })
+        }
+    }
+
+    /** Reference hero: biggest real cover, name, capsule start. */
+    private fun heroCard(game: PcGameLibrary.Game): View {
+        val card = MudifGameUi.card(this)
+        val frame = FrameLayout(this)
+        frame.addView(coverView(game, 260, 24))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM
+            setPadding(dp(18), dp(14), dp(18), dp(16))
+            layoutParams = FrameLayout.LayoutParams(-1, dp(260))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.argb(210, 10, 4, 14))
+            ).apply { cornerRadius = dp(24).toFloat() }
+        }
+        texts.addView(TextView(this).apply {
+            text = if (game.coverPath.isBlank()) "بلا غلاف في ملفاتها"
+                else "غلاف حقيقي من ملفاتها"
+            textSize = 12f
+            typeface = MudifGameUi.cairo(this@PcGamesActivity)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = MudifGameUi.rounded(
+                this@PcGamesActivity, MudifGameUi.PURPLE, 999
+            )
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
+        })
+        texts.addView(TextView(this).apply {
+            text = game.name
+            textSize = 30f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = MudifGameUi.cairo(this@PcGamesActivity)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, 0)
+            includeFontPadding = false
+        })
+        texts.addView(TextView(this).apply {
+            text = game.exeRelativePath + " · " + formatBytes(game.sizeBytes)
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = MudifGameUi.cairo(this@PcGamesActivity)
+            setTextColor(Color.argb(220, 255, 255, 255))
+            setPadding(0, dp(4), 0, 0)
+        })
+        frame.addView(texts)
+        card.addView(frame)
+        card.addView(MudifGameUi.button(
+            this, "ابدأ", com.bolm.mudif.R.drawable.ic_g_play,
+            MudifGameUi.ButtonKind.PRIMARY
+        ) { launch(game) }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply {
+                topMargin = dp(12)
+            }
+        })
+        return card
+    }
+
+    /** Real library statistics only. */
+    private fun statsRow(games: List<PcGameLibrary.Game>): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val proven = games.count {
+            gateFor(it, null).state ==
+                CompatibilityGate.MatrixState.PROVEN_WORKING
+        }
+        listOf(
+            "ألعاب مستوردة" to games.size.toString(),
+            "خدامة مثبتة" to proven.toString(),
+            "الحجم الكلي" to formatBytes(games.sumOf { it.sizeBytes })
+        ).forEachIndexed { i, (label, value) ->
+            row.addView(MudifGameUi.statTile(
+                this, com.bolm.mudif.R.drawable.ic_g_chart, label, value
+            ).apply {
+                if (i == 2) {
+                    (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                }
+            })
+        }
+        return row
+    }
+
+    /** Reference game row with real cover thumb. */
+    private fun gameRow(game: PcGameLibrary.Game): View {
+        val card = MudifGameUi.card(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        card.addView(coverView(game, 64, 18).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                marginEnd = dp(12)
+            }
+        })
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        texts.addView(MudifGameUi.title(this, game.name, 16f))
+        texts.addView(MudifGameUi.body(
+            this, formatBytes(game.sizeBytes), 12f
+        ))
+        card.addView(texts)
+        card.addView(MudifGameUi.icon(
+            this, com.bolm.mudif.R.drawable.ic_g_chevron,
+            MudifGameUi.textSoft(this), 20
+        ))
+        card.isClickable = true
+        card.setOnClickListener { launch(game) }
+        return card
     }
 
     private fun gameCard(game: PcGameLibrary.Game): View {
@@ -458,50 +655,44 @@ class PcGamesActivity : MudifActivity() {
         val rootfs = DebianSystem.debianRootfsDir(this)
         val cacheBytes = GamePerformance.cacheSizeBytes(rootfs, game.id)
 
-        // Header: icon tile + name + exe, state chip on the side.
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(MudifGameUi.iconTile(
-            this, com.bolm.mudif.R.drawable.ic_gamepad
-        ).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+        // Real cover from the game files, generic icon if absent.
+        val coverFrame = FrameLayout(this)
+        coverFrame.addView(coverView(game, 180, 24))
+        coverFrame.addView(stateChip(gate.state).apply {
+            layoutParams = FrameLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.TOP or Gravity.START
+                topMargin = dp(10); marginStart = dp(10)
+            }
         })
-        val titles = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        titles.addView(MudifGameUi.title(this, game.name, 19f))
-        titles.addView(MudifGameUi.body(
+        card.addView(coverFrame)
+        card.addView(MudifGameUi.title(this, game.name, 20f).apply {
+            setPadding(0, dp(12), 0, 0)
+        })
+        card.addView(MudifGameUi.body(
             this,
             game.exeRelativePath + " · " + formatBytes(game.sizeBytes),
             12.5f
-        ).apply { setPadding(0, dp(3), 0, 0) })
-        head.addView(titles)
-        head.addView(stateChip(gate.state))
-        card.addView(head)
+        ))
 
-        // Meta chips: kind, engine, arch, graphics.
+        // Meta chips from real detection only.
         val chips = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         }
-        chips.addView(MudifGameUi.chip(
-            this,
-            if (game.isGame) "لعبة" else "برنامج عادي",
-            com.bolm.mudif.R.drawable.ic_gamepad
-        ))
-        chips.addView(MudifGameUi.chip(
-            this, engineLabel, com.bolm.mudif.R.drawable.ic_g_code
-        ))
-        chips.addView(MudifGameUi.chip(
-            this, archLabel(game.arch), com.bolm.mudif.R.drawable.ic_g_chip
-        ))
-        chips.addView(MudifGameUi.chip(
-            this, graphicsLabel(game.graphics),
-            com.bolm.mudif.R.drawable.ic_g_gauge
-        ))
+        listOf(
+            (if (game.isGame) "لعبة" else "برنامج") to
+                com.bolm.mudif.R.drawable.ic_g_monitor,
+            engineLabel to com.bolm.mudif.R.drawable.ic_g_code,
+            archLabel(game.arch) to com.bolm.mudif.R.drawable.ic_g_chip,
+            graphicsLabel(game.graphics) to com.bolm.mudif.R.drawable.ic_g_cube
+        ).forEachIndexed { i, (label, icon) ->
+            chips.addView(MudifGameUi.chip(this, label, icon).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    if (i < 3) marginEnd = dp(8)
+                }
+            })
+        }
         card.addView(chips)
 
         // Compatibility banner: the matrix state, honestly.
@@ -547,61 +738,70 @@ class PcGamesActivity : MudifActivity() {
         val blocked = !gate.canLaunch
         val row1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         }
         row1.addView(MudifGameUi.button(
             this,
             if (blocked) "علاش محبوسة؟" else "تشغيل",
-            if (blocked) com.bolm.mudif.R.drawable.ic_g_shield
+            if (blocked) com.bolm.mudif.R.drawable.ic_g_help
             else com.bolm.mudif.R.drawable.ic_g_play,
             if (blocked) MudifGameUi.ButtonKind.DANGER
             else MudifGameUi.ButtonKind.PRIMARY
         ) { launch(game) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1.6f).apply {
-                marginEnd = dp(8)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = dp(10)
             }
         })
         row1.addView(MudifGameUi.button(
             this, "إيقاف", com.bolm.mudif.R.drawable.ic_g_stop,
-            MudifGameUi.ButtonKind.SECONDARY
+            MudifGameUi.ButtonKind.PRIMARY
         ) { stop(game) }.apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         card.addView(row1)
 
-        // Secondary icon actions, every one real.
+        // Sample A action tiles, every one real.
         val row2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
         }
         row2.addView(MudifGameUi.smallAction(
-            this, "تغيير exe", com.bolm.mudif.R.drawable.ic_g_swap
-        ) { changeExe(game) })
+            this, "تشغيل", com.bolm.mudif.R.drawable.ic_g_play
+        ) { launch(game) })
         row2.addView(MudifGameUi.smallAction(
             this, "السجل", com.bolm.mudif.R.drawable.ic_g_log
         ) { showLog(game) })
         row2.addView(MudifGameUi.smallAction(
-            this, "التحكم", com.bolm.mudif.R.drawable.ic_controls
+            this, "التحكم", com.bolm.mudif.R.drawable.ic_g_sliders
         ) { cycleProfile(game) })
         row2.addView(MudifGameUi.smallAction(
-            this, "حذف", com.bolm.mudif.R.drawable.ic_g_trash,
-            danger = true
-        ) { confirmDelete(game) }.apply {
+            this, "تغيير exe", com.bolm.mudif.R.drawable.ic_g_swap
+        ) { changeExe(game) }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
         })
         card.addView(row2)
 
-        // Engine truth rows instead of a stacked paragraph.
-        card.addView(MudifGameUi.infoRow(
-            this, com.bolm.mudif.R.drawable.ic_controls,
+        val info = MudifGameUi.infoList(this)
+        info.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_gamepad,
             "ملف التحكم",
             mapping.profile.labelAr + if (mapping.customized) " (معدّل)" else ""
-        ).apply { setPadding(0, dp(12), 0, 0) })
-        card.addView(MudifGameUi.infoRow(
+        ))
+        info.addView(MudifGameUi.infoRow(
             this, com.bolm.mudif.R.drawable.ic_g_gauge,
             "الأداء (${perfMode.labelAr})", perf.summaryAr
         ))
-        card.addView(MudifGameUi.infoRow(
+        info.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_database,
+            "الكاش",
+            formatBytes(cacheBytes) +
+                if (cacheBytes > 0) " (دافئ)" else " (يبنى أول تشغيل)"
+        ))
+        info.addView(MudifGameUi.infoRow(
+            this, com.bolm.mudif.R.drawable.ic_g_chart,
+            "القياسات", benchmarkSummary(game)
+        ))
+        info.addView(MudifGameUi.infoRow(
             this, com.bolm.mudif.R.drawable.ic_g_layers,
             "نواة مضيف",
             MudifCore.plan(
@@ -611,29 +811,18 @@ class PcGamesActivity : MudifActivity() {
                 deviceKey = deviceKey()
             ).summaryAr
         ))
-        card.addView(MudifGameUi.infoRow(
-            this, com.bolm.mudif.R.drawable.ic_g_cache,
-            "الكاش",
-            formatBytes(cacheBytes) +
-                if (cacheBytes > 0) " (دافئ)" else " (يبنى أول تشغيل)"
-        ))
-        card.addView(MudifGameUi.infoRow(
-            this, com.bolm.mudif.R.drawable.ic_g_check,
-            "القياسات", benchmarkSummary(game)
-        ))
-        card.addView(MudifGameUi.body(
-            this,
-            "قرارات الحاكم تطبق في التشغيل الموالي، حيث DXVK/Wine " +
-                "يقرآن الإعداد عند البدء.",
-            12f
-        ).apply { setPadding(0, dp(6), 0, 0) })
+        card.addView(info)
 
         val row3 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         }
         row3.addView(MudifGameUi.smallAction(
-            this, "الأداء: ${perfMode.labelAr}",
+            this, "حذف اللعبة", com.bolm.mudif.R.drawable.ic_g_trash,
+            danger = true
+        ) { confirmDelete(game) })
+        row3.addView(MudifGameUi.smallAction(
+            this, "الأداء",
             com.bolm.mudif.R.drawable.ic_g_tune
         ) {
             val modes = GamePerformance.Mode.values()
@@ -660,7 +849,7 @@ class PcGamesActivity : MudifActivity() {
         })
         row3.addView(MudifGameUi.smallAction(
             this,
-            if (game.nativeSubstitution) "DLL أصلي: مفعل" else "DLL أصلي: مطفي",
+            if (game.nativeSubstitution) "DLL مفعل" else "DLL مطفي",
             com.bolm.mudif.R.drawable.ic_g_code
         ) {
             PcGameLibrary.updateGame(
@@ -669,20 +858,8 @@ class PcGamesActivity : MudifActivity() {
             )
             refresh()
         })
-        row3.addView(MudifGameUi.smallAction(
-            this, "تصفير التحكم", com.bolm.mudif.R.drawable.ic_g_rollback
-        ) {
-            PcGameLibrary.updateGame(
-                gamesRoot(),
-                game.copy(
-                    controlMapping = ControlProfiles
-                        .defaults(mapping.profile).serialize()
-                )
-            )
-            refresh()
-        }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-        })
+        (row3.getChildAt(row3.childCount - 1).layoutParams as
+            LinearLayout.LayoutParams).marginEnd = 0
         card.addView(row3)
         return card
     }
