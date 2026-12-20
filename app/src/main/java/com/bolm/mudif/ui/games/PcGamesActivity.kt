@@ -16,7 +16,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.bolm.mudif.engine.ComponentManager
+import com.bolm.mudif.engine.ControlProfiles
 import com.bolm.mudif.engine.DebianSystem
+import com.bolm.mudif.engine.GameDetector
 import com.bolm.mudif.engine.GuestSession
 import com.bolm.mudif.engine.LightEngine
 import com.bolm.mudif.engine.PcGameLibrary
@@ -363,16 +365,22 @@ class PcGamesActivity : MudifActivity() {
                     staging.copyRecursively(dest, overwrite = false)
                     staging.deleteRecursively()
                 }
-                val game = PcGameLibrary.Game(
-                    id = dirName,
-                    name = name,
-                    dirName = dirName,
-                    exeRelativePath = exe.relativePath,
-                    arch = exe.arch,
-                    graphics = exe.graphics,
-                    sizeBytes = PcGameLibrary.dirSize(dest),
-                    exeSha256 = exe.sha256,
-                    importedAtMs = System.currentTimeMillis()
+                val detection = GameDetector.detect(
+                    dest, name, exe.relativePath, exe.graphics
+                )
+                val game = PcGameLibrary.applyDetection(
+                    PcGameLibrary.Game(
+                        id = dirName,
+                        name = name,
+                        dirName = dirName,
+                        exeRelativePath = exe.relativePath,
+                        arch = exe.arch,
+                        graphics = exe.graphics,
+                        sizeBytes = PcGameLibrary.dirSize(dest),
+                        exeSha256 = exe.sha256,
+                        importedAtMs = System.currentTimeMillis()
+                    ),
+                    detection
                 )
                 val games = PcGameLibrary.loadLibrary(root)
                     .filter { it.id != game.id } + game
@@ -383,6 +391,7 @@ class PcGamesActivity : MudifActivity() {
                     Snackbar.make(
                         listLayout,
                         "تستوردات ${game.name} (${formatBytes(copied)}). " +
+                            detection.summaryAr() + ". " +
                             "التشغيل باقي خاصو إثبات في هاد التيليفون.",
                         Snackbar.LENGTH_LONG
                     ).show()
@@ -432,10 +441,32 @@ class PcGamesActivity : MudifActivity() {
             textSize = 19f
             setTextColor(Color.parseColor("#241B4D"))
         })
+        val engineLabel = runCatching {
+            GameDetector.Engine.valueOf(game.engine).label
+        }.getOrDefault(GameDetector.Engine.UNKNOWN.label)
+        val mapping = game.mapping()
+        val missing = PcGameLibrary.missingComponents(
+            game, components(), gpuFamily()
+        )
         card.addView(TextView(this).apply {
-            text = "${game.exeRelativePath}\n${archLabel(game.arch)} · " +
+            text = "${game.exeRelativePath}\n" +
+                (if (game.isGame) "لعبة" else "برنامج عادي، يد اللمس ما غاديش تظهر") +
+                " · $engineLabel · ${archLabel(game.arch)} · " +
                 "${graphicsLabel(game.graphics)} · ${formatBytes(game.sizeBytes)}\n" +
-                "غير مثبتة بعد في هاد التيليفون حتى تخدم 30 ثانية."
+                "ملف التحكم: ${mapping.profile.labelAr}" +
+                (if (mapping.customized) " (معدّل)" else "") + "\n" +
+                (if (missing.isEmpty()) {
+                    "المكونات: السلسلة كاملة (ماشي وعد تشغيل)"
+                } else {
+                    "المكونات الناقصة: ${missing.joinToString("، ")}"
+                }) +
+                (if (game.antiCheat.isNotBlank()) {
+                    "\nحماية ضد الغش: ${game.antiCheat}"
+                } else "") +
+                (if (game.launchers.isNotBlank()) {
+                    "\nمشغّل/حماية: ${game.launchers} (تسجيل رسمي، بلا تجاوز)"
+                } else "") +
+                "\nغير مثبتة بعد في هاد التيليفون حتى تخدم 30 ثانية."
             textSize = 13f
             setTextColor(Color.parseColor("#4A4370"))
         })
@@ -468,7 +499,43 @@ class PcGamesActivity : MudifActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         card.addView(row2)
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(Button(this).apply {
+            text = "ملف التحكم: ${mapping.profile.labelAr}"
+            setOnClickListener { cycleProfile(game) }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        row3.addView(Button(this).apply {
+            text = "إعادة تعيين التحكم"
+            setOnClickListener {
+                val reset = game.copy(
+                    controlMapping = ControlProfiles
+                        .defaults(mapping.profile).serialize()
+                )
+                PcGameLibrary.updateGame(gamesRoot(), reset)
+                refresh()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        card.addView(row3)
         return card
+    }
+
+    private fun cycleProfile(game: PcGameLibrary.Game) {
+        val ids = ControlProfiles.ProfileId.values()
+        val next = ids[(game.mapping().profile.ordinal + 1) % ids.size]
+        PcGameLibrary.updateGame(
+            gamesRoot(),
+            game.copy(
+                controlMapping = ControlProfiles.defaults(next).serialize()
+            )
+        )
+        refresh()
+        Snackbar.make(
+            listLayout,
+            "ملف تحكم ${game.name}: ${next.labelAr}",
+            Snackbar.LENGTH_SHORT
+        ).show()
     }
 
     private fun changeExe(game: PcGameLibrary.Game) {
@@ -498,9 +565,15 @@ class PcGamesActivity : MudifActivity() {
 
     private fun applyExe(game: PcGameLibrary.Game, exe: PcGameLibrary.ExeInfo) {
         val root = gamesRoot()
-        val updated = game.copy(
-            exeRelativePath = exe.relativePath, arch = exe.arch,
-            graphics = exe.graphics, exeSha256 = exe.sha256
+        val detection = GameDetector.detect(
+            File(root, game.dirName), game.name, exe.relativePath, exe.graphics
+        )
+        val updated = PcGameLibrary.applyDetection(
+            game.copy(
+                exeRelativePath = exe.relativePath, arch = exe.arch,
+                graphics = exe.graphics, exeSha256 = exe.sha256
+            ),
+            detection
         )
         PcGameLibrary.saveLibrary(
             root, PcGameLibrary.loadLibrary(root).map { if (it.id == game.id) updated else it }
@@ -555,7 +628,38 @@ class PcGamesActivity : MudifActivity() {
         }
     }
 
-    private fun launch(game: PcGameLibrary.Game) {
+    private fun launch(rawGame: PcGameLibrary.Game) {
+        // Fresh detection from real files before every launch:
+        // engine, anti-cheat/launcher, game-vs-program, profile.
+        Thread {
+            val detection = GameDetector.detect(
+                File(gamesRoot(), rawGame.dirName), rawGame.name,
+                rawGame.exeRelativePath, rawGame.graphics
+            )
+            val game = PcGameLibrary.applyDetection(rawGame, detection)
+            PcGameLibrary.updateGame(gamesRoot(), game)
+            uiHandler.post {
+                val warning = detection.warningAr()
+                if (warning != null) {
+                    MudifDialog.info(
+                        this, "تحذير قبل تشغيل ${game.name}",
+                        detection.summaryAr() + "\n" + warning +
+                            "\n\nنكملو المحاولة بلا تجاوز أي حماية؟",
+                        "تشغيل",
+                        onPositive = { launchDetected(game, detection) },
+                        negative = "إلغاء"
+                    )
+                } else {
+                    launchDetected(game, detection)
+                }
+            }
+        }.start()
+    }
+
+    private fun launchDetected(
+        game: PcGameLibrary.Game,
+        detection: GameDetector.Detection
+    ) {
         if (!DebianSystem.isReady(this)) {
             MudifDialog.info(
                 this, game.name,
@@ -593,16 +697,35 @@ class PcGamesActivity : MudifActivity() {
         val command = PcGameLibrary.launchCommand(
             game, installed, gpu, Build.MODEL ?: "android", ramMb
         )
-        // Touch pad over the viewer; permission is the same overlay
-        // grant the viewer pill already uses.
-        val overlay = TouchControllerOverlay(this)
-        pad = overlay
-        if (overlay.canDraw()) {
-            overlay.show()
+        // Touch pad only for a detected game, never for an
+        // ordinary program. Mapping edits persist per game.
+        if (detection.isGame) {
+            val overlay = TouchControllerOverlay(
+                this,
+                initialMapping = game.mapping(),
+                onMappingChanged = { next ->
+                    PcGameLibrary.updateGame(
+                        gamesRoot(),
+                        game.copy(controlMapping = next.serialize())
+                    )
+                }
+            )
+            pad = overlay
+            if (overlay.canDraw()) {
+                overlay.show()
+            } else {
+                Snackbar.make(
+                    listLayout,
+                    "يد اللمس خاصها إذن الظهور فوق التطبيقات من إعدادات مضيف.",
+                    Snackbar.LENGTH_LONG
+                ).show()
+            }
         } else {
+            pad?.hide()
+            pad = null
             Snackbar.make(
                 listLayout,
-                "يد اللمس خاصها إذن الظهور فوق التطبيقات من إعدادات مضيف.",
+                "هادا برنامج عادي ماشي لعبة: يد اللمس ما غاديش تظهر.",
                 Snackbar.LENGTH_LONG
             ).show()
         }
