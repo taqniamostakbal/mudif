@@ -27,6 +27,7 @@
     <string name="store_search_hint">Search for a program…</string>
     <string name="store_program_icon_desc">Program icon</string>
     <string name="store_section_count">%1$s (%2$d)</string>
+    <string name="store_live_untested_badge">Free from %1$s · not tested on this phone yet</string>
     <string name="store_tested_badge">Tested ✓ · %1$s</string>
     <string name="store_verify">Verify</string>
     <string name="store_uninstall">Uninstall</string>
