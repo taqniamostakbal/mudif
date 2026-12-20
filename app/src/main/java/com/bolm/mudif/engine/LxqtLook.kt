@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p212"
+    const val MARKER_VERSION = "p213"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -763,6 +763,32 @@ object LxqtLook {
         } catch (e: Exception) {
             MudifLog.d(TAG, "stageShell failed: ${e.message}")
         }
+    }
+
+    /** p213: write a guest .desktop file from the host without
+     *  following a symlink. The session used to replace
+     *  ~/Desktop/*.desktop with symlinks to the absolute guest
+     *  path /usr/share/applications/...; on the Android host
+     *  that target does not exist, so writeText died ENOENT,
+     *  ensureLxqtLook returned false before the marker write,
+     *  and gated staging re-ran (clobbering rc.xml) on every
+     *  start (p212 rig cold proof, marker stuck p205:light).
+     *  A symlink or directory at the path is removed first; a
+     *  missing file or parent is created. A regular file is
+     *  truncated in place, preserving inode/+x/trust. */
+    private fun writeGuestDesktopFile(file: File, text: String) {
+        file.parentFile?.mkdirs()
+        // NOT deleteRecursively() for the symlink: it walks by
+        // exists(), a dangling link does not exist, so it deletes
+        // nothing and writeText still follows the link (proven
+        // by the p213 helper test). deleteIfExists unlinks it.
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            java.nio.file.Files.deleteIfExists(file.toPath())
+        } else if (file.isDirectory) {
+            file.deleteRecursively()
+        }
+        file.writeText(text)
+        file.setExecutable(true, false)
     }
 
     fun ensureLxqtLook(context: Context): Boolean {
@@ -1070,6 +1096,18 @@ object LxqtLook {
             copyThemeAsset(context, rootfs, "mudif-theme/pcmanfm-qt-$theme.qss", "usr/share/lxqt/themes/mudif/pcmanfm-qt.qss")
             copyThemeAsset(context, rootfs, "mudif-theme/gtk-$theme.css", "root/.config/gtk-3.0/gtk.css")
             copyThemeAsset(context, rootfs, "mudif-theme/openbox-$theme/themerc", "usr/share/themes/mudif/openbox-3/themerc")
+            // p213: re-stage shell + rc.xml AFTER the gated zip
+            // extraction. stageShell at the top wrote the new
+            // NLIMC/no-maximize rc.xml, then the theme zip
+            // overwrote it with its old CIML/maximized copy, and
+            // the launcher ENOENT below killed staging before
+            // the marker, so every start repeated the clobber
+            // (p212 rig cold proof). extractZipAsset now also
+            // skips the zip's rc.xml entry; this re-stage makes
+            // the final state the asset's regardless, and it
+            // runs before rewriteOpenboxScale so the scale
+            // rewrite edits the new rc.xml, not the zip's.
+            stageShell(context)
             // p110: per-folder folder colors live in the zip and
             // apply in ALL themes (Anas picked "per-folder" from
             // the samples sheet: Documents blue, Music purple,
@@ -1229,8 +1267,7 @@ object LxqtLook {
             // launch, so pcmanfm-desktop reads Icon=
             // mudif-launcher from its first start.
             val launcherDesktop = File(rootfs, "usr/share/applications/mudif-launcher.desktop")
-            launcherDesktop.parentFile?.mkdirs()
-            launcherDesktop.writeText(MUDIF_LAUNCHER_DESKTOP)
+            writeGuestDesktopFile(launcherDesktop, MUDIF_LAUNCHER_DESKTOP)
             // p96: the DESKTOP copy (~/Desktop/mudif-launcher.desktop)
             // was never re-staged. The p23 image baked it with
             // Icon=system-run (build-image.sh copies the same file
@@ -1244,9 +1281,11 @@ object LxqtLook {
             // mode and the metadata::trust xattr survive; the
             // post-staging re-kill in VncActivity starts a fresh
             // pcmanfm-desktop that reads the new Icon.
+            // p213: via writeGuestDesktopFile - this path may be
+            // a dangling host-side symlink (see helper), which
+            // is exactly what killed staging before the marker.
             val desktopLauncher = File(rootfs, "root/Desktop/mudif-launcher.desktop")
-            desktopLauncher.parentFile?.mkdirs()
-            desktopLauncher.writeText(MUDIF_LAUNCHER_DESKTOP)
+            writeGuestDesktopFile(desktopLauncher, MUDIF_LAUNCHER_DESKTOP)
             // p100: the sample desktop shows three icons (Firefox
             // ESR, launcher, Files). Only the launcher was staged;
             // the other two are written here from consts with the
@@ -1257,11 +1296,9 @@ object LxqtLook {
             // one-liner after the icon cache build (same xattr
             // build-image.sh sets at image time).
             val desktopFirefox = File(rootfs, "root/Desktop/firefox-esr.desktop")
-            desktopFirefox.writeText(FIREFOX_DESKTOP)
-            desktopFirefox.setExecutable(true, false)
+            writeGuestDesktopFile(desktopFirefox, FIREFOX_DESKTOP)
             val desktopFiles = File(rootfs, "root/Desktop/pcmanfm-qt.desktop")
-            desktopFiles.writeText(FILES_DESKTOP)
-            desktopFiles.setExecutable(true, false)
+            writeGuestDesktopFile(desktopFiles, FILES_DESKTOP)
             // p187: one right column, sample order, small labels.
             val itemsDir = File(rootfs, "root/.config/pcmanfm-qt/lxqt")
             itemsDir.mkdirs()
@@ -1377,7 +1414,11 @@ object LxqtLook {
         java.util.zip.ZipInputStream(context.assets.open(assetName)).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory && ".." !in entry.name) {
+                // p213: never let the theme zip's stale rc.xml
+                // (CIML, forced maximize) overwrite the current
+                // asset rc.xml staged by stageShell.
+                if (!entry.isDirectory && ".." !in entry.name &&
+                    entry.name != "root/.config/openbox/rc.xml") {
                     val dest = File(destRoot, entry.name)
                     dest.parentFile?.mkdirs()
                     dest.outputStream().use { out -> zip.copyTo(out) }
