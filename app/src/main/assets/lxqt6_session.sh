@@ -275,6 +275,17 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # wallpaper/mouse) with panel killed = no taskbar at all. Relaunch
 # the shell whenever it dies, log every exit, never one-shot.
 ( pkill -f mudif-shell.py 2>/dev/null
+  # Root cause owner phone (only pill+wallpaper, no shell):
+  # shell imports gi/Gtk3/cairo, but nothing ensured those
+  # packages in the guest; rig rootfs had them from other
+  # installs, owner rootfs may not, so it died on import and
+  # the supervisor relaunched a corpse every 5s while the
+  # panel killer removed the fallback taskbar. Heal once.
+  if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk; import cairo" 2>>/tmp/mudif-shell.log; then
+    echo "$(date) installing shell deps python3-gi gir1.2-gtk-3.0 python3-cairo" >>/tmp/mudif-shell.log
+    DEBIAN_FRONTEND=noninteractive apt-get update >>/tmp/mudif-shell.log 2>&1
+    DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0 python3-cairo >>/tmp/mudif-shell.log 2>&1
+  fi
   for i in $(seq 1 120); do
     [ -S /tmp/.X11-unix/X6 ] && break; sleep 0.25
   done
@@ -290,6 +301,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # penguin wallpaper layer (killing it = black background, p192).
 # Its icons are hidden: empty XDG desktop dir + hide keys below.
 ( while true; do sleep 3
-    pkill -x lxqt-panel 2>/dev/null
+    # Never leave no taskbar at all: kill LXQt panel only
+    # while our shell is actually alive.
+    if pgrep -f mudif-shell.py >/dev/null 2>&1; then
+      pkill -x lxqt-panel 2>/dev/null
+    fi
   done ) &
 wait "$LXQT_PID"
