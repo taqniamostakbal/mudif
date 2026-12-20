@@ -24,6 +24,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.bolm.mudif.R
+import com.bolm.mudif.engine.ControlProfiles
 import com.bolm.mudif.engine.XKeyInjector
 import kotlin.math.hypot
 import kotlin.math.min
@@ -46,7 +47,33 @@ import kotlin.math.min
  * Keyboard+mouse emulation, not a virtual /dev/uinput gamepad
  * (no root); mapping is the GTA-style keyboard layout.
  */
-class TouchControllerOverlay(private val context: Context) {
+class TouchControllerOverlay(
+    private val context: Context,
+    initialMapping: ControlProfiles.Mapping =
+        ControlProfiles.defaults(ControlProfiles.ProfileId.GENERIC),
+    private val onMappingChanged: (ControlProfiles.Mapping) -> Unit = {}
+) {
+    private var mapping: ControlProfiles.Mapping = initialMapping
+    private val tracker = ControlProfiles.InputTracker(initialMapping)
+
+    private fun send(events: List<ControlProfiles.InputTracker.Event>) {
+        for (event in events) when (event) {
+            is ControlProfiles.InputTracker.Event.KeyDown ->
+                XKeyInjector.keyDown(event.name)
+            is ControlProfiles.InputTracker.Event.KeyUp ->
+                XKeyInjector.keyUp(event.name)
+            is ControlProfiles.InputTracker.Event.MouseDown ->
+                XKeyInjector.mouseDown(event.button)
+            is ControlProfiles.InputTracker.Event.MouseUp ->
+                XKeyInjector.mouseUp(event.button)
+        }
+    }
+
+    private fun applyMapping(next: ControlProfiles.Mapping, persist: Boolean) {
+        send(tracker.setMapping(next))
+        mapping = next
+        if (persist) onMappingChanged(next)
+    }
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = context.getSharedPreferences("mudif-touch-pad", Context.MODE_PRIVATE)
     private var root: FrameLayout? = null
@@ -295,16 +322,29 @@ class TouchControllerOverlay(private val context: Context) {
         return view
     }
 
+    /** Pad button bound through the per-game mapping + tracker:
+     *  press/release emit exactly one XTEST down/up pair. */
+    private fun controlButton(
+        id: String, label: String, control: ControlProfiles.Control,
+        pill: Boolean = false, textSp: Float = 17f,
+        progressive: Boolean = false,
+        tilt: Pair<Float, Float>? = null, pulse: Boolean = false
+    ) = holdButton(id, label, pill, textSp, progressive = progressive,
+        tilt = tilt, pulse = pulse,
+        onDown = { send(tracker.press(control)) },
+        onUp = { send(tracker.release(control)) })
+
+    private val heldKeyboardKeys = HashSet<String>()
     private fun keyButton(
         id: String, label: String, key: String, pill: Boolean = false,
         textSp: Float = 17f, tilt: Pair<Float, Float>? = null, pulse: Boolean = false
     ) = holdButton(id, label, pill, textSp, tilt = tilt, pulse = pulse,
-        onDown = { XKeyInjector.keyDown(key) }, onUp = { XKeyInjector.keyUp(key) })
-
-    private fun mouseButton(id: String, label: String, button: Int) =
-        holdButton(id, label, pill = true, progressive = true,
-            onDown = { XKeyInjector.mouseDown(button) },
-            onUp = { XKeyInjector.mouseUp(button) })
+        onDown = {
+            if (heldKeyboardKeys.add(key)) XKeyInjector.keyDown(key)
+        },
+        onUp = {
+            if (heldKeyboardKeys.remove(key)) XKeyInjector.keyUp(key)
+        })
 
     private fun tapButton(
         id: String, label: String, textSp: Float = 17f, onTap: () -> Unit
@@ -481,11 +521,13 @@ class TouchControllerOverlay(private val context: Context) {
             if (isCamera) {
                 startCamera(nx, ny)
             } else {
+                // Profile stick keys: up/left/down/right.
+                val stick = mapping.leftStickKeys
                 val keys = HashSet<String>()
-                if (ny < -0.38f) keys += "w"
-                if (ny > 0.38f) keys += "s"
-                if (nx < -0.38f) keys += "a"
-                if (nx > 0.38f) keys += "d"
+                if (ny < -0.38f) keys += stick[0]
+                if (ny > 0.38f) keys += stick[2]
+                if (nx < -0.38f) keys += stick[1]
+                if (nx > 0.38f) keys += stick[3]
                 if (keys != lastKeys) {
                     lastKeys = keys
                     onKeys(keys)
@@ -534,23 +576,16 @@ class TouchControllerOverlay(private val context: Context) {
         }
     }
 
-    private val heldStickKeys = HashSet<String>()
     private fun setStickKeys(keys: Set<String>) {
-        for (k in heldStickKeys - keys) XKeyInjector.keyUp(k)
-        for (k in keys - heldStickKeys) XKeyInjector.keyDown(k)
-        heldStickKeys.clear()
-        heldStickKeys.addAll(keys)
+        send(tracker.setStickKeys(keys))
     }
 
+    /** Hide/stop/edit/keyboard-switch: tracker drains every held
+     *  pad input, keyboard layer keys drain too. Nothing stuck. */
     private fun releaseAll() {
-        setStickKeys(emptySet())
-        for (k in listOf(
-            "space", "Ctrl", "Shift", "e", "f", "r", "q", "v",
-            "Tab", "Escape", "Return", "w", "a", "s", "d",
-            "Up", "Down", "Left", "Right"
-        )) XKeyInjector.keyUp(k)
-        XKeyInjector.mouseUp(1)
-        XKeyInjector.mouseUp(3)
+        send(tracker.releaseAll())
+        for (k in heldKeyboardKeys.toList()) XKeyInjector.keyUp(k)
+        heldKeyboardKeys.clear()
     }
 
     // ---------- layout (reference fractions) ----------
@@ -589,8 +624,8 @@ class TouchControllerOverlay(private val context: Context) {
         val pos = loadPositions()
 
         // Top row, reference: LT LB windows | menu RB RT.
-        addPlaced(pos, "lt", 92, 50, mouseButton("lt", "LT", 3))
-        addPlaced(pos, "lb", 92, 50, keyButton("lb", "LB", "q", pill = true))
+        addPlaced(pos, "lt", 92, 50, controlButton("lt", "LT", ControlProfiles.Control.LT, pill = true, progressive = true))
+        addPlaced(pos, "lb", 92, 50, controlButton("lb", "LB", ControlProfiles.Control.LB, pill = true))
         addPlaced(pos, "windows", 56, 56, tapButton("windows", "⧉", 20f) {
             toggleKeyboardMode()
         })
@@ -598,37 +633,37 @@ class TouchControllerOverlay(private val context: Context) {
             settingsPanel?.visibility =
                 if (settingsPanel?.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         })
-        addPlaced(pos, "rb", 92, 50, keyButton("rb", "RB", "e", pill = true))
-        addPlaced(pos, "rt", 92, 50, mouseButton("rt", "RT", 1))
+        addPlaced(pos, "rb", 92, 50, controlButton("rb", "RB", ControlProfiles.Control.RB, pill = true))
+        addPlaced(pos, "rt", 92, 50, controlButton("rt", "RT", ControlProfiles.Control.RT, pill = true, progressive = true))
 
         // Sticks + L3/R3 click buttons beside them.
         addPlaced(pos, "lstick", 150, 150,
             StickView("lstick", "L", isCamera = false) { setStickKeys(it) })
         addPlaced(pos, "rstick", 150, 150,
             StickView("rstick", "R", isCamera = true) { })
-        addPlaced(pos, "l3", 44, 44, keyButton("l3", "L3", "Shift", textSp = 13f))
-        addPlaced(pos, "r3", 44, 44, keyButton("r3", "R3", "v", textSp = 13f))
+        addPlaced(pos, "l3", 44, 44, controlButton("l3", "L3", ControlProfiles.Control.L3, textSp = 13f))
+        addPlaced(pos, "r3", 44, 44, controlButton("r3", "R3", ControlProfiles.Control.R3, textSp = 13f))
 
         // D-pad: four separate circles, tilt toward direction.
         addPlaced(pos, "dpad-up", 72, 72,
-            keyButton("dpad-up", "▲", "Up", tilt = 0f to -14f))
+            controlButton("dpad-up", "▲", ControlProfiles.Control.DPAD_UP, tilt = 0f to -14f))
         addPlaced(pos, "dpad-left", 72, 72,
-            keyButton("dpad-left", "◀", "Left", tilt = -14f to 0f))
+            controlButton("dpad-left", "◀", ControlProfiles.Control.DPAD_LEFT, tilt = -14f to 0f))
         addPlaced(pos, "dpad-right", 72, 72,
-            keyButton("dpad-right", "▶", "Right", tilt = 14f to 0f))
+            controlButton("dpad-right", "▶", ControlProfiles.Control.DPAD_RIGHT, tilt = 14f to 0f))
         addPlaced(pos, "dpad-down", 72, 72,
-            keyButton("dpad-down", "▼", "Down", tilt = 0f to 14f))
+            controlButton("dpad-down", "▼", ControlProfiles.Control.DPAD_DOWN, tilt = 0f to 14f))
 
         // ABXY diamond with press pulse.
-        addPlaced(pos, "btn-y", 72, 72, keyButton("btn-y", "Y", "f", pulse = true))
-        addPlaced(pos, "btn-x", 72, 72, keyButton("btn-x", "X", "r", pulse = true))
-        addPlaced(pos, "btn-b", 72, 72, keyButton("btn-b", "B", "Ctrl", pulse = true))
-        addPlaced(pos, "btn-a", 72, 72, keyButton("btn-a", "A", "space", pulse = true))
+        addPlaced(pos, "btn-y", 72, 72, controlButton("btn-y", "Y", ControlProfiles.Control.BTN_Y, pulse = true))
+        addPlaced(pos, "btn-x", 72, 72, controlButton("btn-x", "X", ControlProfiles.Control.BTN_X, pulse = true))
+        addPlaced(pos, "btn-b", 72, 72, controlButton("btn-b", "B", ControlProfiles.Control.BTN_B, pulse = true))
+        addPlaced(pos, "btn-a", 72, 72, controlButton("btn-a", "A", ControlProfiles.Control.BTN_A, pulse = true))
 
         // Bottom center: dot = Start (Esc), ellipsis = Back (Tab)
         // + long-press opens settings. No dead buttons.
-        addPlaced(pos, "dot", 56, 56, keyButton("dot", "●", "Escape", textSp = 13f))
-        addPlaced(pos, "ellipsis", 56, 56, keyButton("ellipsis", "•••", "Tab", textSp = 14f))
+        addPlaced(pos, "dot", 56, 56, controlButton("dot", "●", ControlProfiles.Control.START, textSp = 13f))
+        addPlaced(pos, "ellipsis", 56, 56, controlButton("ellipsis", "•••", ControlProfiles.Control.BACK, textSp = 14f))
 
         pad.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             for (item in placed.values) positionView(item)
@@ -845,6 +880,48 @@ class TouchControllerOverlay(private val context: Context) {
                 }
                 setOnClickListener { haptic(); onTap() }
             }
+        // Per-game control profile: switch, remap one button at a
+        // time (cycle control, cycle action, applies + persists),
+        // reset to profile defaults. Mapping shown honestly.
+        val profileLabel = label(
+            "ملف التحكم: ${mapping.profile.labelAr}" +
+                if (mapping.customized) " (معدّل)" else ""
+        )
+        panel.addView(profileLabel)
+        var remapControl = ControlProfiles.Control.BTN_A
+        fun remapText(): String =
+            "تعديل زر: ${remapControl.name} = " +
+                ControlProfiles.actionLabel(mapping.action(remapControl))
+        val remapLabel = label(remapText())
+        panel.addView(remapLabel)
+        panel.addView(panelButton("تبديل ملف التحكم", false) {
+            val ids = ControlProfiles.ProfileId.values()
+            val next = ids[(mapping.profile.ordinal + 1) % ids.size]
+            applyMapping(ControlProfiles.defaults(next), persist = true)
+            profileLabel.text = "ملف التحكم: ${next.labelAr}"
+            remapLabel.text = remapText()
+        })
+        panel.addView(panelButton("اختيار الزر الموالي", false) {
+            val controls = ControlProfiles.Control.values()
+            remapControl = controls[(remapControl.ordinal + 1) % controls.size]
+            remapLabel.text = remapText()
+        })
+        panel.addView(panelButton("تغيير فعل الزر", false) {
+            val candidates = ControlProfiles.remapCandidates
+            val current = mapping.action(remapControl)
+            val idx = candidates.indexOf(current)
+            val next = candidates[(idx + 1).mod(candidates.size)]
+            applyMapping(mapping.withOverride(remapControl, next), persist = true)
+            profileLabel.text = "ملف التحكم: ${mapping.profile.labelAr} (معدّل)"
+            remapLabel.text = remapText()
+        })
+        panel.addView(panelButton("إعادة تعيين التحكم", false) {
+            applyMapping(
+                ControlProfiles.defaults(mapping.profile), persist = true
+            )
+            profileLabel.text = "ملف التحكم: ${mapping.profile.labelAr}"
+            remapLabel.text = remapText()
+        })
         panel.addView(panelButton("تعديل مواضع الأزرار", true) { enterEditMode() })
         panel.addView(panelButton("تبديل: يد تحكم / كيبورد", false) {
             settingsPanel?.visibility = View.GONE

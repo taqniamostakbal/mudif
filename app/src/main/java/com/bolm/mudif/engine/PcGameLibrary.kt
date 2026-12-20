@@ -35,8 +35,19 @@ object PcGameLibrary {
         val graphics: LightEngine.GraphicsApi,
         val sizeBytes: Long,
         val exeSha256: String,
-        val importedAtMs: Long
+        val importedAtMs: Long,
+        // GameDetector truth, refreshed on import/change-exe/launch.
+        val engine: String = GameDetector.Engine.UNKNOWN.name,
+        val isGame: Boolean = true,
+        val antiCheat: String = "",
+        val launchers: String = "",
+        /** Serialized ControlProfiles.Mapping chosen for this game. */
+        val controlMapping: String = ""
     ) {
+        fun mapping(): ControlProfiles.Mapping =
+            ControlProfiles.Mapping.deserialize(
+                controlMapping, ControlProfiles.ProfileId.GENERIC
+            )
         val guestDir: String get() = "$GUEST_GAMES_ROOT/$dirName"
         val guestExe: String get() = "$guestDir/$exeRelativePath"
         val guestLog: String get() = "/root/.mudif-pc-$id.log"
@@ -242,7 +253,13 @@ object PcGameLibrary {
                     .getOrDefault(LightEngine.GraphicsApi.DIRECT3D11),
                 sizeBytes = p[6].toLongOrNull() ?: 0,
                 exeSha256 = p[7],
-                importedAtMs = p[8].toLongOrNull() ?: 0
+                importedAtMs = p[8].toLongOrNull() ?: 0,
+                // Optional columns: older library files stay readable.
+                engine = p.getOrNull(9) ?: GameDetector.Engine.UNKNOWN.name,
+                isGame = p.getOrNull(10)?.let { it == "1" } ?: true,
+                antiCheat = p.getOrNull(11) ?: "",
+                launchers = p.getOrNull(12) ?: "",
+                controlMapping = p.getOrNull(13) ?: ""
             )
         }.filter { File(root, it.dirName).isDirectory }
     }
@@ -254,13 +271,40 @@ object PcGameLibrary {
             listOf(
                 g.id, g.name, g.dirName, g.exeRelativePath, g.arch.name,
                 g.graphics.name, g.sizeBytes.toString(), g.exeSha256,
-                g.importedAtMs.toString()
+                g.importedAtMs.toString(), g.engine,
+                if (g.isGame) "1" else "0", g.antiCheat, g.launchers,
+                g.controlMapping
             ).joinToString("\t") { escape(it) }
         } + if (games.isEmpty()) "" else "\n")
         if (!tmp.renameTo(libraryFile(root))) {
             tmp.copyTo(libraryFile(root), overwrite = true)
             tmp.delete()
         }
+    }
+
+    fun updateGame(root: File, game: Game) {
+        saveLibrary(root, loadLibrary(root).map { if (it.id == game.id) game else it })
+    }
+
+    /**
+     * Fold a fresh detection into the stored game. A mapping the
+     * user customized is never overwritten by a new suggestion.
+     */
+    fun applyDetection(game: Game, detection: GameDetector.Detection): Game {
+        val current = game.mapping()
+        val mapping = if (current.customized) {
+            current
+        } else {
+            ControlProfiles.defaults(detection.suggestedProfile)
+        }
+        return game.copy(
+            engine = detection.engine.name,
+            isGame = detection.isGame,
+            antiCheat = detection.antiCheat.joinToString("، "),
+            launchers = (detection.launchers + detection.drm)
+                .joinToString("، "),
+            controlMapping = mapping.serialize()
+        )
     }
 
     fun removeGame(root: File, game: Game) {
