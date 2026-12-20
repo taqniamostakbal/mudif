@@ -56,7 +56,7 @@
        on the right. The previous NLIMC put the window icon left
        and close/max/iconify right. Letters before L go left in
        order; letters after L go right. -->
-  <titleLayout>CIML</titleLayout>
+  <titleLayout>NLIMC</titleLayout>
   <!--
       available characters are NDSLIMC, each can occur at most once.
       N: window icon
@@ -171,9 +171,9 @@
      cases. -->
 <margins>
   <top>0</top>
-  <bottom>0</bottom>
+  <bottom>48</bottom>
   <left>0</left>
-  <right>0</right>
+  <right>96</right>
 </margins>
 
 <dock>
@@ -754,10 +754,14 @@
 
   # end of the example
 -->
-<!-- p21: normal windows open maximized and centered (dialogs are
-     excluded by type="normal", so small dialogs stay small). -->
+<!-- p212: normal windows must stay movable. Forced maximize made
+     titlebar drag and double-click appear dead and put Close under
+     the Android edge tab. Open windowed, centred in the free area
+     (margins reserve the right icon column and bottom taskbar);
+     drag moves, double-click toggles maximize, Close is reachable. -->
 <application type="normal">
-  <maximized>yes</maximized>
+  <maximized>no</maximized>
+  <size><width>82%</width><height>78%</height></size>
   <position force="no"><x>center</x><y>center</y></position>
   <focus>yes</focus>
 </application>

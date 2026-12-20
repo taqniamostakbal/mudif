@@ -526,7 +526,7 @@ object LxqtLook {
     // (KeyboardLayout latinRow1Shift/2Shift/3Shift); Arabic diacritics
     // and F1 needed no code change (rig-proven: the marks arrive, the
     // terminal does not render them; F1 ^[OP matches terminfo kf1).
-    const val MARKER_VERSION = "p208"
+    const val MARKER_VERSION = "p212"
     const val WALLPAPER_GUEST_PATH = "/usr/share/backgrounds/mudif-wallpaper.png"
     private const val WALLPAPER_ASSET = "mudif-wallpaper.png"
     private const val WALLPAPER_POMEGRANATE_ASSET = "mudif-wallpaper-pomegranate.png"
@@ -747,6 +747,14 @@ object LxqtLook {
                 }
             }
             File(binDir, "mudif-shell.py").setExecutable(true, false)
+            // p212: window rules unconditional too. rc.xml normally
+            // arrives via the marker-gated theme zip; an existing
+            // rootfs could keep forced-maximize rules forever.
+            val rc = File(rootfs, "root/.config/openbox/rc.xml")
+            rc.parentFile?.mkdirs()
+            context.assets.open("mudif-openbox/rc.xml").use { input ->
+                rc.outputStream().use { out -> input.copyTo(out) }
+            }
             val icon = File(rootfs, "usr/share/icons/mudif-sample/mudif-app.png")
             icon.parentFile?.mkdirs()
             context.assets.open("mudif-icons/mudif-app.png").use { input ->

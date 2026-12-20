@@ -274,7 +274,14 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # p206 supervisor: owner phone shell absent (only pill/edge/
 # wallpaper/mouse) with panel killed = no taskbar at all. Relaunch
 # the shell whenever it dies, log every exit, never one-shot.
-( pkill -f mudif-shell.py 2>/dev/null
+( # Restart the shell only when its code changed. Killing a
+  # healthy shell on every desktop entry made column/taskbar
+  # vanish and reappear (owner flicker report).
+  SHELL_HASH=$(md5sum /usr/local/bin/mudif-shell.py 2>/dev/null | cut -d' ' -f1)
+  if [ "$SHELL_HASH" != "$(cat /tmp/mudif-shell.hash 2>/dev/null)" ]; then
+    pkill -f mudif-shell.py 2>/dev/null
+    echo "$SHELL_HASH" > /tmp/mudif-shell.hash
+  fi
   # Root cause owner phone (only pill+wallpaper, no shell):
   # shell imports gi/Gtk3/cairo, but nothing ensured those
   # packages in the guest; rig rootfs had them from other
