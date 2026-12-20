@@ -44,8 +44,14 @@ object XKeyInjector {
 
     // One shared sticky-modifier state for pill bar + PC keyboard:
     // pill CTRL then PC-keyboard C must send Ctrl+C (owner p205).
+    // Paint listener: pill CTRL stayed purple after the PC
+    // keyboard consumed the sticky (rig p209). Every change
+    // notifies so all surfaces repaint from the one truth.
+    @Volatile var onStickyChanged: (() -> Unit)? = null
     @Volatile var stickyCtrl = false
+        set(v) { field = v; onStickyChanged?.invoke() }
     @Volatile var stickyAlt = false
+        set(v) { field = v; onStickyChanged?.invoke() }
     fun consumeSticky(): Pair<Boolean, Boolean> {
         val c = stickyCtrl; val a = stickyAlt
         stickyCtrl = false; stickyAlt = false
