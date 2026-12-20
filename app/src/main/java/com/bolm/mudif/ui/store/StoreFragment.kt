@@ -213,8 +213,11 @@ class StoreFragment : Fragment() {
     private fun loadCatalog() {
         val appCtx = requireContext().applicationContext
         Thread {
+            val arch0 = try {
+                if (DebianSystem.isReady(appCtx)) ProgramStore.guestArch(appCtx) else ""
+            } catch (e: Exception) { "" }
             val loaded = try {
-                StoreCatalog.load(appCtx)
+                LiveCatalog.load(appCtx, arch0)
             } catch (e: Exception) {
                 emptyList()
             }
