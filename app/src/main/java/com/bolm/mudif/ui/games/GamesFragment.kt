@@ -97,8 +97,11 @@ class GamesFragment : Fragment() {
         val appCtx = requireContext().applicationContext
         showLoading()
         Thread {
+            val arch0 = if (DebianSystem.isReady(appCtx)) ProgramStore.guestArch(appCtx) else ""
             val loaded = try {
-                StoreCatalog.load(appCtx).filter { it.category == "games" }
+                LiveCatalog.load(appCtx, arch0).filter { it.category == "games" }
+                    .sortedWith(compareByDescending<StoreProgram> { !it.tested.isNullOrBlank() }
+                        .thenBy { it.name.lowercase() })
             } catch (e: Exception) {
                 emptyList()
             }
