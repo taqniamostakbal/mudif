@@ -647,8 +647,11 @@ class ViewerOverlay(private val context: Context) {
                         .setPackage(context.packageName))
             } catch (_: Exception) { }
             try { stalePillBar?.let { wm.removeView(it) } } catch (_: Exception) { }
+            // Owner 2026-12-20: control bar vanished. Every viewer
+            // entry restores it; hiding is only via edge tab.
+            pillVisible = true
             val bar = buildPillBar()
-            bar.visibility = if (pillVisible) View.VISIBLE else View.GONE
+            bar.visibility = View.VISIBLE
             val barParams = WindowManager.LayoutParams(
                 pillWidth(), dp(40),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
