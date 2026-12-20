@@ -92,6 +92,13 @@ class ViewerOverlay(private val context: Context) {
     private var pillVisible = true
     private var ctrlCell: TextView? = null
     private var altCell: TextView? = null
+    init {
+        // CTRL/ALT paint follows the shared sticky truth even
+        // when the PC keyboard consumes it (rig p209 stale purple).
+        XKeyInjector.onStickyChanged = {
+            Handler(Looper.getMainLooper()).post { paintSticky() }
+        }
+    }
     // Rotation race: the bottom-left button width was captured once
     // in show() from displayMetrics. After rotation the extra-keys
     // cells resized but the button did not, exposing a strip of
@@ -189,6 +196,7 @@ class ViewerOverlay(private val context: Context) {
     }
 
     private fun pillCell(label: String, weight: Float, purple: Boolean = false,
+                         repeat: Boolean = false,
                          onClick: (TextView) -> Unit): TextView =
         TextView(context).apply {
             text = label; maxLines = 1; gravity = Gravity.CENTER
@@ -208,6 +216,11 @@ class ViewerOverlay(private val context: Context) {
                 cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+            // Arrow sequence: hold repeats (400ms delay, 80ms
+            // rate) like a real keyboard; a tap fires once on DOWN.
+            val repeatHandler = Handler(Looper.getMainLooper())
+            var repeatTask: Runnable? = null
+            fun stopRepeat() { repeatTask?.let { repeatHandler.removeCallbacks(it) }; repeatTask = null }
             setOnTouchListener { v, e ->
                 // Every pill button flashes purple while pressed
                 // (owner order), then restores: purple cell stays
@@ -220,13 +233,27 @@ class ViewerOverlay(private val context: Context) {
                             cornerRadius = dp(20).toFloat(); setColor(0xFF593BFE.toInt())
                         }
                         setTextColor(0xFFFFFFFF.toInt())
+                        if (repeat) {
+                            onClick(this@apply)
+                            val task = object : Runnable {
+                                override fun run() {
+                                    onClick(this@apply)
+                                    repeatHandler.postDelayed(this, 80)
+                                }
+                            }
+                            repeatTask = task
+                            repeatHandler.postDelayed(task, 400)
+                        }
                     }
                     MotionEvent.ACTION_UP -> {
+                        stopRepeat()
                         pressAnim(v, false)
                         if (!purple) { background = null; setTextColor(0xFF23233A.toInt()) }
-                        v.performClick(); paintSticky()
+                        if (!repeat) v.performClick()
+                        paintSticky()
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        stopRepeat()
                         pressAnim(v, false)
                         if (!purple) { background = null; setTextColor(0xFF23233A.toInt()) }
                         paintSticky()
@@ -288,11 +315,11 @@ class ViewerOverlay(private val context: Context) {
         bar.addView(altCell)
         ctrlCell = pillCell("CTRL", 1f) { XKeyInjector.stickyCtrl = !XKeyInjector.stickyCtrl; paintSticky() }
         bar.addView(ctrlCell)
-        bar.addView(pillCell("◀", 0.8f) { sendBarKey("Left") })
-        bar.addView(pillCell("▲", 0.8f) { sendBarKey("Up") })
-        bar.addView(pillCell("▼", 0.8f) { sendBarKey("Down") })
-        bar.addView(pillCell("▶", 0.8f) { sendBarKey("Right") })
-        bar.addView(pillCell("DEL ⌫", 1.1f) { sendBarKey("BackSpace") })
+        bar.addView(pillCell("◀", 0.8f, repeat = true) { sendBarKey("Left") })
+        bar.addView(pillCell("▲", 0.8f, repeat = true) { sendBarKey("Up") })
+        bar.addView(pillCell("▼", 0.8f, repeat = true) { sendBarKey("Down") })
+        bar.addView(pillCell("▶", 0.8f, repeat = true) { sendBarKey("Right") })
+        bar.addView(pillCell("DEL ⌫", 1.1f, repeat = true) { sendBarKey("BackSpace") })
         return bar
     }
 
