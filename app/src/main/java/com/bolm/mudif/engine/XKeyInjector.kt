@@ -144,7 +144,13 @@ object XKeyInjector {
         try {
             val out = socket!!.getOutputStream()
             for (m in mods) out.write(fakeInput(2, m))
+            out.flush()
+            // Modifier dwell: rig p209 Ctrl+C in one flush never
+            // interrupted qterminal; xdotool also separates them.
+            if (mods.isNotEmpty()) Thread.sleep(40)
             out.write(fakeInput(2, xKeycode))
+            out.flush()
+            Thread.sleep(30)
             out.write(fakeInput(3, xKeycode))
             for (m in mods.asReversed()) out.write(fakeInput(3, m))
             out.flush()
