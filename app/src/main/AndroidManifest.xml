@@ -119,6 +119,11 @@
             android:label="مكونات محرك ألعاب PC"
             android:configChanges="orientation|screenSize|screenLayout" />
         <activity
+            android:name=".ui.games.LegalGamesActivity"
+            android:exported="false"
+            android:label="مصادر ألعاب قانونية"
+            android:configChanges="orientation|screenSize|screenLayout" />
+        <activity
             android:name=".ui.games.PcGamesActivity"
             android:exported="false"
             android:label="ألعاب PC المستوردة"
