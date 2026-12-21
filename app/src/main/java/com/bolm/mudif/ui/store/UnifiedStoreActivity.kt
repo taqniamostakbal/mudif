@@ -2,6 +2,10 @@ package com.bolm.mudif.ui.store
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -56,6 +60,11 @@ class UnifiedStoreActivity : FragmentActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var listBox: LinearLayout
     private lateinit var statusLine: TextView
+    private lateinit var subtitleLine: TextView
+    private lateinit var searchBox: EditText
+    private lateinit var catsBox: LinearLayout
+    private lateinit var chipsBox: LinearLayout
+    private lateinit var scrollView: ScrollView
     private var items: List<UnifiedStore.Item> = emptyList()
     private val programs = HashMap<String, StoreProgram>()
     private val legalGames = HashMap<String, LegalGameCatalog.LegalGame>()
@@ -80,38 +89,73 @@ class UnifiedStoreActivity : FragmentActivity() {
             supportFragmentManager.beginTransaction()
                 .add(host, "host").commitNow()
         }
+        // Sample C, applied literally: bold purple gradient
+        // header with 28dp bottom corners, translucent search,
+        // category icon row, one chip row, compact white rows,
+        // bottom nav. Icons are the programs' real icons from
+        // the source/device (see loadCover), never display art.
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(MudifGameUi.screenBg(this@UnifiedStoreActivity))
+            setBackgroundColor(Color.parseColor("#FBFAFF"))
         }
-        root.addView(
-            MudifGameUi.header(
-                this, R.drawable.ic_g_cube, "متجر مضيف الموحد",
-                "برامج وألعاب حقيقية، حكم توافق صريح، بلا وهم"
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#593BFE"),
+                    Color.parseColor("#7B2FF7")
+                )
+            ).apply {
+                cornerRadii = floatArrayOf(
+                    0f, 0f, 0f, 0f,
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 28).toFloat(),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 28).toFloat(),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 28).toFloat(),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 28).toFloat()
+                )
+            }
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 24),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18)
             )
-        )
-        val search = EditText(this).apply {
+        }
+        header.addView(TextView(this).apply {
+            text = "متجر مضيف"
+            textSize = 25f
+            typeface = MudifGameUi.cairo(this@UnifiedStoreActivity)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        subtitleLine = TextView(this).apply {
+            text = "برامج وألعاب حقيقية · مجاني فقط"
+            textSize = 13f
+            typeface = MudifGameUi.cairo(this@UnifiedStoreActivity)
+            setTextColor(Color.parseColor("#E6DEFF"))
+        }
+        header.addView(subtitleLine)
+        searchBox = EditText(this).apply {
             hint = "ابحث في المتجر والمكتبة"
-            setTextColor(MudifGameUi.textMain(this@UnifiedStoreActivity))
-            setHintTextColor(MudifGameUi.textSoft(this@UnifiedStoreActivity))
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#E6DEFF"))
             typeface = MudifGameUi.cairo(this@UnifiedStoreActivity)
             background = MudifGameUi.rounded(
                 this@UnifiedStoreActivity,
-                MudifGameUi.chipBg(this@UnifiedStoreActivity), 16
+                Color.parseColor("#33FFFFFF"), 16
             )
             setPadding(
-                MudifGameUi.dp(this@UnifiedStoreActivity, 14),
-                MudifGameUi.dp(this@UnifiedStoreActivity, 10),
-                MudifGameUi.dp(this@UnifiedStoreActivity, 14),
-                MudifGameUi.dp(this@UnifiedStoreActivity, 10)
+                MudifGameUi.dp(this@UnifiedStoreActivity, 15),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 13),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 15),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 13)
             )
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(
-                    MudifGameUi.dp(this@UnifiedStoreActivity, 16), 0,
-                    MudifGameUi.dp(this@UnifiedStoreActivity, 16),
-                    MudifGameUi.dp(this@UnifiedStoreActivity, 6)
-                )
+                topMargin = MudifGameUi.dp(this@UnifiedStoreActivity, 16)
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(
@@ -127,29 +171,270 @@ class UnifiedStoreActivity : FragmentActivity() {
                 }
             })
         }
-        root.addView(search)
-        statusLine = MudifGameUi.body(this, "كنجيبو الكتالوج الحقيقي…")
-        statusLine.setPadding(
-            MudifGameUi.dp(this, 16), 0, MudifGameUi.dp(this, 16), 0
-        )
+        header.addView(searchBox)
+        root.addView(header)
+        catsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 16),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 6)
+            )
+        }
+        root.addView(catsBox)
+        chipsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(chipsBox)
+        statusLine = TextView(this).apply {
+            text = "كنجيبو الكتالوج الحقيقي…"
+            textSize = 12.5f
+            typeface = MudifGameUi.cairo(this@UnifiedStoreActivity)
+            setTextColor(Color.parseColor("#6B648C"))
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 20),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 4),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 20),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 2)
+            )
+        }
         root.addView(statusLine)
-        root.addView(filterRows())
-        val scroll = ScrollView(this)
+        scrollView = ScrollView(this)
         listBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(
-                MudifGameUi.dp(this@UnifiedStoreActivity, 16),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
                 MudifGameUi.dp(this@UnifiedStoreActivity, 8),
-                MudifGameUi.dp(this@UnifiedStoreActivity, 16),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
                 MudifGameUi.dp(this@UnifiedStoreActivity, 32)
             )
         }
-        scroll.addView(listBox)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        scrollView.addView(listBox)
+        root.addView(scrollView, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(bottomNav())
         setContentView(root)
+        renderChrome()
         loadTrials()
         loadAll()
+    }
+
+    private fun cText(
+        text: String, sizeSp: Float, color: String, bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        this.text = text
+        textSize = sizeSp
+        typeface = MudifGameUi.cairo(this@UnifiedStoreActivity)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.parseColor(color))
+    }
+
+    private fun bottomNav(): View {
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.WHITE)
+            elevation = MudifGameUi.dp(this@UnifiedStoreActivity, 8).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                -1, MudifGameUi.dp(this@UnifiedStoreActivity, 74)
+            )
+        }
+        fun tab(iconRes: Int, label: String, on: Boolean, act: () -> Unit) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
+                isClickable = true
+                setOnClickListener { act() }
+            }
+            cell.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(
+                    Color.parseColor(if (on) "#593BFE" else "#8A84A8")
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 24),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 24)
+                )
+            })
+            cell.addView(cText(
+                label, 11.5f, if (on) "#593BFE" else "#8A84A8", true
+            ).apply { gravity = Gravity.CENTER })
+            nav.addView(cell)
+        }
+        tab(R.drawable.ic_home, "الرئيسية", false) { finish() }
+        tab(R.drawable.ic_store, "المتجر", true) {
+            filter = UnifiedStore.Filter()
+            searchBox.setText("")
+            showLimit = 120
+            renderChrome(); render()
+            scrollView.smoothScrollTo(0, 0)
+        }
+        tab(R.drawable.ic_games, "الألعاب", false) {
+            startActivity(Intent(this, LegalGamesActivity::class.java))
+        }
+        tab(R.drawable.ic_apps, "تطبيقاتي", false) {
+            filter = filter.copy(installedOnly = true)
+            showLimit = 120
+            renderChrome(); render()
+            scrollView.smoothScrollTo(0, 0)
+        }
+        return nav
+    }
+
+    /**
+     * Sample C category row + chip row, rebuilt from real data:
+     * each category tile shows the real icon of a real program
+     * in that category (installed/tested first), and every
+     * chip/category really filters the list.
+     */
+    private fun renderChrome() {
+        if (!::catsBox.isInitialized) return
+        catsBox.removeAllViews()
+        val cats = listOf(
+            "internet" to "إنترنت", "office" to "مكتب",
+            "media" to "وسائط", "dev" to "برمجة",
+            "games" to "ألعاب"
+        )
+        for ((cat, label) in cats) {
+            val rep = items.filter {
+                it.category == cat && it.cover.isNotBlank()
+            }.sortedWith(
+                compareByDescending<UnifiedStore.Item> { it.installed }
+                    .thenByDescending { !it.testedSeal.isNullOrBlank() }
+            ).firstOrNull()
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                isClickable = true
+                setOnClickListener {
+                    filter = filter.copy(
+                        genre = if (filter.genre == cat) null else cat
+                    )
+                    showLimit = 120
+                    renderChrome(); render()
+                }
+            }
+            val tile = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = MudifGameUi.rounded(
+                    this@UnifiedStoreActivity,
+                    Color.parseColor("#EFEAFF"), 15,
+                    if (filter.genre == cat) {
+                        Color.parseColor("#593BFE")
+                    } else {
+                        null
+                    },
+                    2
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 52),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 52)
+                )
+            }
+            val icon = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 36),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 36)
+                )
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            if (rep != null) {
+                loadCover(rep, icon)
+            } else {
+                icon.setImageResource(R.drawable.ic_g_cube)
+                icon.setColorFilter(Color.parseColor("#593BFE"))
+            }
+            tile.addView(icon)
+            cell.addView(tile)
+            cell.addView(cText(label, 12f, "#191233", true).apply {
+                gravity = Gravity.CENTER
+                setPadding(
+                    0, MudifGameUi.dp(this@UnifiedStoreActivity, 5), 0, 0
+                )
+            })
+            catsBox.addView(cell)
+        }
+        chipsBox.removeAllViews()
+        val chips = listOf(
+            Triple("الكل", filter.source == null &&
+                filter.platform == null && !filter.installedOnly) {
+                filter = filter.copy(
+                    source = null, platform = null,
+                    installedOnly = false
+                )
+            },
+            Triple("Debian", filter.source == "Debian") {
+                filter = filter.copy(
+                    source = "Debian", platform = null,
+                    installedOnly = false
+                )
+            },
+            Triple("Flathub", filter.source == "Flathub") {
+                filter = filter.copy(
+                    source = "Flathub", platform = null,
+                    installedOnly = false
+                )
+            },
+            Triple("itch.io", filter.source == "itch.io مجاني") {
+                filter = filter.copy(
+                    source = "itch.io مجاني", platform = null,
+                    installedOnly = false
+                )
+            },
+            Triple("مكتبتي", filter.installedOnly) {
+                filter = filter.copy(installedOnly = true)
+            },
+            Triple("Windows", filter.platform == "Windows") {
+                filter = filter.copy(
+                    platform = "Windows", source = null,
+                    installedOnly = false
+                )
+            }
+        )
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 6),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 18),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 4)
+            )
+        }
+        for ((label, on, act) in chips) {
+            row.addView(cText(
+                label, 13f, if (on) "#FFFFFF" else "#4C4570", true
+            ).apply {
+                background = MudifGameUi.rounded(
+                    this@UnifiedStoreActivity,
+                    Color.parseColor(if (on) "#191233" else "#EFEAFF"),
+                    999
+                )
+                setPadding(
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 14),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 7),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 14),
+                    MudifGameUi.dp(this@UnifiedStoreActivity, 7)
+                )
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = MudifGameUi.dp(this@UnifiedStoreActivity, 8)
+                }
+                isClickable = true
+                setOnClickListener {
+                    act(); showLimit = 120
+                    renderChrome(); render()
+                }
+            })
+        }
+        chipsBox.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
     }
 
     private fun chipRow(labels: List<Pair<String, () -> Unit>>): View {
@@ -174,46 +459,6 @@ class UnifiedStoreActivity : FragmentActivity() {
             isHorizontalScrollBarEnabled = false
             addView(row)
         }
-    }
-
-    private fun filterRows(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        box.addView(chipRow(listOf(
-            "كل المصادر" to { filter = filter.copy(source = null) },
-            // p243: the curated catalog source is "Mudif"; without
-            // this chip its 1,228 programs had no source filter.
-            "برامج مضيف" to { filter = filter.copy(source = "Mudif") },
-            "Debian" to { filter = filter.copy(source = "Debian") },
-            "Flathub" to { filter = filter.copy(source = "Flathub") },
-            "itch.io مجاني" to {
-                filter = filter.copy(source = "itch.io مجاني")
-            },
-            "مكتبة PC" to { filter = filter.copy(source = "مكتبة PC") },
-            "المثبتة" to {
-                filter = filter.copy(installedOnly = !filter.installedOnly)
-            }
-        )))
-        box.addView(chipRow(listOf(
-            "كل المنصات" to { filter = filter.copy(platform = null) },
-            "Linux" to { filter = filter.copy(platform = "Linux") },
-            "Windows" to { filter = filter.copy(platform = "Windows") }
-            // No Android chip: no item carries that platform, so
-            // the chip only ever emptied the store (p243).
-        )))
-        val mb = 1024L * 1024
-        box.addView(chipRow(listOf(
-            "كل الأحجام" to { filter = filter.copy(maxSizeBytes = null) },
-            "حتى 50 MB" to { filter = filter.copy(maxSizeBytes = 50 * mb) },
-            "حتى 200 MB" to {
-                filter = filter.copy(maxSizeBytes = 200 * mb)
-            },
-            "حتى 1 GB" to {
-                filter = filter.copy(maxSizeBytes = 1024 * mb)
-            }
-        )))
-        return box
     }
 
     // ---------- load ----------
@@ -337,6 +582,9 @@ class UnifiedStoreActivity : FragmentActivity() {
             ui.post {
                 items = built
                 loadError = errors.joinToString()
+                subtitleLine.text =
+                    "${built.size} برنامج ولعبة · مجاني فقط"
+                searchBox.hint = "ابحث في ${built.size} برنامج ولعبة"
                 statusLine.text = when {
                     built.isEmpty() ->
                         "ما وصل حتى مصدر، تحقق من الإنترنت وعاود"
@@ -344,6 +592,7 @@ class UnifiedStoreActivity : FragmentActivity() {
                         "${built.size} عنصر حقيقي من المصادر والمكتبة"
                     else -> "${built.size} عنصر · فشل: $loadError"
                 }
+                renderChrome()
                 render()
             }
         }.start()
@@ -352,7 +601,7 @@ class UnifiedStoreActivity : FragmentActivity() {
     // ---------- render ----------
 
     private fun sectionTitle(text: String): View =
-        MudifGameUi.title(this, text, 18f).apply {
+        cText(text, 16f, "#191233", true).apply {
             setPadding(0, MudifGameUi.dp(this@UnifiedStoreActivity, 14), 0,
                 MudifGameUi.dp(this@UnifiedStoreActivity, 8))
         }
@@ -597,72 +846,206 @@ class UnifiedStoreActivity : FragmentActivity() {
         return card
     }
 
+    private fun verdictBadge(item: UnifiedStore.Item): Pair<String, Pair<String, String>> =
+        when {
+            item.installed &&
+                item.verdict == UnifiedStore.Verdict.PROVEN ->
+                "مثبت ومختبر" to ("#D9F5E3" to "#0E7A3D")
+            item.installed -> "مثبت" to ("#D9F5E3" to "#0E7A3D")
+            item.verdict == UnifiedStore.Verdict.TESTED_SEAL ->
+                "مختبر بختم حقيقي" to ("#D9F5E3" to "#0E7A3D")
+            item.verdict == UnifiedStore.Verdict.MEASURED_FAIL ->
+                "جرب ولم يثبت" to ("#FFE1E1" to "#B42318")
+            item.verdict == UnifiedStore.Verdict.BLOCKED_PROTECTION ->
+                "محبوس حماية" to ("#FFE1E1" to "#B42318")
+            item.verdict == UnifiedStore.Verdict.PAGE_ONLY ->
+                "صفحة رسمية" to ("#FFF0D6" to "#9A6400")
+            item.sizeBytes != null && item.sizeBytes > 500L * 1024 * 1024 ->
+                "يحتاج مساحة ${LegalGameCatalog.sizeLabelAr(item.sizeBytes)}" to
+                    ("#FFE1E1" to "#B42318")
+            else -> "متاح · غير مختبر" to ("#FFF0D6" to "#9A6400")
+        }
+
+    /** Sample C compact row: real icon, meta, badge, action. */
     private fun card(item: UnifiedStore.Item): View {
-        val card = MudifGameUi.card(this)
-        val top = LinearLayout(this).apply {
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
+            background = MudifGameUi.rounded(
+                this@UnifiedStoreActivity, Color.WHITE, 20,
+                Color.parseColor("#ECE6FF"), 2
+            )
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 13),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 12),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 13),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 12)
+            )
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = MudifGameUi.dp(this@UnifiedStoreActivity, 10)
+            }
+            isClickable = true
+            setOnClickListener { showDetail(item) }
+        }
+        val tile = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = MudifGameUi.rounded(
+                this@UnifiedStoreActivity,
+                Color.parseColor("#EFEAFF"), 15
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 52),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 52)
+            ).apply {
+                marginEnd = MudifGameUi.dp(this@UnifiedStoreActivity, 12)
+            }
         }
         val cover = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                MudifGameUi.dp(this@UnifiedStoreActivity, 72),
-                MudifGameUi.dp(this@UnifiedStoreActivity, 72)
-            ).apply { marginEnd = MudifGameUi.dp(this@UnifiedStoreActivity, 10) }
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = MudifGameUi.rounded(
-                this@UnifiedStoreActivity,
-                MudifGameUi.chipBg(this@UnifiedStoreActivity), 14
+                MudifGameUi.dp(this@UnifiedStoreActivity, 40),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 40)
             )
-            clipToOutline = true
-            setImageResource(R.drawable.ic_g_cube)
-            setColorFilter(android.graphics.Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(18, 18, 18, 18)
         }
-        loadCover(item, cover)
-        top.addView(cover)
+        if (item.cover.isBlank()) {
+            // Source publishes no icon: honest letter tile,
+            // never a generic cube pretending to be its icon.
+            tile.addView(cText(
+                item.name.trim().take(1).uppercase(), 20f, "#593BFE", true
+            ).apply { gravity = Gravity.CENTER })
+        } else {
+            tile.addView(cover)
+            loadCover(item, cover)
+        }
+        row.addView(tile)
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        texts.addView(MudifGameUi.title(this, item.name, 16f))
-        val meta = listOf(
-            item.source, item.category,
-            item.platforms.joinToString("/"),
-            LegalGameCatalog.sizeLabelAr(item.sizeBytes),
-            if (item.installed) "مثبت" else ""
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-        texts.addView(MudifGameUi.body(this, meta))
+        texts.addView(cText(item.name, 16.5f, "#191233", true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
         if (item.summary.isNotBlank()) {
-            texts.addView(MudifGameUi.body(this, item.summary))
+            texts.addView(cText(item.summary, 12.5f, "#6B648C").apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
         }
-        texts.addView(
-            MudifGameUi.body(this, "التوافق: ${item.verdict.labelAr}")
-        )
-        top.addView(texts)
-        card.addView(top)
-        card.isClickable = true
-        card.setOnClickListener { showDetail(item) }
-        return card
+        val tags = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                0, MudifGameUi.dp(this@UnifiedStoreActivity, 3), 0, 0
+            )
+        }
+        tags.addView(cText(
+            listOf(item.source, item.platforms.joinToString("/"))
+                .filter { it.isNotBlank() }.joinToString(" · "),
+            11.5f, "#6B648C"
+        ))
+        val (badgeText, badgeColors) = verdictBadge(item)
+        tags.addView(cText(badgeText, 11f, badgeColors.second, true).apply {
+            background = MudifGameUi.rounded(
+                this@UnifiedStoreActivity,
+                Color.parseColor(badgeColors.first), 999
+            )
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 8),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 2),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 8),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 2)
+            )
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                marginStart = MudifGameUi.dp(this@UnifiedStoreActivity, 6)
+            }
+        })
+        texts.addView(tags)
+        row.addView(texts)
+        val program = programs[item.id] ?: legalProgram(item)
+        val label = when {
+            item.installed -> "افتح"
+            program != null -> "ثبت"
+            item.pageUrl.isNotBlank() -> "رسمي"
+            else -> "عرض"
+        }
+        row.addView(cText(
+            label, 14f, if (item.installed) "#593BFE" else "#FFFFFF", true
+        ).apply {
+            gravity = Gravity.CENTER
+            background = MudifGameUi.rounded(
+                this@UnifiedStoreActivity,
+                Color.parseColor(
+                    if (item.installed) "#E9E4FF" else "#191233"
+                ), 13
+            )
+            setPadding(
+                MudifGameUi.dp(this@UnifiedStoreActivity, 16),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 9),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 16),
+                MudifGameUi.dp(this@UnifiedStoreActivity, 9)
+            )
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                marginStart = MudifGameUi.dp(this@UnifiedStoreActivity, 8)
+            }
+            isClickable = true
+            setOnClickListener {
+                when {
+                    item.kind == UnifiedStore.Kind.PC_GAME ->
+                        startActivity(
+                            Intent(
+                                this@UnifiedStoreActivity,
+                                PcGamesActivity::class.java
+                            )
+                        )
+                    item.installed && program != null ->
+                        AppLauncher.launch(host, program)
+                    program != null -> installOrUpdate(item, program)
+                    item.pageUrl.isNotBlank() -> startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl))
+                    )
+                    else -> showDetail(item)
+                }
+            }
+        })
+        return row
     }
 
+    /**
+     * Real icon/cover only, from its actual source:
+     * curated catalog asset (assets/store-icons), Flathub /
+     * Debian AppStream / itch.io https URL, or the imported
+     * game's real cover file on this device. The old code
+     * treated a catalog icon filename as a file path, so every
+     * curated program fell back to the generic cube.
+     */
     private fun loadCover(item: UnifiedStore.Item, into: ImageView) {
         if (item.cover.isBlank()) return
-        val tag = item.id
-        into.tag = tag
-        Thread {
-            val bmp = runCatching {
-                if (item.cover.startsWith("http")) {
-                    open(item.cover).inputStream.use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                } else {
+        if (item.cover.startsWith("/") || item.cover.contains("/root/")) {
+            val tag = item.id
+            into.tag = tag
+            Thread {
+                val bmp = runCatching {
                     BitmapFactory.decodeFile(item.cover)
+                }.getOrNull() ?: return@Thread
+                ui.post {
+                    if (into.tag == tag) {
+                        into.scaleType = ImageView.ScaleType.CENTER_CROP
+                        into.setImageBitmap(bmp)
+                    }
                 }
-            }.getOrNull() ?: return@Thread
-            ui.post { if (into.tag == tag) { into.clearColorFilter(); into.setPadding(0, 0, 0, 0); into.scaleType = ImageView.ScaleType.CENTER_CROP; into.setImageBitmap(bmp) } }
-        }.start()
+            }.start()
+            return
+        }
+        StoreIconLoader.load(this, item.cover, 52, into) { bmp ->
+            if (bmp != null) {
+                into.clearColorFilter()
+                into.scaleType = ImageView.ScaleType.FIT_CENTER
+                into.setImageBitmap(bmp)
+            }
+        }
     }
 
     // ---------- detail ----------

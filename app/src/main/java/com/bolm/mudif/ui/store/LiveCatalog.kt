@@ -62,7 +62,7 @@ object LiveCatalog {
         debianArch: String,
         guestArch: String
     ): List<StoreProgram> {
-        val file = File(context.filesDir, "live-catalog-$debianArch.json")
+        val file = File(context.filesDir, "live-catalog-v2-$debianArch.json")
         if (file.isFile && System.currentTimeMillis() - file.lastModified() < CACHE_MS) {
             parseCache(file.readText())?.let { if (it.isNotEmpty()) return it }
         }
@@ -80,7 +80,53 @@ object LiveCatalog {
         return emptyList()
     }
 
+    /**
+     * Real Debian program icons from the official DEP-11
+     * AppStream metadata for trixie/main: Package -> remote
+     * 128x128 icon URL on appstream.debian.org. Packages.gz
+     * itself publishes no icon, which is why live Debian rows
+     * used to fall back to a generic cube. A package with no
+     * AppStream icon stays icon-less (honest letter tile in
+     * the UI), never a borrowed or invented icon.
+     */
+    private fun fetchDebianIcons(arch: String): Map<String, String> {
+        val url = "https://deb.debian.org/debian/dists/trixie/main/" +
+            "dep11/Components-$arch.yml.gz"
+        val icons = HashMap<String, String>()
+        var pkg = ""
+        var icon = ""
+        fun flush() {
+            if (pkg.isNotBlank() && icon.isNotBlank()) {
+                icons.putIfAbsent(pkg, icon)
+            }
+            pkg = ""; icon = ""
+        }
+        open(url).use { input ->
+            GZIPInputStream(input).bufferedReader().use { reader ->
+                reader.forEachLine { line ->
+                    val t = line.trim()
+                    when {
+                        t == "---" -> flush()
+                        t.startsWith("Package: ") ->
+                            pkg = t.substringAfter(": ").trim()
+                        t.startsWith("- url: ") &&
+                            t.contains("/icons/128x128/") &&
+                            !t.contains("@2") -> {
+                            val rel = t.substringAfter("- url: ").trim()
+                            icon = "https://appstream.debian.org/" +
+                                "media/trixie/$rel"
+                        }
+                    }
+                }
+            }
+        }
+        flush()
+        return icons
+    }
+
     private fun fetchDebian(arch: String): List<StoreProgram> {
+        val icons = runCatching { fetchDebianIcons(arch) }
+            .getOrDefault(emptyMap())
         val url = "https://deb.debian.org/debian/dists/trixie/main/binary-$arch/Packages.gz"
         val out = ArrayList<StoreProgram>()
         open(url).use { input ->
@@ -101,7 +147,7 @@ object LiveCatalog {
                                 apt = pkg,
                                 binary = pkg,
                                 flatpakId = null,
-                                icon = "",
+                                icon = icons[pkg] ?: "",
                                 source = "Debian"
                             )
                         )

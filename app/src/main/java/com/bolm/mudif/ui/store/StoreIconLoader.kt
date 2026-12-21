@@ -173,7 +173,9 @@ object StoreIconLoader {
     }
 
     private fun openIcon(context: Context, iconName: String) =
-        if (iconName.startsWith("https://")) URL(iconName).openStream()
+        if (iconName.startsWith("https://") ||
+            iconName.startsWith("http://")
+        ) URL(iconName).openStream()
         else context.assets.open("store-icons/$iconName")
 
     /** Largest power of two keeping both sides at or above [targetPx]. */
