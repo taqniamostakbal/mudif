@@ -295,6 +295,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
     echo "$(date) installing shell deps python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo python3-gi-cairo" >>/tmp/mudif-shell.log
     DEBIAN_FRONTEND=noninteractive apt-get update >>/tmp/mudif-shell.log 2>&1
     DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-cairo python3-gi-cairo >>/tmp/mudif-shell.log 2>&1
+    # A shell started before python3-gi-cairo landed keeps the
+    # no-cairo fallback forever; restart it once so the real
+    # wallpaper backdrop draw takes over.
+    pkill -f mudif-shell.py 2>/dev/null
   fi
   for i in $(seq 1 120); do
     [ -S /tmp/.X11-unix/X6 ] && break; sleep 0.25
