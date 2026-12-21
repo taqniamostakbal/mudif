@@ -53,4 +53,15 @@
         android:fontFamily="@font/cairo"
         android:textSize="14sp"
         android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/dialog_btn_cancel"
+        style="@style/Widget.Mudif.Button.SecondaryOnPurple"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/cancel"
+        android:fontFamily="@font/cairo"
+        android:textSize="14sp"
+        android:visibility="gone" />
 </LinearLayout>

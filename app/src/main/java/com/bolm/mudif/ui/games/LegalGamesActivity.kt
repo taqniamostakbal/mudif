@@ -20,6 +20,7 @@ import com.bolm.mudif.R
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.HudStats
 import com.bolm.mudif.engine.InstallService
+import com.bolm.mudif.engine.InstallState
 import com.bolm.mudif.engine.LegalGameCatalog
 import com.bolm.mudif.engine.LegalGameCatalog.LegalGame
 import com.bolm.mudif.ui.MudifDialog
@@ -436,6 +437,8 @@ class LegalGamesActivity : FragmentActivity() {
         val progress = MudifDialog.progress(this, game.name)
         progress.setStatus(getString(R.string.store_status_installing))
         progress.setIndeterminate(true)
+        val control = ProgramStore.DownloadControl()
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         InstallService.start(
             applicationContext,
             getString(R.string.ui_service_install_program, game.name)
@@ -449,7 +452,8 @@ class LegalGamesActivity : FragmentActivity() {
                             progress.setStatus(stage)
                             if (pct != null) progress.setProgress(pct * 10)
                         }
-                    }
+                    },
+                    control = control
                 )
             }.getOrNull()
             val verified = runCatching {

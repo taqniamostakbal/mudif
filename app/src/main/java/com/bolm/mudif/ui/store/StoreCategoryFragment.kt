@@ -298,7 +298,7 @@ class StoreCategoryFragment : Fragment() {
         // partial file stays, and the next Install resumes it (or the
         // cached copy).
         val control = ProgramStore.DownloadControl()
-        progress.setOnPauseListener { control.pause() }
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         InstallService.start(appCtx, getString(R.string.ui_service_install_program, program.name))
         Thread {
             // p68: the status line composes the last stage + percent +
@@ -345,7 +345,7 @@ class StoreCategoryFragment : Fragment() {
                 control = control
             )
             uiHandler.post {
-                if (!control.paused) {
+                if (!control.cancelled) {
                     progress.setIndeterminate(true)
                     progress.setStatus(getString(R.string.store_status_checking))
                 }
@@ -362,7 +362,7 @@ class StoreCategoryFragment : Fragment() {
                 progress.dismiss()
                 InstallService.stop(appCtx)
                 if (!isAdded) return@post
-                if (control.paused) {
+                if (control.cancelled) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
                     states[program.id] = when {

@@ -27,6 +27,13 @@ class InstallService : Service() {
         private const val NOTIF_ID = 4102
         private const val ACTION_START = "com.bolm.mudif.START_INSTALL"
         private const val ACTION_STOP = "com.bolm.mudif.STOP_INSTALL"
+        private const val ACTION_PAUSE = "com.bolm.mudif.PAUSE_INSTALL"
+        private const val ACTION_RESUME = "com.bolm.mudif.RESUME_INSTALL"
+        private const val ACTION_CANCEL = "com.bolm.mudif.CANCEL_INSTALL"
+        @Volatile var onPause: (() -> Unit)? = null
+        @Volatile var onResume: (() -> Unit)? = null
+        @Volatile var onCancel: (() -> Unit)? = null
+        @Volatile var isPaused: (() -> Boolean)? = null
         private const val EXTRA_LABEL = "label"
         private const val WAKELOCK_TIMEOUT_MS = 2 * 60 * 60 * 1000L
 
@@ -78,6 +85,9 @@ class InstallService : Service() {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: getString(R.string.ui_service_working)
                 startForeground(NOTIF_ID, buildNotification(label, null))
             }
+            ACTION_PAUSE -> onPause?.invoke()
+            ACTION_RESUME -> onResume?.invoke()
+            ACTION_CANCEL -> onCancel?.invoke()
             ACTION_STOP -> {
                 val remaining = synchronized(lock) {
                     refCount = (refCount - 1).coerceAtLeast(0)
@@ -86,7 +96,7 @@ class InstallService : Service() {
                 if (remaining == 0) stopSelf()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -120,6 +130,18 @@ class InstallService : Service() {
             .setContentText(label)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "إيقاف مؤقت",
+                android.app.PendingIntent.getService(this, 1,
+                    Intent(this, InstallService::class.java).setAction(ACTION_PAUSE),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+            .addAction(android.R.drawable.ic_media_play, "استئناف",
+                android.app.PendingIntent.getService(this, 2,
+                    Intent(this, InstallService::class.java).setAction(ACTION_RESUME),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إلغاء",
+                android.app.PendingIntent.getService(this, 3,
+                    Intent(this, InstallService::class.java).setAction(ACTION_CANCEL),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
         if (percent != null) {
             builder.setProgress(100, percent.coerceIn(0, 100), false)
         }

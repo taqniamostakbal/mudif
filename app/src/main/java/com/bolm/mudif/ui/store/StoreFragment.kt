@@ -17,6 +17,7 @@ import com.bolm.mudif.databinding.FragmentStoreBinding
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.InstallFlow
 import com.bolm.mudif.engine.InstallService
+import com.bolm.mudif.engine.InstallState
 import com.bolm.mudif.ui.MudifDialog
 import com.google.android.material.snackbar.Snackbar
 import java.util.Locale
@@ -162,6 +163,9 @@ class StoreFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        InstallState.summary(requireContext())?.let {
+            Snackbar.make(binding.root, it, Snackbar.LENGTH_LONG).show()
+        }
         // e.g. installed from the profile tab -> reflect it here
         if (::distroAdapter.isInitialized) distroAdapter.refresh()
         if (statusesLoaded && DebianSystem.isReady(requireContext())) {
@@ -531,7 +535,7 @@ class StoreFragment : Fragment() {
         progress.setStatus(getString(R.string.store_status_installing))
         progress.setIndeterminate(true)
         val control = ProgramStore.DownloadControl()
-        progress.setOnPauseListener { control.pause() }
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         // Foreground service + WakeLock: the install keeps running
         // when the user leaves the app or the screen turns off.
         InstallService.start(appCtx, getString(R.string.ui_service_install_program, program.name))
@@ -581,7 +585,7 @@ class StoreFragment : Fragment() {
             )
             // Verify step: show the checking stage while it runs.
             uiHandler.post {
-                if (!control.paused) {
+                if (!control.cancelled) {
                     progress.setIndeterminate(true)
                     progress.setStatus(getString(R.string.store_status_checking))
                 }
@@ -600,7 +604,7 @@ class StoreFragment : Fragment() {
                 progress.dismiss()
                 InstallService.stop(appCtx)
                 if (!isAdded) return@post
-                if (control.paused) {
+                if (control.cancelled) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
                     states[program.id] = when {

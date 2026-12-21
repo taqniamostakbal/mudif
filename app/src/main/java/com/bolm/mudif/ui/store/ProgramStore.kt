@@ -3,6 +3,8 @@ package com.bolm.mudif.ui.store
 import android.content.Context
 import com.bolm.mudif.R
 import com.bolm.mudif.engine.AgentServer
+import com.bolm.mudif.engine.InstallState
+import com.bolm.mudif.engine.InstallService
 import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.TerminalResult
 import com.bolm.mudif.engine.TerminalSession
@@ -95,14 +97,16 @@ object ProgramStore {
      * Install re-runs dpkg -i on the cached file, which repairs it.
      */
     class DownloadControl {
-        @Volatile
-        var command: TerminalSession.GuestCommand? = null
-        @Volatile
-        var paused = false
-        fun pause() {
-            paused = true
-            command?.cancel()
-        }
+        @Volatile var command: TerminalSession.GuestCommand? = null
+            set(value) {
+                field = value
+                if (cancelled) value?.cancel() else if (paused) value?.pause()
+            }
+        @Volatile var paused = false
+        @Volatile var cancelled = false
+        fun pause() { if (!cancelled) { paused = true; command?.pause() } }
+        fun resume() { if (!cancelled) { paused = false; command?.resume() } }
+        fun cancel() { cancelled = true; paused = false; command?.cancel() }
     }
 
     /** Guest CPU architecture from uname -m, e.g. aarch64 or x86_64.
@@ -347,19 +351,22 @@ object ProgramStore {
         maxTimeoutSec: Long,
         onProgress: ((stage: String, percent: Int?) -> Unit)?,
         onSpeed: ((mbps: Double, etaSec: Long?) -> Unit)? = null,
-        control: DownloadControl? = null
+        control: DownloadControl? = null,
+        onBytes: ((downloaded: Long, total: Long) -> Unit)? = null
     ): TerminalResult {
-        if (onProgress == null) {
-            return TerminalSession.runCommandDebian(context, command, idleTimeoutSec, maxTimeoutSec)
-        }
         val onLine: (String) -> Unit = { line ->
             when {
                 line.startsWith("MUDIF_STAGE:") -> {
-                    onProgress(line.removePrefix("MUDIF_STAGE:"), null)
+                    onProgress?.invoke(line.removePrefix("MUDIF_STAGE:"), null)
                 }
                 line.startsWith("MUDIF_PROGRESS:") -> {
                     val pct = line.removePrefix("MUDIF_PROGRESS:").trim().toIntOrNull()
-                    if (pct != null) onProgress(context.getString(R.string.downloading), pct.coerceIn(0, 100))
+                    if (pct != null) onProgress?.invoke(context.getString(R.string.downloading), pct.coerceIn(0, 100))
+                }
+                line.startsWith("MUDIF_BYTES:") -> {
+                    val parts = line.removePrefix("MUDIF_BYTES:").trim().split(":")
+                    val got = parts.getOrNull(0)?.toLongOrNull(); val total = parts.getOrNull(1)?.toLongOrNull()
+                    if (got != null && total != null) onBytes?.invoke(got, total)
                 }
                 line.startsWith("MUDIF_SPEED:") -> {
                     val parts = line.removePrefix("MUDIF_SPEED:").trim().split(":")
@@ -368,7 +375,7 @@ object ProgramStore {
                     if (mbps != null) onSpeed?.invoke(mbps, eta)
                 }
                 line.startsWith("MUDIF_CACHE_HIT") -> {
-                    onProgress(context.getString(R.string.store_dl_from_cache), null)
+                    onProgress?.invoke(context.getString(R.string.store_dl_from_cache), null)
                 }
                 else -> {
                     // apt's own download progress, when it prints one:
@@ -376,7 +383,7 @@ object ProgramStore {
                     // dialog stays indeterminate on the stage instead.
                     val m = Regex("""\[(\d{1,3})%\]\s*$""").find(line)
                     val pct = m?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    if (pct != null) onProgress(context.getString(R.string.downloading), pct.coerceIn(0, 100))
+                    if (pct != null) onProgress?.invoke(context.getString(R.string.downloading), pct.coerceIn(0, 100))
                 }
             }
         }
@@ -389,7 +396,7 @@ object ProgramStore {
             TerminalSession.runCommandDebian(context, command, idleTimeoutSec, maxTimeoutSec, onLine)
         }
         val clean = result.output.lines()
-            .filter { !it.startsWith("MUDIF_STAGE:") && !it.startsWith("MUDIF_PROGRESS:") && !it.startsWith("MUDIF_SPEED:") && !it.startsWith("MUDIF_CACHE_HIT") }
+            .filter { !it.startsWith("MUDIF_STAGE:") && !it.startsWith("MUDIF_PROGRESS:") && !it.startsWith("MUDIF_SPEED:") && !it.startsWith("MUDIF_BYTES:") && !it.startsWith("MUDIF_CACHE_HIT") }
             .joinToString("\n").trim()
         return if (clean.isEmpty()) result else result.copy(output = clean)
     }
@@ -448,6 +455,8 @@ object ProgramStore {
      * dialog; this line names the cause instead of silence.
      */
     fun classifyFailure(output: String): String = when {
+        output.contains("mudif-dl.sh") && output.contains("No such file") ->
+            "السبب: مكتبة تحميل مضيف غير مهيأة داخل النظام."
         output.contains("MUDIF_VERIFY:BROKEN") ->
             "السبب: ثبتت الحزمة لكن التحقق بعد التثبيت أثبت أن التطبيق لا يعمل."
         output.contains("MUDIF_UPDATE_FAILED") ->
@@ -747,6 +756,50 @@ object ProgramStore {
         if (program.method in setOf("apt", "deb", "font", "flatpak")) {
             AgentServer.installAptGuard(context)
         }
+        // The download library is an install prerequisite, not a
+        // desktop-look side effect. A fresh rootfs (or one whose
+        // look marker already applied before the script existed)
+        // must stage it here, before apt mirror-pick or .deb dl.
+        if (program.method in setOf("apt", "deb") &&
+            !stageAssetToGuest(context, "mudif-cli/mudif-dl.sh", MUDIF_DL)
+        ) {
+            UsageLog.append(context, "store_install", program.id, false)
+            return TerminalResult(
+                "السبب: تعذر تجهيز مكتبة تحميل مضيف داخل النظام قبل التثبيت.",
+                -5, false
+            )
+        }
+        var stateStage = context.getString(R.string.store_status_installing)
+        var statePercent: Int? = null
+        var stateBytes = 0L; var stateTotal = 0L
+        var stateSpeed = 0.0; var stateEta: Long? = null
+        fun writeState(state: String) {
+            InstallState.write(context, InstallState.Snapshot(
+                program.id, program.name, program.method, state, stateStage,
+                statePercent, stateBytes, stateTotal, stateSpeed, stateEta,
+                System.currentTimeMillis()))
+        }
+        writeState(if (control?.paused == true) "paused" else "running")
+        if (control != null) {
+            InstallService.onPause = { control.pause() }
+            InstallService.onResume = { control.resume() }
+            InstallService.onCancel = { control.cancel() }
+            InstallService.isPaused = { control.paused }
+        }
+        val trackedProgress: (String, Int?) -> Unit = { stage, pct ->
+            stateStage = stage; if (pct != null) statePercent = pct
+            writeState(if (control?.paused == true) "paused" else "running")
+            onProgress?.invoke(stage, pct)
+        }
+        val trackedSpeed: (Double, Long?) -> Unit = { mbps, eta ->
+            stateSpeed = mbps; stateEta = eta; writeState(if (control?.paused == true) "paused" else "running")
+            onSpeed?.invoke(mbps, eta)
+        }
+        val trackedBytes: (Long, Long) -> Unit = { got, total ->
+            stateBytes = got; stateTotal = total
+            if (total > 0) statePercent = (got * 100 / total).toInt()
+            writeState(if (control?.paused == true) "paused" else "running")
+        }
         val result = when (program.method) {
             "apt" -> {
                 // Same command as before (dpkg --configure -a, then
@@ -766,7 +819,7 @@ object ProgramStore {
                     fi
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                 """.trimIndent()
-                runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress, onSpeed, control)
+                runWithProgress(context, "($cmd) 2>&1", 180, 1800, trackedProgress, trackedSpeed, control, trackedBytes)
             }
             "deb" -> {
                 val url = debUrlFor(program, arch)
@@ -815,6 +868,7 @@ object ProgramStore {
                         fi
                       fi
                       if [ -n "${'$'}total" ] && [ "${'$'}total" -gt 0 ]; then
+                        echo "MUDIF_BYTES:${'$'}got:${'$'}total"
                         echo "MUDIF_PROGRESS:${'$'}((got*100/total))"
                       else
                         echo "${context.getString(R.string.store_stage_download)}"
@@ -826,7 +880,7 @@ object ProgramStore {
                     dpkg -i ${'$'}STORE_TMP/${'$'}file </dev/null || { dpkg --configure -a </dev/null; DEBIAN_FRONTEND=noninteractive apt-get update </dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -f -y </dev/null; }
                     dpkg-query -W -f='${'$'}{Status}' ${program.debPackage} 2>/dev/null | grep -q "install ok installed"
                 """.trimIndent()
-                runWithProgress(context, "($cmd) 2>&1", 180, 3600, onProgress, onSpeed, control)
+                runWithProgress(context, "($cmd) 2>&1", 180, 3600, trackedProgress, trackedSpeed, control, trackedBytes)
             }
             "script" -> {
                 if (!stageAssetToGuest(context, program.script!!, "$STORE_TMP/${program.script}")) {
@@ -835,7 +889,7 @@ object ProgramStore {
                 runWithProgress(
                     context,
                     "(echo \"MUDIF_STAGE:${context.getString(R.string.store_stage_install)}\"; sh $STORE_TMP/${program.script}) 2>&1",
-                    180, 1800, onProgress
+                    180, 1800, trackedProgress, trackedSpeed, control, trackedBytes
                 )
             }
             "font" -> {
@@ -848,7 +902,7 @@ object ProgramStore {
                         "(echo \"MUDIF_STAGE:${context.getString(R.string.store_stage_install)}\"; mkdir -p /usr/share/fonts/truetype/lifta && " +
                             "cp $STORE_TMP/${program.font} /usr/share/fonts/truetype/lifta/ && " +
                             "fc-cache -f >/dev/null 2>&1; fc-list | grep -i lifta) 2>&1",
-                        60, 300, onProgress
+                        60, 300, trackedProgress, trackedSpeed, control, trackedBytes
                     )
                 } else {
                     val cmd = """
@@ -861,7 +915,7 @@ object ProgramStore {
                                             fi
                                             echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}" && DEBIAN_FRONTEND=noninteractive apt-get install -y ${program.apt} </dev/null
                     """.trimIndent()
-                    runWithProgress(context, "($cmd) 2>&1", 180, 1800, onProgress)
+                    runWithProgress(context, "($cmd) 2>&1", 180, 1800, trackedProgress, trackedSpeed, control, trackedBytes)
                 }
             }
             "win32" -> {
@@ -900,10 +954,10 @@ object ProgramStore {
                 } else if (!stageAssetToGuest(context, "store-icons/${program.icon}", "$STORE_TMP/${program.icon}")) {
                     TerminalResult(context.getString(R.string.win32_install_stage_failed), -1, false)
                 } else {
-                    TerminalSession.runCommandDebian(
+                    runWithProgress(
                         context,
                         "(mkdir -p $WIN32_DIR /usr/share/applications /usr/share/pixmaps && cp $STORE_TMP/$key-aot $path && chmod +x $path && cp $STORE_TMP/${program.icon} /usr/share/pixmaps/$key.png && cp $STORE_TMP/$key.desktop /usr/share/applications/$key.desktop && test -f $path && test -f /usr/share/applications/$key.desktop) 2>&1",
-                        60, 300
+                        60, 300, trackedProgress, trackedSpeed, control, trackedBytes
                     )
                 }
             }
@@ -927,7 +981,7 @@ object ProgramStore {
                     echo "MUDIF_STAGE:${context.getString(R.string.store_stage_install)}"
                     flatpak install -y --noninteractive flathub $id </dev/null
                     """.trimIndent()
-                    runWithProgress(context, "($cmd) 2>&1", 300, 3600, onProgress, onSpeed, control)
+                    runWithProgress(context, "($cmd) 2>&1", 300, 3600, trackedProgress, trackedSpeed, control, trackedBytes)
                 }
             }
             else -> TerminalResult(context.getString(R.string.ui_store_unknown_method), -1, false)
@@ -938,6 +992,11 @@ object ProgramStore {
         // exit code; the bridge's separate dpkg verification still
         // decides what the agent reports as installed.
         UsageLog.append(context, "store_install", program.id, result.exitCode == 0)
+        writeState(when {
+            control?.cancelled == true -> "cancelled"
+            result.exitCode == 0 -> "done"
+            else -> "interrupted"
+        })
         if (result.exitCode != 0) return result
         syncDesktopIcon(context, program, installed = true)
         // p143 Tranche 1: install success is proven, not assumed.
