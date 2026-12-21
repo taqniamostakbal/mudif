@@ -264,7 +264,7 @@ class GamesFragment : Fragment() {
         progress.setStatus(getString(R.string.store_status_installing))
         progress.setIndeterminate(true)
         val control = ProgramStore.DownloadControl()
-        progress.setOnPauseListener { control.pause() }
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         // Foreground service + WakeLock: the install keeps running
         // when the user leaves the app or the screen turns off.
         InstallService.start(appCtx, getString(R.string.ui_service_install_program, program.name))
@@ -316,7 +316,7 @@ class GamesFragment : Fragment() {
             // Verify step: show the checking stage while it runs.
             uiHandler.post {
                 if (!isAdded) return@post
-                if (!control.paused) {
+                if (!control.cancelled) {
                     progress.setIndeterminate(true)
                     progress.setStatus(getString(R.string.store_status_checking))
                 }
@@ -331,7 +331,7 @@ class GamesFragment : Fragment() {
                 progress.dismiss()
                 InstallService.stop(appCtx)
                 if (!isAdded || _binding == null) return@post
-                if (control.paused) {
+                if (control.cancelled) {
                     // p68: not a failure. The partial file stays, the
                     // next Install resumes it (or the cached copy).
                     states[program.id] = when {
@@ -438,7 +438,7 @@ class GamesFragment : Fragment() {
             requireContext(), getString(R.string.games_setup_title)
         )
         val control = ProgramStore.DownloadControl()
-        progress.setOnPauseListener { control.pause() }
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         progress.setIndeterminate(false)
         progress.setProgress(0)
         progress.setStatus(
@@ -449,7 +449,7 @@ class GamesFragment : Fragment() {
             val results = ArrayList<SetupResult>()
             var done = 0
             for (program in toInstall) {
-                if (control.paused) break
+                if (control.cancelled) break
                 if (states[program.id] == ProgramState.INSTALLED) {
                     results.add(SetupResult(program, true, true, ""))
                 } else {
@@ -517,11 +517,11 @@ class GamesFragment : Fragment() {
                     getString(R.string.games_setup_setup_step), null
                 )
             }
-            val scriptResult = if (control.paused) null
+            val scriptResult = if (control.cancelled) null
                 else ProgramStore.runSetupScript(appCtx, "setup-arcade.sh")
             val scriptOk = scriptResult?.exitCode == 0
             val scriptDetail = when {
-                control.paused -> appCtx.getString(R.string.games_setup_cancelled)
+                control.cancelled -> appCtx.getString(R.string.games_setup_cancelled)
                 scriptOk -> scriptResult!!.output.trim()
                 else -> ProgramStore.lastLines(appCtx, scriptResult!!.output)
             }

@@ -26,6 +26,7 @@ import com.bolm.mudif.engine.DebianSystem
 import com.bolm.mudif.engine.EngineComponents
 import com.bolm.mudif.engine.HudStats
 import com.bolm.mudif.engine.InstallService
+import com.bolm.mudif.engine.InstallState
 import com.bolm.mudif.engine.LegalGameCatalog
 import com.bolm.mudif.engine.PcGameLibrary
 import com.bolm.mudif.engine.PulseAudio
@@ -67,6 +68,11 @@ class UnifiedStoreActivity : FragmentActivity() {
 
     class HostFragment : Fragment()
     private val host = HostFragment()
+
+    override fun onResume() {
+        super.onResume()
+        InstallState.summary(this)?.let { toast(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -785,6 +791,8 @@ class UnifiedStoreActivity : FragmentActivity() {
         val progress = MudifDialog.progress(this, item.name)
         progress.setStatus(getString(R.string.store_status_installing))
         progress.setIndeterminate(true)
+        val control = ProgramStore.DownloadControl()
+        progress.setInstallControls({ control.paused }, { control.pause() }, { control.resume() }, { control.cancel() })
         InstallService.start(
             applicationContext,
             getString(R.string.ui_service_install_program, item.name)
@@ -799,7 +807,8 @@ class UnifiedStoreActivity : FragmentActivity() {
                             progress.setStatus(stage)
                             if (pct != null) progress.setProgress(pct * 10)
                         }
-                    }
+                    },
+                    control = control
                 )
             }.getOrNull()
             val verified = runCatching {

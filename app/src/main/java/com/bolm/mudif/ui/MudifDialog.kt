@@ -203,6 +203,7 @@ object MudifDialog {
         private val status: TextView = view.findViewById(R.id.dialog_status)
         private val bar: ProgressBar = view.findViewById(R.id.dialog_bar)
         private val pauseBtn: MaterialButton = view.findViewById(R.id.dialog_btn_pause)
+        private val cancelBtn: MaterialButton = view.findViewById(R.id.dialog_btn_cancel)
 
         fun setStatus(text: String) {
             status.text = text
@@ -223,6 +224,21 @@ object MudifDialog {
         fun setOnPauseListener(onPause: () -> Unit) {
             pauseBtn.visibility = View.VISIBLE
             pauseBtn.setOnClickListener { onPause() }
+        }
+
+        fun setInstallControls(
+            isPaused: () -> Boolean,
+            onPause: () -> Unit,
+            onResume: () -> Unit,
+            onCancel: () -> Unit
+        ) {
+            pauseBtn.visibility = View.VISIBLE
+            cancelBtn.visibility = View.VISIBLE
+            pauseBtn.setOnClickListener {
+                if (isPaused()) { onResume(); pauseBtn.setText(R.string.download_pause) }
+                else { onPause(); pauseBtn.setText(R.string.download_resume) }
+            }
+            cancelBtn.setOnClickListener { onCancel() }
         }
 
         fun dismiss() {

@@ -747,6 +747,13 @@ object LxqtLook {
                 }
             }
             File(binDir, "mudif-shell.py").setExecutable(true, false)
+            val mudifConfDir = File(rootfs, "root/.config/mudif").apply { mkdirs() }
+            context.assets.open(DL_ASSET).use { input ->
+                File(mudifConfDir, "mudif-dl.sh").outputStream().use { out ->
+                    input.copyTo(out)
+                }
+            }
+            File(mudifConfDir, "mudif-dl.sh").setExecutable(true, false)
             // p212: window rules unconditional too. rc.xml normally
             // arrives via the marker-gated theme zip; an existing
             // rootfs could keep forced-maximize rules forever.

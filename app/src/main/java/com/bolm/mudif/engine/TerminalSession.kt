@@ -99,10 +99,61 @@ object TerminalSession {
         @Volatile
         var cancelled = false
             private set
+        @Volatile var paused = false
+            private set
+        @Volatile private var pausedAt = 0L
+        @Volatile private var pausedTotalMs = 0L
 
-        /** Kill the guest process now; [await] returns with cancelled=true. */
+        private fun rootPid(): Int = try {
+            val f = proc.javaClass.getDeclaredField("pid"); f.isAccessible = true
+            f.getInt(proc)
+        } catch (_: Exception) { -1 }
+
+        private fun treePids(): List<Int> {
+            val root = rootPid(); if (root <= 0) return emptyList()
+            val parents = HashMap<Int, Int>()
+            java.io.File("/proc").listFiles()?.forEach { d ->
+                val pid = d.name.toIntOrNull() ?: return@forEach
+                try {
+                    val stat = java.io.File(d, "stat").readText()
+                    val ppid = stat.substringAfterLast(") ").split(" ").getOrNull(1)?.toIntOrNull()
+                    if (ppid != null) parents[pid] = ppid
+                } catch (_: Exception) {}
+            }
+            val out = ArrayList<Int>(); val queue = ArrayDeque<Int>(); queue.add(root)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst(); out.add(cur)
+                parents.forEach { (pid, ppid) -> if (ppid == cur) queue.add(pid) }
+            }
+            return out
+        }
+
+        private fun signalTree(signal: Int) {
+            // Children first for stop/kill, root last.
+            treePids().asReversed().forEach { pid ->
+                try { android.os.Process.sendSignal(pid, signal) } catch (_: Exception) {}
+            }
+        }
+
+        fun pause() {
+            if (paused || cancelled) return
+            paused = true; pausedAt = System.currentTimeMillis()
+            signalTree(19) // SIGSTOP: apt/dpkg/aria2/flatpak all freeze
+        }
+
+        fun resume() {
+            if (!paused) return
+            pausedTotalMs += System.currentTimeMillis() - pausedAt
+            paused = false
+            signalTree(18) // SIGCONT
+            lastOutputAt.set(System.currentTimeMillis())
+        }
+
+        /** Kill the whole guest process tree; await returns cancelled. */
         fun cancel() {
             cancelled = true
+            if (paused) { paused = false; signalTree(18) }
+            signalTree(15) // SIGTERM children first
             proc.destroyForcibly()
         }
 
@@ -118,8 +169,8 @@ object TerminalSession {
                 if (exited) break
 
                 val now = System.currentTimeMillis()
-                val idleSec = (now - lastOutputAt.get()) / 1000
-                val totalSec = (now - startAt) / 1000
+                val idleSec = if (paused) 0 else (now - lastOutputAt.get()) / 1000
+                val totalSec = (now - startAt - pausedTotalMs - if (paused) now - pausedAt else 0) / 1000
                 if (idleSec >= idleTimeoutSec) {
                     timedOut = true
                     timeoutReason = context.getString(R.string.ui_term_timeout_idle, idleSec)
@@ -134,7 +185,7 @@ object TerminalSession {
             }
 
             if (timedOut) {
-                proc.destroyForcibly()
+                signalTree(15); proc.destroyForcibly()
             }
             drain.join(2000)
 
