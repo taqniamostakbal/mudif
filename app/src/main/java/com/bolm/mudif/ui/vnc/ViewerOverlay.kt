@@ -90,6 +90,7 @@ class ViewerOverlay(private val context: Context) {
     private val desktopShell = DesktopShell(context)
     private var pillBar: View? = null
     private var pillParams: WindowManager.LayoutParams? = null
+    private var waitingView: View? = null
     private var pillVisible = true
     private var ctrlCell: TextView? = null
     private var altCell: TextView? = null
@@ -603,6 +604,53 @@ class ViewerOverlay(private val context: Context) {
         }
     }
 
+    /** Full-screen Mudif waiting card. It covers the viewer from
+     * the first frame until the guest shell writes its ready
+     * marker, so LXQt panel/pcmanfm/wallpaper never flash first. */
+    fun showWaiting() {
+        if (waitingView != null || !canDraw()) return
+        val card = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xFF17122E.toInt())
+            addView(TextView(context).apply {
+                text = "مضيف"
+                textSize = 42f
+                setTextColor(0xFFFFFFFF.toInt())
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(context).apply {
+                text = "كنجهز سطح المكتب…"
+                textSize = 18f
+                setTextColor(0xFFD9D2FF.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(16), 0, dp(24))
+            })
+            addView(android.widget.ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList =
+                    android.content.res.ColorStateList.valueOf(0xFF593BFE.toInt())
+            })
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
+        try {
+            wm.addView(card, params)
+            waitingView = card
+        } catch (_: Exception) { }
+    }
+
+    fun hideWaiting() {
+        try { waitingView?.let { wm.removeView(it) } } catch (_: Exception) { }
+        waitingView = null
+    }
+
     /** Show the floating FAB (and nothing else) over the viewer. */
     fun show() {
         if (shown) return
@@ -722,6 +770,7 @@ class ViewerOverlay(private val context: Context) {
         } catch (_: Exception) { }
         suspended = false
         viewerStarted = false
+        hideWaiting()
         bluetoothHandler.removeCallbacks(bluetoothPoll)
         pillParams = null
         pcKeyboard.hide()
