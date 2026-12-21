@@ -142,8 +142,14 @@ object ViewerPrefs {
             e.putBoolean("reseedMigratedToPan", true)
         }
         putStringIfAbsent("touchMode", "2")              // Simulated touchscreen
-        putStringIfAbsent("displayResolutionMode", "exact")
-        putStringIfAbsent("displayResolutionExact", exactResolution)
+        // Clean boot: desktop geometry is not a user preference.
+        // A stored auto/portrait/adjust value made the viewer open
+        // portrait, then rotate/resize under a live LXQt session:
+        // old desktop, wallpaper only, then the Mudif shell.
+        e.putString("forceOrientation", "landscape")
+        e.putString("displayResolutionMode", "exact")
+        if (migrateExact) e.putString("displayResolutionExact", exactResolution)
+        e.putBoolean("adjustResolution", false)
         // Upscale filter (2026-11-14, p23): the fork default is
         // "nearest" (GL_NEAREST), which makes the 2.0x upscale
         // blocky. "bilinear" maps to GL_LINEAR (LorieView.java:809),

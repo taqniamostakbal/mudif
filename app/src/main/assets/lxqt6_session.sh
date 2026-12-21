@@ -268,6 +268,7 @@ for k,v in [("Wallpaper","/usr/share/backgrounds/mudif-wallpaper-green.png"),("W
     t=re.sub(rf"^{k}=.*$",f"{k}={v}",t,flags=re.M) if re.search(rf"^{k}=",t,re.M) else t.replace("[Desktop]","[Desktop]\n"+k+"="+v,1)
 open(f,"w").write(t)
 PYEOF3
+rm -f /tmp/mudif-shell.ready
 XDG_DESKTOP_DIR=/root/.config/mudif/empty-desktop DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 LXQT_PID=$!
 echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
@@ -314,11 +315,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # Mudif shell replaces LXQt panel; pcmanfm desktop stays ONLY as
 # penguin wallpaper layer (killing it = black background, p192).
 # Its icons are hidden: empty XDG desktop dir + hide keys below.
-( while true; do sleep 3
-    # Never leave no taskbar at all: kill LXQt panel only
-    # while our shell is actually alive.
-    if pgrep -f mudif-shell.py >/dev/null 2>&1; then
-      pkill -x lxqt-panel 2>/dev/null
-    fi
+( while true; do
+    # Mudif shell is the taskbar. Kill LXQt panel as soon as it
+    # appears; the Android waiting card covers this whole phase.
+    pkill -x lxqt-panel 2>/dev/null
+    sleep 0.25
   done ) &
 wait "$LXQT_PID"

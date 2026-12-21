@@ -484,6 +484,11 @@ class Shell:
         self.W, self.H = self.geometry()
         self.build_column()
         self.build_taskbar()
+        try:
+            with open("/tmp/mudif-shell.ready", "w") as f:
+                f.write("ready\n")
+        except OSError:
+            pass
         GLib.timeout_add_seconds(20, self.tick)
         self.tick()
         GLib.timeout_add(1000, self._check_geometry)
@@ -820,7 +825,7 @@ class Shell:
                 (("bluetooth", "bluetooth-active", "bluetooth-symbolic",
                   "bluetooth-active-symbolic"), "بلوتوث", "bluetooth"),
                 (("audio-volume-high", "audio-volume-medium",
-                  "multimedia-volume-control"), "الصوت", "command -v pavucontrol-qt >/dev/null && pavucontrol-qt || command -v pavucontrol >/dev/null && pavucontrol || lxqt-config"),
+                  "multimedia-volume-control"), "الصوت", "mkdir -p /run/user/0 ~/.config/pulse; printf 'autospawn = yes\\n' > ~/.config/pulse/client.conf; XDG_RUNTIME_DIR=/run/user/0 pulseaudio --start 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1 && break; sleep 0.3; done; if XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1; then command -v pavucontrol-qt >/dev/null && XDG_RUNTIME_DIR=/run/user/0 pavucontrol-qt || XDG_RUNTIME_DIR=/run/user/0 pavucontrol; else lxqt-config; fi"),
                 (("battery-full", "battery-good", "battery"), "البطارية", "lxqt-config")):
             pix = None
             for n in names:

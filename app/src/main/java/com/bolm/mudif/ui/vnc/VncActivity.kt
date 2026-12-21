@@ -676,9 +676,9 @@ class VncActivity : MudifActivity() {
      * dialog's positive button and the status screen's viewer button.
      */
     private fun openViewerAndLaunchDesktop() {
+        if (viewerOverlay == null) viewerOverlay = ViewerOverlay(this)
+        viewerOverlay?.showWaiting()
         X11Session.openViewer(this)
-        // Phase 1d: floating icon controls over the viewer.
-        showViewerOverlay()
         // p118: one-time keyboard prompt (the Mudif keyboard is
         // ready; the user enables it once in the system settings
         // and it then appears in the viewer instead of Gboard).
@@ -708,7 +708,21 @@ class VncActivity : MudifActivity() {
             // creates a Handler (MainActivity.java:80) on the
             // calling thread, which has no Looper.
             waitForViewerAttach()
+            // Final geometry must settle before LXQt starts.
+            X11Session.waitForDisplaySize(
+                this, X11Session.viewerResolution(this), 10_000)
             val sent = X11Session.launchDesktop(this, DESKTOP_LXQT)
+            // Reveal only when the Mudif shell itself is ready.
+            val readyFile = java.io.File(filesDir, "tmp/mudif-shell.ready")
+            val readyDeadline = SystemClock.uptimeMillis() + 45_000
+            while (!readyFile.exists() &&
+                SystemClock.uptimeMillis() < readyDeadline) {
+                Thread.sleep(250)
+            }
+            runOnUiThread {
+                viewerOverlay?.hideWaiting()
+                showViewerOverlay()
+            }
             // Real-computer #8: isDesktopRunning already polls twice
             // (up to 20 s each with a 3 s gap), no extra sleep here.
             val running = X11Session.isDesktopRunning(this, DESKTOP_LXQT, true)
@@ -1073,16 +1087,12 @@ class VncActivity : MudifActivity() {
             // DEFERS and launchDesktop starts it after the viewer
             // attaches, so a false here never leaves the user
             // with no desktop at all.
-            val directOk = if (desktopOk) {
-                val wasAlive = DirectDesktop.isDirectDesktopAlive(this)
-                if (lookOk && !lookWasApplied && wasAlive) {
-                    DirectDesktop.restartDirectDesktop(this)
-                } else {
-                    DirectDesktop.ensureDirectDesktop(this)
-                }
-            } else {
-                false
-            }
+            // Clean boot gate: never start LXQt before the viewer
+            // is attached at final landscape size. Starting here
+            // produced the owner's sequence: old LXQt desktop,
+            // wallpaper only after resize/panel kill, then shell.
+            // launchDesktop after attach is the single start point.
+            val directOk = false
             MudifLog.d("VncActivity", "direct desktop :6 ok=$directOk (lookOk=$lookOk lookWasApplied=$lookWasApplied)")
 
             // P16 XKB GUARD: if the desktop install did not complete,
@@ -1350,6 +1360,11 @@ class VncActivity : MudifActivity() {
         // directly; anything else falls through to the full
         // start, which cold-starts the desktop.
         if (!X11Session.isDesktopSessionAlive(this)) return false
+        if (!java.io.File(filesDir, "tmp/mudif-shell.ready").exists()) {
+            MudifLog.d("VncActivity", "fast reattach: shell not ready, clean boot gate")
+            runOnUiThread { openViewerAndLaunchDesktop() }
+            return true
+        }
         MudifLog.d("VncActivity", "fast reattach: session healthy, opening viewer directly")
         // p79 R1: the brain servers are NOT started here anymore.
         // They start on the first assistant turn only
