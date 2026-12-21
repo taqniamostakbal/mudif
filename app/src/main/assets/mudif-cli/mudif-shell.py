@@ -535,9 +535,15 @@ class Shell:
             if self.column is not None:
                 self.column.resize(92, self.H - 52)
                 self.column.move(self.W - 96, 0)
+                self._paint_backdrop(
+                    self.column, self.W - 96, 0, wallpaper_only=True,
+                    width=92, height=self.H - 52)
             if self.bar is not None:
                 self.bar.resize(self.W, 48)
                 self.bar.move(0, self.H - 48)
+                self._paint_backdrop(
+                    self.bar, 0, self.H - 48, wallpaper_only=True,
+                    overlay_alpha=0.72, width=self.W, height=48)
         self.tick()
         return True
     def window(self, dock=False):
@@ -606,8 +612,65 @@ class Shell:
         except Exception as exc:
             shell_log("root capture failed: %r" % (exc,))
             self._root_capture = None
-    def _paint_backdrop(self, win, x, y, wallpaper_only=False, overlay_alpha=0.0):
+    def _backdrop_crop(self, x, y, width, height, overlay_alpha=0.0):
+        # Exact wallpaper crop as a pixbuf, no cairo needed.
+        # p247 CSS fallback made column/taskbar pure white when
+        # python3-gi-cairo was missing; owner rejected that:
+        # the real wallpaper must show under both docks.
+        pb = self._backdrop_pixbuf()
+        if pb is None:
+            return None
+        x = max(0, min(int(x), self.W - 1))
+        y = max(0, min(int(y), self.H - 1))
+        width = max(1, min(int(width), self.W - x))
+        height = max(1, min(int(height), self.H - y))
+        crop = pb.new_subpixbuf(x, y, width, height)
+        if overlay_alpha:
+            glass = GdkPixbuf.Pixbuf.new(
+                GdkPixbuf.Colorspace.RGB, False, 8, width, height)
+            glass.fill(0xffffffff)
+            crop.composite(
+                glass, 0, 0, width, height, 0, 0, 1.0, 1.0,
+                GdkPixbuf.InterpType.NEAREST,
+                int(255 * (1.0 - overlay_alpha)))
+            return glass
+        return crop.copy()
+    def _paint_backdrop(self, win, x, y, wallpaper_only=False,
+                        overlay_alpha=0.0, width=None, height=None):
         if not CAIRO_DRAW_OK:
+            # No cairo converter: put the exact wallpaper crop
+            # in a Gtk.Overlay behind the dock content. This is
+            # the same pixels pcmanfm stretches on the desktop,
+            # so column/taskbar show wallpaper, never white
+            # and never black.
+            if width is None or height is None:
+                return
+            crop = self._backdrop_crop(x, y, width, height,
+                                       overlay_alpha)
+            if crop is None:
+                shell_log("wallpaper backdrop unavailable")
+                return
+            image = getattr(win, "_mudif_backdrop_image", None)
+            if image is not None:
+                image.set_from_pixbuf(crop)
+                image.set_size_request(width, height)
+                win.queue_draw()
+                return
+            child = win.get_child()
+            if child is None:
+                return
+            win.remove(child)
+            overlay = Gtk.Overlay()
+            image = Gtk.Image.new_from_pixbuf(crop)
+            image.set_size_request(width, height)
+            image.set_halign(Gtk.Align.FILL)
+            image.set_valign(Gtk.Align.FILL)
+            overlay.add(image)
+            child.set_hexpand(True)
+            child.set_vexpand(True)
+            overlay.add_overlay(child)
+            win._mudif_backdrop_image = image
+            win.add(overlay)
             return
         # Draw the exact wallpaper crop with Cairo instead of Gtk
         # CSS background-position: CSS crop left black triangles
@@ -652,7 +715,8 @@ class Shell:
             box.pack_start(cell(a, 34, on_click=self.close_start), False, False, 0)
         col.add(box)
         self._paint_backdrop(col, self.W - 96, 0,
-                             wallpaper_only=True)
+                             wallpaper_only=True,
+                             width=92, height=self.H - 52)
         col.set_gravity(Gdk.Gravity.STATIC)
         col.set_resizable(False)
         col.set_size_request(92, self.H - 52)
@@ -825,7 +889,8 @@ class Shell:
         # this draw handler the taskbar was pure black (owner
         # photo 2026-12-20). Paint wallpaper + light glass.
         self._paint_backdrop(bar, 0, self.H - 48,
-                             wallpaper_only=True, overlay_alpha=0.72)
+                             wallpaper_only=True, overlay_alpha=0.72,
+                             width=self.W, height=48)
         bar.set_gravity(Gdk.Gravity.STATIC)
         bar.set_resizable(False)
         bar.set_size_request(self.W, 48)
