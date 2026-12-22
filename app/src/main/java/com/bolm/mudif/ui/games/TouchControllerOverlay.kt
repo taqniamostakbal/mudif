@@ -45,7 +45,7 @@ import kotlin.math.min
  *
  * Input truth: held keys + mouse through XKeyInjector XTEST.
  * Keyboard+mouse emulation, not a virtual /dev/uinput gamepad
- * (no root); mapping is the GTA-style keyboard layout.
+ * (no root); mapping is the driving-style keyboard layout.
  */
 class TouchControllerOverlay(
     private val context: Context,

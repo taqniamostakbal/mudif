@@ -542,6 +542,72 @@ object LxqtLook {
     private const val PROGRAMS_TSV_ASSET = "mudif-cli/programs.tsv"
     private const val ABOUT_SHIM_ASSET = "mudif-cli/lxqt-about"
     private const val PCMANFM_WRAPPER_ASSET = "mudif-cli/pcmanfm-qt"
+    private const val EXPLORER_ASSET = "mudif-cli/mudif-explorer.py"
+    private const val SHELL_ASSET = "mudif-cli/mudif-shell.py"
+    private const val TERMINAL_ASSET = "mudif-cli/mudif-terminal.py"
+    private const val WIN_ICON_INDEX_THEME = """[Icon Theme]
+Name=mudif
+Comment=Mudif icon theme (We10X Windows icons GPL-3.0, inherits WhiteSur-light, bloom-dark)
+Inherits=WhiteSur-light,bloom-dark
+Directories=apps/scalable,places/scalable,mimetypes/scalable,actions/scalable,devices/scalable,status/scalable,apps/64x64,apps/80x80,places/48x48
+
+[apps/scalable]
+Size=48
+Context=Applications
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[places/scalable]
+Size=48
+Context=Places
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[mimetypes/scalable]
+Size=48
+Context=MimeTypes
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[actions/scalable]
+Size=48
+Context=Actions
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[devices/scalable]
+Size=48
+Context=Devices
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[status/scalable]
+Size=48
+Context=Status
+Type=Scalable
+MinSize=16
+MaxSize=512
+
+[apps/64x64]
+Size=64
+Context=Applications
+Type=Fixed
+
+[apps/80x80]
+Size=80
+Context=Applications
+Type=Fixed
+
+[places/48x48]
+Size=48
+Context=Places
+Type=Fixed
+"""
     // p123: the look .debs ship for BOTH arches and the install picks
     // this device's arch (same guestArch() pattern as the VNC .deb
     // sets). Before p123 only the amd64 files existed, so dpkg -i
@@ -730,23 +796,13 @@ object LxqtLook {
      * thread. Returns true only when the theme packages are present
      * AND every file is written.
      */
-    /** p206: stage the guest shell + its start icon UNCONDITIONALLY.
-     *  Owner phone p205: only pill/edge/wallpaper/mouse, shell absent.
-     *  Shell staging sat inside the marker-gated look, after prereq
-     *  early-returns (startlxqt/bloom-dark) and before dpkg steps
-     *  that fail on his rootfs, so an existing phone could keep an
-     *  old/missing shell while the session script killed the panel.
-     *  Best-effort, never blocks the start. */
+    /** Old LXQt system, improved only: repair missing core files
+     *  unconditionally, without a custom shell or layer and
+     *  without overwriting user choices. Best-effort. */
     fun stageShell(context: Context) {
         try {
             val rootfs = DebianSystem.debianRootfsDir(context)
             val binDir = File(rootfs, "usr/local/bin").apply { mkdirs() }
-            context.assets.open("mudif-cli/mudif-shell.py").use { input ->
-                File(binDir, "mudif-shell.py").outputStream().use { out ->
-                    input.copyTo(out)
-                }
-            }
-            File(binDir, "mudif-shell.py").setExecutable(true, false)
             val mudifConfDir = File(rootfs, "root/.config/mudif").apply { mkdirs() }
             context.assets.open(DL_ASSET).use { input ->
                 File(mudifConfDir, "mudif-dl.sh").outputStream().use { out ->
@@ -754,19 +810,249 @@ object LxqtLook {
                 }
             }
             File(mudifConfDir, "mudif-dl.sh").setExecutable(true, false)
-            // p212: window rules unconditional too. rc.xml normally
-            // arrives via the marker-gated theme zip; an existing
-            // rootfs could keep forced-maximize rules forever.
+            // Explorer restored exactly as the approved This PC
+            // picture (owner 2026-12-21), staged unconditionally
+            // so an existing rootfs cannot miss it (marker trap).
+            // The pcmanfm-qt wrapper beside it keeps the old
+            // desktop (icons/wallpaper) on real pcmanfm-qt and
+            // opens Explorer for windowed Files, so the red
+            // Root Instance bar never appears. No layer.
+            for ((asset, name) in listOf(
+                EXPLORER_ASSET to "mudif-explorer",
+                SHELL_ASSET to "mudif-shell",
+                TERMINAL_ASSET to "mudif-terminal",
+                PCMANFM_WRAPPER_ASSET to "pcmanfm-qt",
+            )) {
+                context.assets.open(asset).use { input ->
+                    File(binDir, name).outputStream().use { out ->
+                        input.copyTo(out)
+                    }
+                }
+                File(binDir, name).setExecutable(true, false)
+            }
+            // Old system, improved only: seed window rules when
+            // absent, never overwrite the user's rc.xml each boot.
             val rc = File(rootfs, "root/.config/openbox/rc.xml")
-            rc.parentFile?.mkdirs()
-            context.assets.open("mudif-openbox/rc.xml").use { input ->
-                rc.outputStream().use { out -> input.copyTo(out) }
+            if (!rc.isFile) {
+                rc.parentFile?.mkdirs()
+                context.assets.open("mudif-openbox/rc.xml").use { input ->
+                    rc.outputStream().use { out -> input.copyTo(out) }
+                }
             }
-            val icon = File(rootfs, "usr/share/icons/mudif-sample/mudif-app.png")
-            icon.parentFile?.mkdirs()
-            context.assets.open("mudif-icons/mudif-app.png").use { input ->
-                icon.outputStream().use { out -> input.copyTo(out) }
+            // p255: stage EVERY sample icon unconditionally.
+            // Only mudif-app was staged here; files/browser/
+            // terminal/settings/launcher were marker-gated in
+            // ensureLxqtLook, so an existing rootfs could miss
+            // them while lxqt6_session.sh pointed desktop
+            // launchers at the absent PNGs: blank icons on the
+            // Windows desktop (owner photo 2026-12-21).
+            // Only Mudif's own app icon (taskbar start button).
+            // Program icons stay the programs' own (owner
+            // 2026-12-21: no composed icons).
+            for (dest in listOf(
+                "usr/share/icons/mudif-sample/mudif-app.png",
+                "usr/share/icons/hicolor/192x192/apps/mudif.png",
+                "usr/share/pixmaps/mudif.png",
+            )) {
+                val icon = File(rootfs, dest)
+                icon.parentFile?.mkdirs()
+                context.assets.open("mudif-icons/mudif-app.png").use { input ->
+                    icon.outputStream().use { out -> input.copyTo(out) }
+                }
             }
+            // p256: wallpapers unconditional too. Same trap as the
+            // icons: lxqt6_session.sh points pcmanfm Wallpaper= at
+            // mudif-wallpaper-green.png every boot, but the PNG was
+            // staged only inside marker-gated ensureLxqtLook. An
+            // existing rootfs missing it paints pcmanfm BgColor
+            // #000000: full black desktop, taskbar alive (owner
+            // photo 2026-12-21 evening).
+            for (asset in listOf(WALLPAPER_GREEN_ASSET, WALLPAPER_PREMIUM_ASSET)) {
+                val wp = File(rootfs, "usr/share/backgrounds/$asset")
+                wp.parentFile?.mkdirs()
+                context.assets.open(asset).use { input ->
+                    wp.outputStream().use { out -> input.copyTo(out) }
+                }
+            }
+            // p257: core desktop launchers unconditional too.
+            // They were written only inside marker-gated
+            // ensureLxqtLook, so an existing rootfs could boot
+            // to wallpaper with almost no desktop icons (owner
+            // on p256 proof: "nothing but the wallpaper").
+            // Copy only launchers whose real application file
+            // exists in the guest; never invent a program.
+            val desktopDir = File(rootfs, "root/Desktop").apply { mkdirs() }
+            for (app in listOf(
+                "pcmanfm-qt", "firefox-esr", "qterminal",
+                "lxqt-config", "libreoffice-startcenter",
+            )) {
+                val src = File(rootfs, "usr/share/applications/$app.desktop")
+                val dest = File(desktopDir, "$app.desktop")
+                if (!src.isFile || dest.isFile) continue
+                // Program's own Icon= stays; Arabic label added
+                // (sample B desktop: الملفات/المتصفح/الطرفية...).
+                val ar = mapOf(
+                    "pcmanfm-qt" to "الملفات", "firefox-esr" to "المتصفح",
+                    "qterminal" to "الطرفية", "lxqt-config" to "الإعدادات",
+                    "libreoffice-startcenter" to "المستندات",
+                )[app]
+                var text = src.readText()
+                if (ar != null && !text.contains("Name[ar]=")) {
+                    text = text.replaceFirst("[Desktop Entry]",
+                        "[Desktop Entry]\nName[ar]=$ar")
+                }
+                writeGuestDesktopFile(dest, text)
+            }
+            val launcher = File(desktopDir, "mudif-launcher.desktop")
+            if (!launcher.isFile) {
+                writeGuestDesktopFile(launcher, MUDIF_LAUNCHER_DESKTOP)
+            }
+            // p273: Cairo + icon theme unconditional too. Same
+            // marker trap: the TTF, fontconfig and theme zip were
+            // staged only inside marker-gated ensureLxqtLook, so an
+            // existing rootfs with the marker applied could miss
+            // them while every config named Cairo/mudif: fallback
+            // font everywhere and blank program icons (owner
+            // 2026-12-21: "خط كايرو ما تطبقش، الأيقونات ما بايناش").
+            val cairoDir = File(rootfs, "usr/share/fonts/truetype/cairo")
+                .apply { mkdirs() }
+            context.assets.open(CAIRO_TTF_ASSET).use { input ->
+                File(cairoDir, "Cairo[slnt,wght].ttf").outputStream()
+                    .use { out -> input.copyTo(out) }
+            }
+            context.assets.open(CAIRO_OFL_ASSET).use { input ->
+                File(cairoDir, "OFL.txt").outputStream()
+                    .use { out -> input.copyTo(out) }
+            }
+            File(rootfs, "etc/fonts").apply { mkdirs() }
+                .let { File(it, "local.conf").writeText(LOCAL_CONF) }
+            if (!File(rootfs, "usr/share/icons/mudif/index.theme").isFile) {
+                extractZipAsset(context, THEME_ZIP_ASSET, rootfs)
+            }
+            // p280: ready We10X Windows icons (owner chose
+            // yeyushengfan258/We10X-icon-theme, GPL-3.0; SVG
+            // only, sanitized, no installer scripts), staged
+            // unconditionally into the mudif theme.
+            val winIcons = mapOf(
+                "application-x-executable" to "mimetypes",
+                "applications-internet" to "apps",
+                "audio-volume-high" to "status",
+                "audio-volume-low" to "status",
+                "audio-volume-medium" to "status",
+                "audio-volume-muted" to "status",
+                "audio-x-generic" to "mimetypes",
+                "battery-full" to "status",
+                "bluetooth" to "apps",
+                "calendar" to "apps",
+                "clock" to "apps",
+                "computer" to "devices",
+                "document-new" to "actions",
+                "document-open" to "actions",
+                "document-open-recent" to "apps",
+                "document-print" to "actions",
+                "document-properties" to "actions",
+                "document-send" to "actions",
+                "drive-harddisk" to "devices",
+                "drive-removable-media" to "devices",
+                "edit-clear" to "actions",
+                "edit-copy" to "actions",
+                "edit-cut" to "actions",
+                "edit-delete" to "actions",
+                "edit-paste" to "actions",
+                "edit-rename" to "actions",
+                "edit-select-all" to "actions",
+                "edit-undo" to "actions",
+                "file-manager" to "apps",
+                "system-file-manager" to "apps",
+                "firefox-esr" to "apps",
+                "folder" to "places",
+                "folder-documents" to "places",
+                "folder-download" to "places",
+                "folder-music" to "places",
+                "folder-new" to "actions",
+                "folder-open" to "places",
+                "folder-pictures" to "places",
+                "folder-remote" to "places",
+                "folder-videos" to "places",
+                "go-jump" to "actions",
+                "go-next" to "actions",
+                "go-previous" to "actions",
+                "go-up" to "actions",
+                "image-x-generic" to "mimetypes",
+                "list-remove" to "actions",
+                "network-wired" to "devices",
+                "network-wireless" to "devices",
+                "network-workgroup" to "apps",
+                "package-x-generic" to "mimetypes",
+                "preferences-system" to "apps",
+                "starred" to "places",
+                "system-run" to "actions",
+                "system-search" to "apps",
+                "text-x-generic" to "mimetypes",
+                "user-desktop" to "places",
+                "user-home" to "places",
+                "user-trash" to "places",
+                "utilities-terminal" to "apps",
+                "video-x-generic" to "mimetypes",
+                "view-app-grid" to "apps",
+                "view-grid" to "actions",
+                "view-hidden" to "actions",
+                "view-list" to "actions",
+                "view-sort-ascending" to "actions",
+                "weather-clear" to "status",
+                "window-new" to "actions",
+            )
+            for ((name, ctx) in winIcons) {
+                val dest = File(rootfs,
+                    "usr/share/icons/mudif/$ctx/scalable/$name.svg")
+                dest.parentFile?.mkdirs()
+                context.assets.open("mudif-icons/winstyle/$name.svg")
+                    .use { input ->
+                        dest.outputStream().use { out -> input.copyTo(out) }
+                    }
+            }
+            File(rootfs, "usr/share/icons/mudif/index.theme")
+                .writeText(WIN_ICON_INDEX_THEME)
+            // Assert only the font/icon keys, preserving every
+            // other user setting in each file.
+            fun assertKey(file: File, section: String, key: String, value: String) {
+                file.parentFile?.mkdirs()
+                val lines = if (file.isFile) file.readText().lines() else emptyList()
+                val out = StringBuilder()
+                var inSection = false
+                var sectionSeen = false
+                var keySeen = false
+                for (line in lines) {
+                    val t = line.trim()
+                    if (t.startsWith("[") && t.endsWith("]")) {
+                        if (inSection && !keySeen) {
+                            out.append("$key=$value\n"); keySeen = true
+                        }
+                        inSection = t == "[$section]"
+                        if (inSection) sectionSeen = true
+                        out.append(line).append("\n"); continue
+                    }
+                    if (inSection && t.startsWith("$key=")) {
+                        out.append("$key=$value\n"); keySeen = true; continue
+                    }
+                    out.append(line).append("\n")
+                }
+                if (inSection && !keySeen) out.append("$key=$value\n")
+                if (!sectionSeen) out.append("[$section]\n$key=$value\n")
+                file.writeText(out.toString().trimEnd() + "\n")
+            }
+            val scale = DesktopScaleCalculator.compute(context)
+            assertKey(File(rootfs, "root/.config/lxqt/lxqt.conf"),
+                "General", "font", "Cairo,${scale.fontPt}")
+            assertKey(File(rootfs, "root/.config/lxqt/lxqt.conf"),
+                "General", "icon_theme", "mudif")
+            assertKey(File(rootfs, "root/.config/gtk-3.0/settings.ini"),
+                "Settings", "gtk-font-name", "Cairo ${scale.fontPt}")
+            assertKey(File(rootfs, "root/.config/gtk-3.0/settings.ini"),
+                "Settings", "gtk-icon-theme-name", "mudif")
+            assertKey(
+                File(rootfs, "root/.config/pcmanfm-qt/lxqt/settings.conf"),
+                "Desktop", "Font", "\"Cairo,${scale.fontPt},-1,5,50,0,0,0,0,0\"")
         } catch (e: Exception) {
             MudifLog.d(TAG, "stageShell failed: ${e.message}")
         }
@@ -888,7 +1174,9 @@ object LxqtLook {
                     input.copyTo(out)
                 }
             }
-            for (icon in listOf("files","browser","terminal","settings","store","music","photos","documents","launcher","shared","mudif-app")) {
+            // Only Mudif's own app icon; program icons are the
+            // programs' own (owner 2026-12-21).
+            for (icon in listOf("mudif-app")) {
                 context.assets.open("mudif-icons/$icon.png").use { input ->
                     File(rootfs, "usr/share/icons/mudif-sample/$icon.png").apply { parentFile?.mkdirs() }
                         .outputStream().use { out -> input.copyTo(out) }
@@ -1014,12 +1302,6 @@ object LxqtLook {
             File(binDir, "mudif-about").setExecutable(true, false)
             // p201: guest shell (inside the system, not Android
             // overlay: cursor and clicks in the same X11 layer).
-            context.assets.open("mudif-cli/mudif-shell.py").use { input ->
-                File(binDir, "mudif-shell.py").outputStream().use { out ->
-                    input.copyTo(out)
-                }
-            }
-            File(binDir, "mudif-shell.py").setExecutable(true, false)
             // p91 - the wallpaper rotator: alternates between the
             // two new wallpapers on every desktop start and every
             // 30 minutes while the desktop runs (state in
@@ -1309,9 +1591,25 @@ object LxqtLook {
             // p187: one right column, sample order, small labels.
             val itemsDir = File(rootfs, "root/.config/pcmanfm-qt/lxqt")
             itemsDir.mkdirs()
-            val order = listOf("pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-launcher.desktop","ai.storyteller.craft-anything.desktop","galculator.desktop")
-            val x = (scale.guestWidth - 92).coerceAtLeast(0)
-            File(itemsDir, "desktop-items-0.conf").writeText(order.mapIndexed { i, n -> "[$n]\npos=@Point($x ${8 + i * 62})\n" }.joinToString("\n"))
+            // Seed positions ONLY when none exist. The owner
+            // places desktop programs himself; pcmanfm-qt saves
+            // his positions in this file and they must survive
+            // every return (owner 2026-12-21). Never overwrite.
+            val itemsFile = File(itemsDir, "desktop-items-0.conf")
+            if (!itemsFile.exists()) {
+                val order = listOf("pcmanfm-qt.desktop","mudif-shared.desktop","firefox-esr.desktop","mudif-launcher.desktop","ai.storyteller.craft-anything.desktop","galculator.desktop")
+                // Regular Windows grid, columns from the physical
+                // left (pcmanfm RTL mirrors x: guestWidth-120 is
+                // the left edge), 96x92 cells, rows above the
+                // taskbar. Same grid lxqt6_session.sh seeds with;
+                // the session adds the Recycle Bin bottom-right.
+                val rows = maxOf(1, (scale.guestHeight - 64) / 84)
+                itemsFile.writeText(order.mapIndexed { i, n ->
+                    val col = i / rows; val row = i % rows
+                    val x = (scale.guestWidth - 120 - col * 96).coerceAtLeast(8)
+                    "[$n]\npos=@Point($x ${8 + row * 84})\n"
+                }.joinToString("\n"))
+            }
             val qterminalIni = File(rootfs, "root/.config/qterminal.org/qterminal.ini")
             qterminalIni.parentFile?.mkdirs()
             val existingIni = if (qterminalIni.exists()) qterminalIni.readText() else null

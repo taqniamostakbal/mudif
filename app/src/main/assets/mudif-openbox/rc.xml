@@ -173,7 +173,7 @@
   <top>0</top>
   <bottom>48</bottom>
   <left>0</left>
-  <right>96</right>
+  <right>0</right>
 </margins>
 
 <dock>
@@ -594,10 +594,12 @@
       <action name="Focus"/>
       <action name="Raise"/>
     </mousebind>
-    <mousebind button="Right" action="Press">
-      <action name="Focus"/>
-      <action name="Raise"/>
-    </mousebind>
+    <!-- No Right binding here on purpose (p284): openbox
+         passive-grabs button 3 on the pcmanfm desktop window
+         for this bind, which made the shell's own passive
+         grab fail with BadAccess while pcmanfm still received
+         the press and showed its native menu. The shell grab
+         in mudif-shell.py DesktopMenu is the route. -->
   </context>
 
   <context name="Root">

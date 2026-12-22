@@ -1,0 +1,4 @@
+Windows-style icons in winstyle/ are from We10X-icon-theme
+by yeyushengfan258 (https://github.com/yeyushengfan258/We10X-icon-theme),
+licensed GPL-3.0 (see We10X-COPYING.txt). Copied SVG only,
+sanitized (no scripts/external refs), no installer scripts.

@@ -4,8 +4,11 @@
 The Android overlay shell sat above the X11 surface: the mouse
 cursor rendered under it and clicks went to the desktop behind,
 so nothing was clickable with the mouse, and portrait broke.
-This shell is a real guest X11 program: cursor, icons, taskbar
-and start menu live in the same layer, clicks are real.
+This shell is ONLY the bottom taskbar + start/search/calendar
+cards (owner order 2026-12-21: Windows desktop, NO layers).
+Desktop icons are pcmanfm-qt's own, drawn on the wallpaper
+itself. No icon column window, no wallpaper crop, no root
+capture, no transparency/compositor anywhere in this shell.
 
 Gtk3 via PyGObject: the guest rootfs has python3-gi + Gtk-3.0
 typelib but NO PyQt6 (p202 death log: ModuleNotFoundError:
@@ -15,22 +18,19 @@ Real installed programs only: parsed from
 /usr/share/applications/*.desktop (NoDisplay skipped), real
 icons via the icon theme / Icon path, launched by their Exec.
 """
-import os, re, subprocess, sys, glob, datetime, fcntl
+import os, re, subprocess, sys, glob, datetime, fcntl, json, shlex, shutil, urllib.parse
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, GdkPixbuf
-import cairo
 try:
-    import gi._gi_cairo  # noqa: F401  (python3-gi-cairo)
-    CAIRO_DRAW_OK = True
+    # Without this import Gdk.Window has no get_xid (rig log
+    # 2026-12-21: strut failed twice, never set). Importing
+    # GdkX11 registers X11Window so get_window() returns it.
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11  # noqa: F401
 except Exception:
-    # python3-cairo alone does NOT register the cairo.Context
-    # foreign converter: every Gtk draw handler then dies with
-    # TypeError and app_paintable windows stay pure black
-    # (rig p246 column/taskbar/start corners). Session script
-    # installs python3-gi-cairo; until then CSS must paint.
-    CAIRO_DRAW_OK = False
+    pass
 try:
     gi.require_version("Wnck", "3.0")
     from gi.repository import Wnck
@@ -38,16 +38,20 @@ except Exception:
     Wnck = None
 
 PURPLE = "#593BFE"
-PREFER = ["firefox-esr", "firefox", "chromium", "libreoffice-writer",
-          "vlc", "pcmanfm-qt", "qterminal",
-          "galculator", "org.kde.okular", "okular", "geany",
-          "ai.storyteller.craft-anything", "lxqt-config"]
 
-# Settings applets, session actions and chooser stubs are real
-# .desktop files but they are not programs for the column/start
-# grid (owner p205: grid showed Default Apps / Color Profiles /
-# Alternatives truncated in English). They stay reachable via
-# search (lxqt-runner) and the main Settings entry.
+
+def ltr(text):
+    return "\u2066" + str(text) + "\u2069"
+
+
+PREFER = [
+    'pcmanfm-qt', 'firefox-esr', 'firefox',
+    'chromium', 'qterminal', 'lxqt-config',
+    'libreoffice-writer', 'lximage-qt', 'galculator',
+    'vlc', 'org.kde.okular', 'okular',
+    'geany', 'ai.storyteller.craft-anything',
+]
+
 HIDE_IDS = {
     "libreoffice-startcenter", "libreoffice-xsltfilter",
     "lxqt-hibernate", "lxqt-leave", "lxqt-lockscreen", "lxqt-logout",
@@ -59,9 +63,11 @@ HIDE_IDS = {
     "xfce4-terminal-emulator", "pcmanfm-qt-desktop-pref",
     "thunar-bulk-rename", "gcr-prompter", "gcr-viewer",
 }
+
 HIDE_PREFIXES = ("lxqt-config-", "okularApplication_",
                  "org.kde.kded", "org.kde.kiod", "org.kde.kwallet",
                  "org.freedesktop.impl.portal")
+
 
 def hidden(app_id):
     if app_id in HIDE_IDS or app_id.startswith(HIDE_PREFIXES):
@@ -74,9 +80,7 @@ def hidden(app_id):
         return True
     return False
 
-# Arabic labels (owner order): .desktop Name[ar] wins when present,
-# otherwise this map by desktop id, so the column/start grid never
-# show truncated English for the programs he actually has.
+
 AR_NAMES = {
     "firefox-esr": "فايرفوكس", "firefox": "فايرفوكس",
     "chromium": "كروميوم", "chromium-browser": "كروميوم",
@@ -115,16 +119,31 @@ AR_NAMES = {
     "kvantummanager": "المظاهر", "lxqt-config": "الإعدادات",
 }
 
+
 CSS = b"""
 * { font-family: Cairo, sans-serif; }
-window { background: #F4F2FF; background-image: none; }
+label { padding-top: 2px; padding-bottom: 2px; }
+button label { padding-top: 2px; padding-bottom: 3px; }
+tooltip { background: #FFFFFF; background-image: none; color: #1E1B3A;
+  border: 1px solid #E5E5E5; border-radius: 8px; box-shadow: none; }
+tooltip label { color: #1E1B3A; font-size: 11px; }
+window { background: #FFFFFF; background-image: none; }
 .col-label { color: white; font-size: 11px; font-weight: bold;
   text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
-.bar { background: rgba(255,255,255,0.97);
-  border-top: 1px solid #E2E0F5; }
+.bar { background: #FFFFFF; border-top: 2px solid #593BFE; }
+.bar label { color: #1B1B1B; }
+.bar button.search { background: #F3F3F3; background-image: none; color: #475569;
+  border: 1px solid #E5E5E5; border-radius: 999px; padding: 3px 16px;
+  box-shadow: none; min-height: 30px; }
+.bar button.search:hover { background: #EDE9FF; border-color: #C9C2FF; }
+.bar button.search:active { background: #E7E3FF; }
+.bar button.search label { color: #475569; font-size: 12px; }
+.cell.tile0,.cell.tile1,.cell.tile2,.cell.tile3,.cell.tile4,.cell.tile5{background:#FFFFFF;border:1px solid #E5E5E5;border-radius:12px}
+.tile0 label,.tile1 label,.tile2 label,.tile3 label,.tile4 label,.tile5 label{color:#1B1B1B}
+.quick-on{background:#593BFE;color:white;border-radius:12px}.quick-off{background:#FFFFFF;color:#1B1B1B;border:1px solid #E5E5E5;border-radius:12px}
 .bar button { background: transparent; border: none; box-shadow: none;
   padding: 2px; }
-.bar button:hover { background: rgba(89,59,254,0.10); }
+.bar button:hover { background: rgba(0,0,0,0.06); }
 .bar button:active { background: rgba(89,59,254,0.28);
   border-radius: 10px; }
 .bar button:focus { outline: none; box-shadow: none; }
@@ -132,10 +151,19 @@ window { background: #F4F2FF; background-image: none; }
   background: rgba(89,59,254,0.12); border-radius: 10px; }
 .bar button.running-active { border-bottom: 3px solid #593BFE;
   background: rgba(89,59,254,0.24); border-radius: 10px; }
-.search { background-image: none; box-shadow: none; background: #F1F0FA; border: 1px solid #E2E0F5;
-  border-radius: 14px; color: #475569; padding: 4px 14px; }
+.search { background-image: none; box-shadow: none; background: #F3F3F3; border: 1px solid #E5E5E5;
+  border-radius: 999px; color: #475569; padding: 4px 16px; min-height: 30px; }
+.search:hover { background: #EDE9FF; border-color: #C9C2FF; }
 .panel { background: #FFFFFF; background-image: none; box-shadow: none;
-  border: 1px solid #E2E0F5; border-radius: 18px; }
+  border: 2px solid #E7E3FF; border-radius: 18px; }
+.mudif-card { background: #F6F4FF; border: 1px solid #E7E3FF; border-radius: 16px; padding: 10px 12px; }
+.mudif-btn { background: #593BFE; color: white; border: none; border-radius: 14px; padding: 8px 14px; font-weight: bold; box-shadow: none; }
+.mudif-btn:active { background: #7B2FF7; }
+.mudif-soft { background: #F6F4FF; color: #1E1B3A; border: 1px solid #E7E3FF; border-radius: 14px; padding: 8px 12px; box-shadow: none; }
+.mudif-soft:active { background: #593BFE; color: white; }
+scale trough { min-height: 8px; border-radius: 4px; background: #E7E3FF; }
+scale highlight { min-height: 8px; border-radius: 4px; background: #593BFE; }
+scale slider { min-width: 22px; min-height: 22px; border-radius: 999px; background: #593BFE; border: 3px solid white; box-shadow: none; }
 .start-btn { background: transparent; background-image: none; border: none;
   box-shadow: none; border-radius: 999px; padding: 0;
   min-width: 40px; min-height: 40px; }
@@ -148,18 +176,22 @@ window { background: #F4F2FF; background-image: none; }
 .title { color: #1E1B3A; font-size: 14px; font-weight: bold; }
 .clock { font-size: 11px; color: #1E1B3A; }
 .lang { font-size: 12px; color: #1E1B3A; }
-.search-entry { background-image: none; box-shadow: none; background: #F1F0FA; border: 2px solid #593BFE;
+.search-entry { background-image: none; box-shadow: none; background: #F3F3F3; border: 2px solid #593BFE;
   border-radius: 16px; color: #1E1B3A; padding: 8px 14px;
   font-size: 14px; }
 .search-entry placeholder { color: #64748B; opacity: 1; }
 .search-row { background: transparent; border: none; box-shadow: none;
-  padding: 6px 10px; border-radius: 12px; }
+  padding: 6px 10px; border-radius: 16px; }
 .search-row:hover, .search-row:focus { background: rgba(89,59,254,0.12); }
+.filter-chip { background: #F6F4FF; color: #1E1B3A; border: 1px solid #E7E3FF;
+  border-radius: 999px; padding: 4px 14px; box-shadow: none; font-weight: bold; }
+.filter-on { background: #593BFE; color: white; border: 1px solid #593BFE;
+  border-radius: 999px; padding: 4px 14px; box-shadow: none; font-weight: bold; }
 .tray-btn { background: transparent; border: none; box-shadow: none;
   padding: 3px; border-radius: 8px; }
 .tray-btn:hover { background: rgba(89,59,254,0.12); }
 .tray-btn:active { background: #593BFE; }
-.all-apps-btn { background-image: none; box-shadow: none; background: #F1F0FA; border: 1px solid #E2E0F5;
+.all-apps-btn { background-image: none; box-shadow: none; background: #F3F3F3; border: 1px solid #E5E5E5;
   border-radius: 9px; color: #1E1B3A; font-size: 11px;
   font-weight: bold; padding: 4px 10px; box-shadow: none; }
 .all-apps-btn:hover { background: rgba(89,59,254,0.14); }
@@ -181,11 +213,12 @@ window { background: #F4F2FF; background-image: none; }
 .cal-today { background: #593BFE; color: white; font-weight: bold; }
 .cal-head { color: #64748B; font-size: 11px; font-weight: bold;
   padding: 4px 0; }
-.cal-nav { background-image: none; box-shadow: none; background: #F1F0FA; border: 1px solid #E2E0F5;
+.cal-nav { background-image: none; box-shadow: none; background: #F3F3F3; border: 1px solid #E5E5E5;
   border-radius: 9px; color: #1E1B3A; font-weight: bold;
   padding: 2px 12px; box-shadow: none; }
 .cal-nav:active { background: #593BFE; color: white; }
 """
+
 
 def parse_desktop(path):
     d = {}
@@ -215,6 +248,7 @@ def parse_desktop(path):
             "icon": d.get("Icon", ""), "exec": exe,
             "wmclass": d.get("StartupWMClass", "")}
 
+
 def load_apps():
     apps = []
     for p in sorted(glob.glob("/usr/share/applications/*.desktop")):
@@ -234,7 +268,10 @@ def load_apps():
         out.append(a)
     return out
 
+
 _icon_cache = {}
+
+
 def icon_pixbuf(a, size):
     ic = (a.get("icon") or "").strip()
     key = (ic, size)
@@ -313,8 +350,13 @@ def icon_pixbuf(a, size):
     _icon_cache[key] = pix
     return pix
 
+
 def _norm_icon_key(v):
-    return re.sub(r"[^a-z0-9]+", "", (v or "").lower())
+    k = re.sub(r"[^a-z0-9]+", "", (v or "").lower())
+    # pavucontrol-qt window class vs pavucontrol exec/desktop id
+    # (rig: Volume Control generic icon). Same for pcmanfm-qt.
+    return k[:-2] if k.endswith("qt") and len(k) > 2 else k
+
 
 def match_window_app(apps, win):
     """Real .desktop owner of a window, by WM_CLASS/app/exec/name."""
@@ -338,6 +380,7 @@ def match_window_app(apps, win):
         if wanted & candidates:
             return a
     return None
+
 
 def set_net_wm_icon(win, pix):
     """Write the real app icon to _NET_WM_ICON for titlebar/Alt-Tab.
@@ -389,6 +432,186 @@ def set_net_wm_icon(win, pix):
         shell_log("set _NET_WM_ICON failed: %r" % (exc,))
         return False
 
+
+class _EwmhWin:
+    """One real window from EWMH properties (Wnck fallback)."""
+    def __init__(self, xid, name, wm_class, minimized):
+        self._xid = xid; self._name = name
+        self._class = wm_class; self._min = minimized
+    def get_xid(self):
+        return self._xid
+    def get_name(self):
+        return self._name
+    def get_class_group_name(self):
+        return self._class
+    def get_class_instance_name(self):
+        return self._class
+    def is_minimized(self):
+        return self._min
+
+
+def ewmh_windows():
+    """(windows, active_xid) from _NET_CLIENT_LIST via libX11.
+
+    Wnck typelib is absent on some guests; the taskbar running
+    programs must still show real icon + underline, so read
+    EWMH directly. Desktop/dock/skip-tasklist windows excluded.
+    """
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XInternAtom.restype = ctypes.c_ulong
+    # No XSetErrorHandler here: the process-global handler
+    # above owns it (a local callback here dangled, p284).
+    disp = x11.XOpenDisplay(
+        os.environ.get("DISPLAY", ":6").encode())
+    if not disp:
+        return [], None
+    D = ctypes.c_void_p(disp)
+    root = x11.XDefaultRootWindow(D)
+
+    def prop(win, name):
+        atom = x11.XInternAtom(D, name.encode(), False)
+        atype = ctypes.c_ulong(0); afmt = ctypes.c_int(0)
+        nitems = ctypes.c_ulong(0); after = ctypes.c_ulong(0)
+        data = ctypes.c_void_p(0)
+        r = x11.XGetWindowProperty(
+            D, ctypes.c_ulong(win), ctypes.c_ulong(atom), 0, 1024,
+            False, 0, ctypes.byref(atype), ctypes.byref(afmt),
+            ctypes.byref(nitems), ctypes.byref(after),
+            ctypes.byref(data))
+        if r != 0 or not data.value or not nitems.value:
+            return None, 0
+        return data, nitems.value
+
+    def atoms(win, name):
+        data, n = prop(win, name)
+        if not data:
+            return []
+        vals = list((ctypes.c_ulong * n).from_address(data.value))
+        x11.XFree(data)
+        return vals
+
+    def text(win, name):
+        data, n = prop(win, name)
+        if not data:
+            return ""
+        raw = ctypes.string_at(data.value, n)
+        x11.XFree(data)
+        return raw.split(b"\x00")[0].decode("utf-8", "replace")
+
+    def atom(name):
+        return x11.XInternAtom(D, name.encode(), False)
+
+    skip_types = {atom("_NET_WM_WINDOW_TYPE_DESKTOP"),
+                  atom("_NET_WM_WINDOW_TYPE_DOCK"),
+                  atom("_NET_WM_WINDOW_TYPE_SPLASH"),
+                  atom("_NET_WM_WINDOW_TYPE_TOOLBAR"),
+                  atom("_NET_WM_WINDOW_TYPE_MENU")}
+    skip_states = {atom("_NET_WM_STATE_SKIP_TASKBAR"),
+                   atom("_NET_WM_STATE_SKIP_PAGER")}
+    hidden = atom("_NET_WM_STATE_HIDDEN")
+    active_list = atoms(root, "_NET_ACTIVE_WINDOW")
+    active = active_list[0] if active_list else None
+    windows = []
+    for xid in atoms(root, "_NET_CLIENT_LIST"):
+        types = atoms(xid, "_NET_WM_WINDOW_TYPE")
+        if types and set(types) & skip_types:
+            continue
+        states = atoms(xid, "_NET_WM_STATE")
+        if set(states) & skip_states:
+            continue
+        name = text(xid, "_NET_WM_NAME") or text(xid, "WM_NAME")
+        wm_class = text(xid, "WM_CLASS")
+        windows.append(_EwmhWin(xid, name, wm_class,
+                                hidden in states))
+    x11.XCloseDisplay(D)
+    return windows, active
+
+
+def ewmh_activate(xid, minimize=False):
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XInternAtom.restype = ctypes.c_ulong
+    disp = x11.XOpenDisplay(
+        os.environ.get("DISPLAY", ":6").encode())
+    if not disp:
+        return
+    D = ctypes.c_void_p(disp)
+    root = x11.XDefaultRootWindow(D)
+    if minimize:
+        x11.XIconifyWindow(D, ctypes.c_ulong(xid), 0)
+    else:
+        class Ev(ctypes.Structure):
+            _fields_ = [("type", ctypes.c_int),
+                        ("serial", ctypes.c_ulong),
+                        ("send_event", ctypes.c_int),
+                        ("display", ctypes.c_void_p),
+                        ("window", ctypes.c_ulong),
+                        ("message_type", ctypes.c_ulong),
+                        ("format", ctypes.c_int),
+                        ("data", ctypes.c_long * 5)]
+        ev = Ev()
+        ev.type = 33  # ClientMessage
+        ev.window = xid
+        ev.message_type = x11.XInternAtom(
+            D, b"_NET_ACTIVE_WINDOW", False)
+        ev.format = 32
+        ev.data[0] = 1  # source: application
+        ev.data[1] = 0  # CurrentTime
+        x11.XSendEvent(D, ctypes.c_ulong(root), False,
+                       ctypes.c_long(0x180000), ctypes.byref(ev))
+        x11.XMapRaised(D, ctypes.c_ulong(xid))
+    x11.XFlush(D)
+    x11.XCloseDisplay(D)
+
+def set_strut(win, vals):
+    """Reserve screen edge via _NET_WM_STRUT_PARTIAL (12 cardinals).
+
+    Openbox margins alone only affect maximize/initial placement;
+    a dragged window could slide under the column/taskbar layer
+    (owner photo 2026-12-21). A real strut makes the window
+    manager keep every window out of the reserved edge.
+    """
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XInternAtom.restype = ctypes.c_ulong
+        disp = x11.XOpenDisplay(os.environ.get("DISPLAY", ":6").encode())
+        if not disp:
+            return False
+        try:
+            for name, data in (("_NET_WM_STRUT_PARTIAL", vals),
+                               ("_NET_WM_STRUT", vals[:4])):
+                atom = x11.XInternAtom(ctypes.c_void_p(disp),
+                                       name.encode(), False)
+                cardinal = x11.XInternAtom(ctypes.c_void_p(disp),
+                                           b"CARDINAL", False)
+                arr = (ctypes.c_ulong * len(data))(*data)
+                gdk_win = win.get_window()
+                xid = gdk_win.get_xid() if gdk_win is not None else 0
+                if not xid:
+                    shell_log("set strut failed: no xid (GdkX11?)")
+                    return False
+                x11.XChangeProperty(ctypes.c_void_p(disp),
+                                    ctypes.c_ulong(xid),
+                                    ctypes.c_ulong(atom),
+                                    ctypes.c_ulong(cardinal), 32, 0,
+                                    arr, len(data))
+            x11.XFlush(ctypes.c_void_p(disp))
+        finally:
+            x11.XCloseDisplay(ctypes.c_void_p(disp))
+        shell_log("strut set xid=%s vals=%s" % (xid, vals[:4]))
+        return True
+    except Exception as exc:
+        shell_log("set strut failed: %r" % (exc,))
+        return False
+
+
 def launch(a):
     env = dict(os.environ)
     env.setdefault("DISPLAY", ":6")
@@ -405,6 +628,7 @@ def launch(a):
                          start_new_session=True)
     except Exception as exc:
         shell_log("launch failed: %r" % (exc,))
+
 
 def circular_pixbuf(path, size):
     # mudif-app.png is an opaque square. Clip it to a true circle
@@ -427,6 +651,17 @@ def circular_pixbuf(path, size):
         GLib.Bytes.new(bytes(raw)), GdkPixbuf.Colorspace.RGB,
         True, 8, w, h, stride)
 
+
+def mudif_logo_pixbuf(size):
+    for logo in (os.environ.get("MUDIF_START_ICON", ""),
+                 "/usr/share/icons/mudif-sample/mudif-app.png",
+                 "/usr/share/icons/hicolor/192x192/apps/mudif.png",
+                 "/usr/share/pixmaps/mudif.png"):
+        if logo and os.path.exists(logo):
+            return circular_pixbuf(logo, size)
+    return None
+
+
 def shell_log(message):
     try:
         with open("/tmp/mudif-shell.log", "a", encoding="utf-8") as f:
@@ -434,11 +669,49 @@ def shell_log(message):
     except OSError:
         pass
 
-def cell(a, icon_px, dark=False, on_click=None, should_click=None):
+
+# One process-global X error handler, kept alive for the whole
+# process. XSetErrorHandler is global in Xlib: installing a
+# fresh ctypes callback inside a function (ewmh_windows did,
+# every 700 ms) leaves Xlib holding a dangling function
+# pointer once that callback is garbage-collected, and the
+# next X error on any connection segfaults the shell. That
+# is what killed the shell when pcmanfm restarted (p284).
+_X_ERRORS = []
+_X_ERR_CB = None
+try:
+    import ctypes as _ctypes
+
+    class _XError(_ctypes.Structure):
+        _fields_ = [("type", _ctypes.c_int),
+                    ("display", _ctypes.c_void_p),
+                    ("resourceid", _ctypes.c_ulong),
+                    ("serial", _ctypes.c_ulong),
+                    ("error_code", _ctypes.c_ubyte),
+                    ("request_code", _ctypes.c_ubyte),
+                    ("minor_code", _ctypes.c_ubyte)]
+
+    def _on_x_error(_d, e):
+        err = _ctypes.cast(e, _ctypes.POINTER(_XError)).contents
+        _X_ERRORS.append((err.error_code, err.request_code))
+        del _X_ERRORS[:-32]
+        return 0
+
+    _X_ERR_CB = _ctypes.CFUNCTYPE(
+        _ctypes.c_int, _ctypes.c_void_p, _ctypes.c_void_p)(
+            _on_x_error)
+    _ctypes.CDLL("libX11.so.6").XSetErrorHandler(_X_ERR_CB)
+except Exception:
+    pass
+
+
+def cell(a, icon_px, dark=False, on_click=None, should_click=None, tile=None):
     btn = Gtk.Button()
     btn.set_relief(Gtk.ReliefStyle.NONE)
     btn.set_size_request(-1, icon_px + 28)
     btn.get_style_context().add_class("cell")
+    if tile is not None:
+        btn.get_style_context().add_class("tile%d" % (tile % 6))
     btn.set_tooltip_text(a["name"])
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
     pix = icon_pixbuf(a, icon_px)
@@ -463,26 +736,28 @@ def cell(a, icon_px, dark=False, on_click=None, should_click=None):
     btn.connect("clicked", clicked)
     return btn
 
+
 class Shell:
     def __init__(self):
         self.apps = load_apps()
         self.start = None
         self.search_panel = None
         self.calendar_panel = None
+        self.action_panel = None
+        self.taskview_panel = None
+        self._quick = {}
         self._cal_offset = 0
-        self.column = None
         self.bar = None
         self.clock = None
+        self.clock_btn = None
         self.running_box = None
         self._running_signature = None
         self._wnck_warned = False
-        self._root_capture = None
         self._volume_btn = None
         self._volume_label = None
         self._pending_geometry = None
         self._pending_count = 0
         self.W, self.H = self.geometry()
-        self.build_column()
         self.build_taskbar()
         try:
             with open("/tmp/mudif-shell.ready", "w") as f:
@@ -494,6 +769,8 @@ class Shell:
         GLib.timeout_add(1000, self._check_geometry)
         GLib.timeout_add(700, self.refresh_running)
         self.refresh_running()
+        self.desktop_menu = DesktopMenu(self)
+
     def geometry(self):
         try:
             disp = Gdk.Display.get_default()
@@ -504,13 +781,8 @@ class Shell:
         except Exception:
             pass
         return 1280, 720
+
     def _check_geometry(self):
-        # Flicker root: viewer RandR can report transient sizes
-        # while attaching/rotating. Destroying and rebuilding the
-        # column+bar on every 1s sample made the shell vanish and
-        # reappear. Require the same new geometry twice, ignore
-        # tiny jitter, and move/resize existing windows in place
-        # for same-orientation changes instead of rebuilding.
         w, h = self.geometry()
         if abs(w - self.W) <= 4 and abs(h - self.H) <= 4:
             self._pending_geometry = None
@@ -530,218 +802,58 @@ class Shell:
         self._pending_count = 0
         self.close_start()
         self.close_search()
+        self.close_calendar()
+        self.close_action()
+        self.close_taskview()
         if old_landscape != (w >= h):
-            for win in (self.column, self.bar):
-                if win is not None:
-                    win.destroy()
-            self.build_column()
-            self.build_taskbar()
-        else:
-            if self.column is not None:
-                self.column.resize(92, self.H - 52)
-                self.column.move(self.W - 96, 0)
-                self._paint_backdrop(
-                    self.column, self.W - 96, 0, wallpaper_only=True,
-                    width=92, height=self.H - 52)
             if self.bar is not None:
-                self.bar.resize(self.W, 48)
-                self.bar.move(0, self.H - 48)
-                self._paint_backdrop(
-                    self.bar, 0, self.H - 48, wallpaper_only=True,
-                    overlay_alpha=0.72, width=self.W, height=48)
+                self.bar.destroy()
+            self.build_taskbar()
+            self._running_signature = None
+            self.refresh_running()
+        elif self.bar is not None:
+            self.bar.set_size_request(self.W, 48)
+            self.bar.resize(self.W, 48)
+            self.bar.move(0, self.H - 48)
+            set_strut(self.bar, [0, 0, 0, 48,
+                                 0, 0, 0, 0, 0, 0, 0, max(0, self.W - 1)])
         self.tick()
         return True
-    def window(self, dock=False):
+
+    def window(self, dock=False, rounded=True):
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        win.set_accept_focus(False)
         win.set_decorated(False)
         win.set_skip_taskbar_hint(True)
         win.set_skip_pager_hint(True)
         win.set_keep_above(dock)
         if dock:
             win.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        # Opaque visual only: RGBA without a compositor renders
-        # card corners black (owner search photo 2026-12-20).
-        # app_paintable ONLY when the cairo draw handler can
-        # actually run; otherwise Gtk CSS paints the light
-        # background and nothing can go black.
-        win.set_app_paintable(CAIRO_DRAW_OK)
+        win.set_app_paintable(False)
+        if rounded:
+            def _shape(widget, alloc):
+                try:
+                    import cairo
+                    r = 12
+                    surf = cairo.ImageSurface(cairo.FORMAT_A8,
+                                              alloc.width, alloc.height)
+                    ctx = cairo.Context(surf)
+                    ctx.new_sub_path()
+                    ctx.arc(alloc.width - r, r, r, -1.5708, 0)
+                    ctx.arc(alloc.width - r, alloc.height - r, r, 0, 1.5708)
+                    ctx.arc(r, alloc.height - r, r, 1.5708, 3.1416)
+                    ctx.arc(r, r, r, 3.1416, 4.7124)
+                    ctx.close_path()
+                    ctx.fill()
+                    widget.shape_combine_region(
+                        Gdk.cairo_region_create_from_surface(surf))
+                except Exception:
+                    return
+            win.connect("size-allocate", _shape)
         return win
-    def _current_wallpaper(self):
-        settings = "/root/.config/pcmanfm-qt/lxqt/settings.conf"
-        try:
-            for line in open(settings, encoding="utf-8", errors="ignore"):
-                if line.startswith("Wallpaper="):
-                    path = line.split("=", 1)[1].strip()
-                    if os.path.exists(path):
-                        return path
-        except OSError:
-            pass
-        try:
-            index = open("/root/.config/mudif/wallpaper-index").read().strip()
-        except OSError:
-            index = ""
-        names = ("mudif-wallpaper-premium.png", "mudif-wallpaper-green.png")
-        if index in ("0", "1"):
-            path = "/usr/share/backgrounds/" + names[int(index)]
-            if os.path.exists(path):
-                return path
-        for name in names:
-            path = "/usr/share/backgrounds/" + name
-            if os.path.exists(path):
-                return path
-        return None
-    def _backdrop_pixbuf(self):
-        wp = self._current_wallpaper()
-        if not wp:
-            return None
-        key = (wp, self.W, self.H)
-        if getattr(self, "_backdrop_key", None) != key:
-            try:
-                self._backdrop_pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                    wp, self.W, self.H, False)
-                self._backdrop_key = key
-            except Exception:
-                self._backdrop_pb = None
-                self._backdrop_key = key
-        return self._backdrop_pb
-    def _capture_root(self):
-        # Exact desktop pixels before a card maps. A stretched
-        # wallpaper crop never matches pcmanfm's fill/crop mode,
-        # so rounded corners showed dark wallpaper parts that
-        # are not on screen there: black corners (rig p244).
-        # The captured root crop is the screen itself.
-        try:
-            root = Gdk.get_default_root_window()
-            self._root_capture = Gdk.pixbuf_get_from_window(
-                root, 0, 0, self.W, self.H)
-        except Exception as exc:
-            shell_log("root capture failed: %r" % (exc,))
-            self._root_capture = None
-    def _backdrop_crop(self, x, y, width, height, overlay_alpha=0.0):
-        # Exact wallpaper crop as a pixbuf, no cairo needed.
-        # p247 CSS fallback made column/taskbar pure white when
-        # python3-gi-cairo was missing; owner rejected that:
-        # the real wallpaper must show under both docks.
-        pb = self._backdrop_pixbuf()
-        if pb is None:
-            return None
-        x = max(0, min(int(x), self.W - 1))
-        y = max(0, min(int(y), self.H - 1))
-        width = max(1, min(int(width), self.W - x))
-        height = max(1, min(int(height), self.H - y))
-        crop = pb.new_subpixbuf(x, y, width, height)
-        if overlay_alpha:
-            glass = GdkPixbuf.Pixbuf.new(
-                GdkPixbuf.Colorspace.RGB, False, 8, width, height)
-            glass.fill(0xffffffff)
-            crop.composite(
-                glass, 0, 0, width, height, 0, 0, 1.0, 1.0,
-                GdkPixbuf.InterpType.NEAREST,
-                int(255 * (1.0 - overlay_alpha)))
-            return glass
-        return crop.copy()
-    def _paint_backdrop(self, win, x, y, wallpaper_only=False,
-                        overlay_alpha=0.0, width=None, height=None):
-        if not CAIRO_DRAW_OK:
-            # No cairo converter: put the exact wallpaper crop
-            # in a Gtk.Overlay behind the dock content. This is
-            # the same pixels pcmanfm stretches on the desktop,
-            # so column/taskbar show wallpaper, never white
-            # and never black.
-            if width is None or height is None:
-                return
-            crop = self._backdrop_crop(x, y, width, height,
-                                       overlay_alpha)
-            if crop is None:
-                shell_log("wallpaper backdrop unavailable")
-                return
-            image = getattr(win, "_mudif_backdrop_image", None)
-            if image is not None:
-                image.set_from_pixbuf(crop)
-                image.set_size_request(width, height)
-                win.queue_draw()
-                return
-            child = win.get_child()
-            if child is None:
-                return
-            win.remove(child)
-            overlay = Gtk.Overlay()
-            image = Gtk.Image.new_from_pixbuf(crop)
-            image.set_size_request(width, height)
-            image.set_halign(Gtk.Align.FILL)
-            image.set_valign(Gtk.Align.FILL)
-            overlay.add(image)
-            child.set_hexpand(True)
-            child.set_vexpand(True)
-            overlay.add_overlay(child)
-            win._mudif_backdrop_image = image
-            win.add(overlay)
-            return
-        # Draw the exact wallpaper crop with Cairo instead of Gtk
-        # CSS background-position: CSS crop left black triangles
-        # at the search card top corners on the owner phone.
-        # Opaque fallback first, no shadow, no RGBA, no X shape.
-        win._mudif_backdrop_xy = (int(x), int(y))
-        win._mudif_wallpaper_only = wallpaper_only
-        win._mudif_overlay_alpha = overlay_alpha
-        if not getattr(win, "_mudif_backdrop_hooked", False):
-            win._mudif_backdrop_hooked = True
-            def draw(widget, cr):
-                alloc = widget.get_allocation()
-                cr.set_source_rgb(244 / 255, 242 / 255, 1.0)
-                cr.rectangle(0, 0, alloc.width, alloc.height)
-                cr.fill()
-                # Permanent docks must show the wallpaper itself,
-                # stretched exactly like pcmanfm WallpaperMode=
-                # stretch. A root capture can contain the old
-                # black dock and perpetuate it forever.
-                pb = (self._backdrop_pixbuf()
-                      if getattr(widget, "_mudif_wallpaper_only", False)
-                      else self._root_capture or self._backdrop_pixbuf())
-                if pb is not None:
-                    bx, by = getattr(widget, "_mudif_backdrop_xy", (0, 0))
-                    Gdk.cairo_set_source_pixbuf(cr, pb, -bx, -by)
-                    cr.rectangle(0, 0, alloc.width, alloc.height)
-                    cr.fill()
-                alpha = getattr(widget, "_mudif_overlay_alpha", 0.0)
-                if alpha:
-                    cr.set_source_rgba(1.0, 1.0, 1.0, alpha)
-                    cr.rectangle(0, 0, alloc.width, alloc.height)
-                    cr.fill()
-                return False
-            win.connect("draw", draw)
-        win.queue_draw()
-    def build_column(self):
-        col = self.window(dock=True)
-        col.set_accept_focus(False)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        max_items = max(0, (self.H - 120) // 64)
-        for a in self.apps[:max_items]:
-            box.pack_start(cell(a, 34, on_click=self.close_start), False, False, 0)
-        col.add(box)
-        self._paint_backdrop(col, self.W - 96, 0,
-                             wallpaper_only=True,
-                             width=92, height=self.H - 52)
-        col.set_gravity(Gdk.Gravity.STATIC)
-        col.set_resizable(False)
-        col.set_size_request(92, self.H - 52)
-        col.show_all()
-        col.resize(92, self.H - 52)
-        col.move(self.W - 96, 0)
-        col.present()
-        self.column = col
-    def _shape_column(self, win, _alloc):
-        # No X shape: shaped RGBA areas render black without a
-        # compositor. Opaque Cairo backdrop crop fills the column.
-        try:
-            gdk_win = win.get_window()
-            if gdk_win is not None:
-                gdk_win.shape_combine_region(None, 0, 0)
-            win.shape_combine_region(None)
-        except Exception:
-            pass
+
     def build_taskbar(self):
-        bar = self.window(dock=True)
+        bar = self.window(dock=True, rounded=False)
         bar.get_style_context().add_class("bar")
         lay = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         lay.set_direction(Gtk.TextDirection.LTR)
@@ -751,44 +863,32 @@ class Shell:
         lang.set_relief(Gtk.ReliefStyle.NONE)
         lang.get_style_context().add_class("clock-btn")
         lang.set_tooltip_text("اللغة ولوحة المفاتيح")
-        def lang_clicked(_b):
-            self.close_start(); self.close_search(); self.close_calendar()
-            launch({"exec": "command -v lxqt-config-input >/dev/null && lxqt-config-input || lxqt-config"})
-        lang.connect("clicked", lang_clicked)
-        lay.pack_start(lang, False, False, 0)
+        def lang_clicked():
+            self.toggle_panel("language")
+        self._press(lang, "lang", lang_clicked)
         center = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         center.set_direction(Gtk.TextDirection.LTR)
         start_btn = Gtk.Button()
         start_btn.set_relief(Gtk.ReliefStyle.NONE)
         start_btn.get_style_context().add_class("start-btn")
         start_btn.set_tooltip_text("قائمة البدء")
-        # Real Mudif app icon (penguin), staged by LxqtLook p205.
-        # The source PNG is an opaque square, so clip it circular.
-        logo = "/usr/share/icons/mudif-sample/mudif-app.png"
-        if os.path.exists(logo):
-            try:
-                pix = circular_pixbuf(logo, 34)
-                start_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
-            except Exception:
-                start_btn.set_label("مضيف")
+        try:
+            pix = mudif_logo_pixbuf(34)
+        except Exception:
+            pix = None
+        if pix is not None:
+            start_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
         else:
-            theme = Gtk.IconTheme.get_default()
-            try:
-                pix = theme.load_icon("start-here", 30, 0)
-                start_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
-            except Exception:
-                start_btn.set_label("مضيف")
+            start_btn.set_label("مضيف")
         start_btn.set_size_request(42, 42)
-        # Touch on this X server can lose the release outside the
-        # button, so Gtk clicked never fires. Toggle on press.
         def start_pressed(_b, event):
             if event.button == 1:
                 self.toggle_start()
                 return True
             return False
         start_btn.connect("button-press-event", start_pressed)
-        center.pack_start(start_btn, False, False, 0)
-        for a in self.apps[:5 if self.W >= self.H else 3]:
+        pin_n = 4 if self.W >= 850 else 2
+        for a in self.apps[:pin_n]:
             b = Gtk.Button()
             b.set_relief(Gtk.ReliefStyle.NONE)
             pix = icon_pixbuf(a, 28)
@@ -796,28 +896,59 @@ class Shell:
                 b.set_image(Gtk.Image.new_from_pixbuf(pix))
             b.set_size_request(40, 40)
             b.set_tooltip_text(a["name"])
-            def clicked(_b, a=a):
+            def clicked(a=a):
                 self.close_start()
                 launch(a)
-            b.connect("clicked", clicked)
+            self._press(b, "pin-" + a["id"], clicked)
             center.pack_start(b, False, False, 0)
         self.running_box = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.running_box.set_direction(Gtk.TextDirection.LTR)
         center.pack_start(self.running_box, False, False, 0)
         self._running_signature = None
-        search = Gtk.Button(label="⌕  ابحث هنا")
+        search = Gtk.Button()
         search.get_style_context().add_class("search")
-        search.set_size_request(110 if self.W >= 700 else 76, 32)
-        def do_task_search(_b):
-            self.toggle_search()
-        search.connect("clicked", do_task_search)
+        sbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        sbox.set_direction(Gtk.TextDirection.RTL)
+        simg = Gtk.Image.new_from_icon_name(
+            "system-search-symbolic", Gtk.IconSize.BUTTON)
+        simg.set_pixel_size(16)
+        sbox.pack_start(simg, False, False, 0)
+        sbox.pack_start(Gtk.Label(label="ابحث هنا"), False, False, 0)
+        sbox.set_halign(Gtk.Align.CENTER)
+        sbox.set_valign(Gtk.Align.CENTER)
+        search.add(sbox)
+        search.set_valign(Gtk.Align.CENTER)
+        search.set_margin_top(7)
+        search.set_margin_bottom(7)
+        search.set_size_request(190 if self.W >= 900 else 130, 32)
+        self._press(search, "task-search", self.toggle_search)
         center.pack_start(search, False, False, 0)
-        lay.pack_start(center, True, False, 0)
-        # Tray: every icon is a real button. Bluetooth asks the
-        # Android side for its native scan/pair/connect menu via
-        # the shared /tmp request file; volume opens the mixer;
-        # battery opens LXQt settings. No dead status icons.
+        center.pack_start(start_btn, False, False, 0)
+        tv = Gtk.Button()
+        tv.set_relief(Gtk.ReliefStyle.NONE)
+        tv.get_style_context().add_class("tray-btn")
+        tv.set_size_request(40, 40)
+        tv.set_tooltip_text("عرض المهام")
+        for _n in ("view-app-grid", "view-grid", "workspace-switcher",
+                   "show-apps", "view-app-grid-symbolic",
+                   "view-grid-symbolic"):
+            try:
+                _pix = Gtk.IconTheme.get_default().load_icon(_n, 26, 0)
+                _img = Gtk.Image.new_from_pixbuf(_pix)
+                _img.set_halign(Gtk.Align.CENTER)
+                _img.set_valign(Gtk.Align.CENTER)
+                tv.set_image(_img)
+                break
+            except Exception:
+                continue
+        else:
+            tv.set_label("▦")
+        self._press(tv, "task-view", self.toggle_taskview)
+        center.pack_start(tv, False, False, 0)
+        lay.pack_start(Gtk.Box(), True, True, 0)
+        lay.pack_start(center, False, False, 0)
+        lay.pack_start(Gtk.Box(), True, True, 0)
         tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         tray.set_direction(Gtk.TextDirection.LTR)
         theme = Gtk.IconTheme.get_default()
@@ -825,8 +956,10 @@ class Shell:
                 (("bluetooth", "bluetooth-active", "bluetooth-symbolic",
                   "bluetooth-active-symbolic"), "بلوتوث", "bluetooth"),
                 (("audio-volume-high", "audio-volume-medium",
-                  "multimedia-volume-control"), "الصوت", "mkdir -p /run/user/0 ~/.config/pulse; printf 'autospawn = yes\\n' > ~/.config/pulse/client.conf; XDG_RUNTIME_DIR=/run/user/0 pulseaudio --start 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1 && break; sleep 0.3; done; if XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1; then command -v pavucontrol-qt >/dev/null && XDG_RUNTIME_DIR=/run/user/0 pavucontrol-qt || XDG_RUNTIME_DIR=/run/user/0 pavucontrol; else lxqt-config; fi"),
-                (("battery-full", "battery-good", "battery"), "البطارية", "lxqt-config")):
+                  "multimedia-volume-control"), "الصوت", "mkdir -p /run/user/0 ~/.config/pulse; printf 'autospawn = yes\\n' > ~/.config/pulse/client.conf; XDG_RUNTIME_DIR=/run/user/0 pulseaudio --start 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1 && break; sleep 0.3; done; if XDG_RUNTIME_DIR=/run/user/0 pactl info >/dev/null 2>&1; then if command -v pavucontrol-qt >/dev/null; then XDG_RUNTIME_DIR=/run/user/0 pavucontrol-qt; elif command -v pavucontrol >/dev/null; then XDG_RUNTIME_DIR=/run/user/0 pavucontrol; else lxqt-config; fi; else lxqt-config; fi"),
+                (("battery-full-symbolic", "battery-good-symbolic",
+                  "battery-full", "battery-good", "battery"),
+                 "البطارية", "lxqt-config")):
             pix = None
             for n in names:
                 try:
@@ -844,14 +977,9 @@ class Shell:
                 b.set_image(img)
             else:
                 b.set_label(tip[:2])
-            # p216: finger-size tray target with the glyph centred
-            # in it; the natural 22px button made bluetooth a
-            # hit-or-miss tap beside the glyph.
             b.set_size_request(36, 36)
             b.set_tooltip_text(tip)
             if tip == "الصوت":
-                # Visible state, not a bare glyph: icon + percent
-                # (or muted / unknown), refreshed in tick().
                 vbox = Gtk.Box(
                     orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
                 if pix is not None:
@@ -866,52 +994,129 @@ class Shell:
                 b.add(vbox)
                 b.set_size_request(58, 36)
                 self._volume_btn = b
-            def tray_clicked(_b, e=exe):
+            def tray_clicked(e=exe, tip=tip):
                 if e == "bluetooth":
-                    self.request_bluetooth()
-                else:
-                    self.close_start()
-                    self.close_search()
-                    launch({"exec": e})
-            b.connect("clicked", tray_clicked)
+                    self.request_bluetooth(); return
+                if tip == "الصوت":
+                    self.toggle_panel("sound"); return
+                if tip == "البطارية":
+                    self.toggle_panel("battery"); return
+                self.close_start()
+                self.close_search()
+                self.close_calendar()
+                launch({"exec": e})
+            self._press(b, "tray-" + tip, tray_clicked)
             tray.pack_start(b, False, False, 0)
+        for names, tip, key in (
+                (("network-wireless", "network-wireless-symbolic",
+                  "network-wired"), "Wi-Fi", "wifi"),
+                (("weather-clear-symbolic", "weather-few-clouds-symbolic",
+                  "weather-clear", "applications-internet"),
+                 "الطقس والأخبار", "news"),
+                (("preferences-system-symbolic", "emblem-system-symbolic",
+                  "preferences-system", "system-run"),
+                 "الإعدادات", "settings")):
+            b = Gtk.Button(); b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_style_context().add_class("tray-btn")
+            b.set_size_request(36, 36); b.set_tooltip_text(tip)
+            for n in names:
+                try:
+                    b.set_image(Gtk.Image.new_from_pixbuf(
+                        theme.load_icon(n, 20, 0))); break
+                except Exception:
+                    continue
+            else:
+                b.set_label(tip[:2])
+            self._press(b, "tray-" + key,
+                        lambda k=key: self.toggle_panel(k))
+            tray.pack_start(b, False, False, 0)
+        bell = Gtk.Button()
+        bell.set_relief(Gtk.ReliefStyle.NONE)
+        bell.get_style_context().add_class("tray-btn")
+        bell.set_tooltip_text("مركز الإجراءات والإشعارات")
+        bell.set_size_request(36, 36)
+        for n in ("notifications", "notification",
+                  "preferences-system-notifications", "dialog-information"):
+            try:
+                bell.set_image(Gtk.Image.new_from_pixbuf(
+                    theme.load_icon(n, 20, 0)))
+                break
+            except Exception:
+                continue
+        else:
+            bell.set_label("تنبيه")
+        self._press(bell, "action-center", self.toggle_action)
+        tray.pack_start(bell, False, False, 0)
         self.clock = Gtk.Label()
         self.clock.get_style_context().add_class("clock")
         self.clock.set_justify(Gtk.Justification.CENTER)
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         right.set_direction(Gtk.TextDirection.LTR)
+        right.pack_start(lang, False, False, 0)
         right.pack_start(tray, False, False, 0)
         clock_btn = Gtk.Button()
         clock_btn.set_relief(Gtk.ReliefStyle.NONE)
         clock_btn.get_style_context().add_class("clock-btn")
         clock_btn.add(self.clock)
         clock_btn.set_tooltip_text("الساعة والتقويم")
-        clock_btn.connect("clicked", lambda _b: self.toggle_calendar())
+        self._press(clock_btn, "clock", self.toggle_calendar)
+        self.clock_btn = clock_btn
         right.pack_start(clock_btn, False, False, 0)
-        lay.pack_end(right, False, False, 0)
+        lay.pack_start(right, False, False, 0)
+        lay.reorder_child(right, 0)
         bar.add(lay)
-        # app_paintable windows get no Gtk CSS background. Without
-        # this draw handler the taskbar was pure black (owner
-        # photo 2026-12-20). Paint wallpaper + light glass.
-        self._paint_backdrop(bar, 0, self.H - 48,
-                             wallpaper_only=True, overlay_alpha=0.72,
-                             width=self.W, height=48)
         bar.set_gravity(Gdk.Gravity.STATIC)
         bar.set_resizable(False)
         bar.set_size_request(self.W, 48)
         bar.show_all()
         bar.resize(self.W, 48)
         bar.move(0, self.H - 48)
+        set_strut(bar, [0, 0, 0, 48,
+                        0, 0, 0, 0, 0, 0, 0, max(0, self.W - 1)])
         self.bar = bar
+
     def refresh_running(self):
-        # Real taskbar windows from EWMH via Wnck. Pinned icons
-        # alone never prove a program is running.
         if self.running_box is None:
             return True
         if Wnck is None:
-            if not self._wnck_warned:
-                self._wnck_warned = True
-                shell_log("running windows unavailable: Wnck missing")
+            try:
+                windows, active = ewmh_windows()
+            except Exception as exc:
+                shell_log(f"ewmh windows failed: {exc!r}")
+                return True
+            signature = tuple(
+                (w.get_xid(), w.get_name(),
+                 w.get_xid() == active,
+                 w.is_minimized()) for w in windows)
+            if signature == self._running_signature:
+                return True
+            self._running_signature = signature
+            for child in list(self.running_box.get_children()):
+                self.running_box.remove(child); child.destroy()
+            for win in windows:
+                btn = Gtk.Button()
+                btn.set_relief(Gtk.ReliefStyle.NONE)
+                btn.get_style_context().add_class(
+                    "running-active" if win.get_xid() == active
+                    else "running")
+                btn.set_size_request(42, 42)
+                btn.set_tooltip_text(win.get_name() or "برنامج مشغل")
+                owner = match_window_app(self.apps, win)
+                pix = icon_pixbuf(owner, 28) if owner else None
+                if pix is None:
+                    pix = icon_pixbuf(
+                        {"icon": "application-x-executable"}, 28)
+                if pix is not None:
+                    btn.set_image(Gtk.Image.new_from_pixbuf(pix))
+                def pressed(_b, event, xid=win.get_xid(),
+                            was_active=win.get_xid() == active):
+                    if event.button == 1:
+                        ewmh_activate(xid, minimize=was_active)
+                        GLib.timeout_add(250, self.refresh_running)
+                    return True
+                btn.connect("button-press-event", pressed)
+                self.running_box.pack_start(btn, False, False, 0)
+            self.running_box.show_all()
             return True
         try:
             screen = Wnck.Screen.get_default()
@@ -929,13 +1134,10 @@ class Shell:
                     continue
             signature = tuple(
                 (win.get_xid(), win.get_name(),
-                 bool(active is not None and win.get_xid() == active.get_xid()),
+                 bool(active is not None and
+                      win.get_xid() == active.get_xid()),
                  win.is_minimized()) for win in windows)
             if signature == self._running_signature:
-                # Still (re)write _NET_WM_ICON: Openbox reads it
-                # at map time, and a single early write can be
-                # missed, leaving the generic blue window icon
-                # in the titlebar (rig p246 terminal).
                 done = getattr(self, "_icon_done_xids", None)
                 if done is None:
                     done = self._icon_done_xids = set()
@@ -943,10 +1145,11 @@ class Shell:
                     if win.get_xid() in done:
                         continue
                     owner = match_window_app(self.apps, win)
-                    if owner is not None:
-                        pix = icon_pixbuf(owner, 48)
-                        if pix is not None and set_net_wm_icon(win, pix):
-                            done.add(win.get_xid())
+                    if owner is None:
+                        continue
+                    pix = icon_pixbuf(owner, 48)
+                    if pix is not None and set_net_wm_icon(win, pix):
+                        done.add(win.get_xid())
                 return True
             self._running_signature = signature
             for child in list(self.running_box.get_children()):
@@ -961,9 +1164,6 @@ class Shell:
                     "running-active" if is_active else "running")
                 btn.set_size_request(42, 42)
                 btn.set_tooltip_text(win.get_name() or "برنامج مشغل")
-                # Prefer the real .desktop icon. Wnck/Openbox often
-                # returns a generic blue window when _NET_WM_ICON is
-                # absent; that failed icon must never win.
                 pix = None
                 owner = match_window_app(self.apps, win)
                 if owner is not None:
@@ -974,41 +1174,53 @@ class Shell:
                     try:
                         pix = win.get_icon()
                         if pix is not None and (
-                                pix.get_width() != 28 or pix.get_height() != 28):
+                                pix.get_width() != 28
+                                or pix.get_height() != 28):
                             pix = pix.scale_simple(
                                 28, 28, GdkPixbuf.InterpType.BILINEAR)
                     except Exception:
                         pix = None
                 if pix is None:
-                    pix = icon_pixbuf({"icon": "application-x-executable"}, 28)
+                    pix = icon_pixbuf(
+                        {"icon": "application-x-executable"}, 28)
                 if pix is not None:
                     btn.set_image(Gtk.Image.new_from_pixbuf(pix))
                 else:
                     btn.set_label("●")
-                def running_pressed(_b, event, win=win):
+                def running_pressed(_b, event, xid=win.get_xid()):
                     if event.button != 1:
                         return False
                     try:
                         screen2 = Wnck.Screen.get_default()
                         screen2.force_update()
+                        win = next(
+                            (w for w in screen2.get_windows()
+                             if w.get_xid() == xid), None)
+                        if win is None:
+                            return True
                         current = screen2.get_active_window()
+                        ts = event.time if event.time else Gdk.CURRENT_TIME
+                        shell_log(
+                            f"running tap: {win.get_name()!s} "
+                            f"active={bool(current is not None and current.get_xid() == win.get_xid())!s}")
                         if current is not None and \
                                 current.get_xid() == win.get_xid() and \
                                 not win.is_minimized():
                             win.minimize()
                         else:
-                            win.unminimize(event.time)
-                            win.activate(event.time)
+                            win.unminimize(ts)
+                            win.activate(ts)
                     except Exception as exc:
-                        shell_log("running window action failed: %r" % (exc,))
+                        shell_log(f"running window action failed: {exc!r}")
                     GLib.timeout_add(250, self.refresh_running)
                     return True
                 btn.connect("button-press-event", running_pressed)
                 self.running_box.pack_start(btn, False, False, 0)
             self.running_box.show_all()
         except Exception as exc:
-            shell_log("refresh_running failed: %r" % (exc,))
+            shell_log(f"refresh_running failed: {exc!r}")
         return True
+
     def _volume_state(self):
         """(percent, muted) from the real mixer, or (None, False)."""
         probes = (
@@ -1032,9 +1244,11 @@ class Shell:
             if m:
                 return min(100, int(m.group(1))), muted
             m = re.search(r"Volume:\s*([0-9.]+)", out)
-            if m:
-                return min(100, round(float(m.group(1)) * 100)), muted
+            if not m:
+                continue
+            return min(100, round(float(m.group(1)) * 100)), muted
         return None, False
+
     def _refresh_volume(self):
         if self._volume_label is None:
             return
@@ -1044,12 +1258,13 @@ class Shell:
             tip = "الصوت: الحالة غير معروفة، اضغط لفتح الخلاط"
         elif muted or percent == 0:
             self._volume_label.set_text("صامت")
-            tip = "الصوت صامت (%d%%)، اضغط لفتح الخلاط" % percent
+            tip = "الصوت صامت %s، اضغط لفتح الخلاط" % ltr("(%d%%)" % percent)
         else:
             self._volume_label.set_text("%d%%" % percent)
-            tip = "الصوت %d%%، اضغط لفتح الخلاط" % percent
+            tip = "الصوت %s، اضغط لفتح الخلاط" % ltr("%d%%" % percent)
         if self._volume_btn is not None:
             self._volume_btn.set_tooltip_text(tip)
+
     def tick(self):
         self._refresh_volume()
         now = datetime.datetime.now()
@@ -1059,88 +1274,34 @@ class Shell:
             self.clock.set_text("%02d:%02d\n%s %d" % (
                 now.hour, now.minute, days[now.weekday()], now.day))
         return True
-    def _shape_rounded(self, panel, w, h, radius=18):
-        # Clear any X shape: shaped RGBA corners rendered black
-        # without a compositor. The opaque Cairo backdrop crop
-        # fills the rectangle, so rounded card corners show the
-        # exact wallpaper with no black and no shadow.
-        try:
-            gdk_win = panel.get_window()
-            if gdk_win is not None:
-                gdk_win.shape_combine_region(None, 0, 0)
-            panel.shape_combine_region(None)
-        except Exception:
-            pass
+
     def _animate_panel(self, panel, w, h, final_y, final_x=None):
-        # Windows-style open: rise 24px with cubic ease-out and
-        # fade over ~220ms. Shape first so no black corner is
-        # visible at any animation frame.
-        # Black corners root, measured on rig: X shape is not
-        # honoured by this X server, so shaped corners still
-        # rendered black. Paint the window itself with the exact
-        # wallpaper crop behind the card (same trick as the icon
-        # column); the rounded card sits inside it and corners
-        # show wallpaper, not black.
-        if not getattr(panel, "_mudif_card_wrapped", False):
-            panel._mudif_card_wrapped = True
-            child = panel.get_child()
-            if child is not None:
-                panel.remove(child)
-                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-                card.get_style_context().add_class("panel")
-                card.pack_start(child, True, True, 0)
-                panel.add(card)
-            panel.get_style_context().remove_class("panel")
-        x0 = (self.W - w) // 2 if final_x is None else final_x
-        self._capture_root()
-        self._paint_backdrop(panel, x0, final_y + 24)
-        # Size, position and shape BEFORE mapping: mapping first
-        # flashed one black unshaped frame on the owner phone
-        # when pressing start (2026-12-20).
         x = (self.W - w) // 2 if final_x is None else final_x
         panel.set_default_size(w, h)
         panel.resize(w, h)
         panel.move(x, final_y + 24)
-        self._shape_rounded(panel, w, h)
-        panel.set_opacity(1.0)
         panel.show_all()
         panel.resize(w, h)
         panel.move(x, final_y + 24)
-        self._shape_rounded(panel, w, h)
         panel.present()
-        # Re-shape on every allocation: resize/map can reset the
-        # X shape and leave one black corner triangle.
-        if not getattr(panel, "_mudif_shape_hooked", False):
-            panel._mudif_shape_hooked = True
-            panel.connect("size-allocate",
-                          lambda _w, a: self._shape_rounded(panel, a.width, a.height))
         state = {"step": 0}
         def frame():
             state["step"] += 1
             t = min(1.0, state["step"] / 14.0)
             ease = 1 - (1 - t) ** 3
             try:
-                y = int(final_y + 24 * (1 - ease))
-                self._paint_backdrop(panel, x, y)
-                panel.set_opacity(1.0)
-                panel.move(x, y)
+                panel.move(x, int(final_y + 24 * (1 - ease)))
             except Exception as exc:
-                shell_log("panel animation failed: %r" % (exc,))
-                self._paint_backdrop(panel, x, final_y)
+                shell_log(f"panel animation failed: {exc!r}")
                 panel.move(x, final_y); panel.present()
                 return False
             if t >= 1.0:
-                self._paint_backdrop(panel, x, final_y)
                 panel.move(x, final_y)
-                self._shape_rounded(panel, w, h)
                 panel.present()
             return t < 1.0
         GLib.timeout_add(16, frame)
+
     def _animate_close(self, panel, done):
-        # Reverse of open: sink 18px and fade over ~140ms, then
-        # destroy. done() clears the owner's reference at once so
-        # a fast re-tap opens a fresh panel instead of fighting
-        # the closing one.
         done()
         try:
             x, y = panel.get_position()
@@ -1154,8 +1315,6 @@ class Shell:
             ease = t * t
             try:
                 yy = int(y + 18 * ease)
-                self._paint_backdrop(panel, x, yy)
-                panel.set_opacity(1.0)
                 panel.move(x, yy)
             except Exception:
                 panel.destroy()
@@ -1165,7 +1324,6 @@ class Shell:
                 return False
             return True
         GLib.timeout_add(16, frame)
-        # Never leave an invisible dock panel intercepting drags.
         GLib.timeout_add(400, lambda: panel.destroy() or False)
 
     def close_calendar(self, animated=False):
@@ -1177,12 +1335,17 @@ class Shell:
             else:
                 panel.destroy()
                 self.calendar_panel = None
+
     def toggle_calendar(self):
+        if self._debounced("calendar"):
+            return
         if self.calendar_panel is not None:
             self.close_calendar(animated=True)
+            self._stamp_toggle("calendar")
             return
         self.close_start()
         self.close_search()
+        self.close_action()
         self._cal_offset = 0
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
@@ -1202,6 +1365,7 @@ class Shell:
             import calendar as calmod
             for child in list(lay.get_children()):
                 lay.remove(child)
+                child.destroy()
             now = datetime.datetime.now()
             total = now.year * 12 + (now.month - 1) + self._cal_offset
             year, month = total // 12, total % 12 + 1
@@ -1228,16 +1392,13 @@ class Shell:
             mt = Gtk.Label(label="%s %d" % (months[month - 1], year))
             mt.get_style_context().add_class("title")
             mt.set_xalign(0.5)
-            mt.set_ellipsize(3)  # Pango.EllipsizeMode.END
+            mt.set_ellipsize(3)
             nav.pack_start(mt, True, True, 0)
             next_b = Gtk.Button(label="›")
             next_b.get_style_context().add_class("cal-nav")
             next_b.set_size_request(36, 32)
             next_b.connect("clicked", lambda _b: go(-1))
             nav.pack_start(next_b, False, False, 0)
-            # اليوم always reserves its slot (disabled on the
-            # current month): appearing only after a month change
-            # squeezed the nav row and clipped its label.
             today_b = Gtk.Button(label="اليوم")
             today_b.get_style_context().add_class("cal-nav")
             today_b.set_size_request(64, 32)
@@ -1261,41 +1422,63 @@ class Shell:
                 for c, day in enumerate(week):
                     lab = Gtk.Label(label=str(day) if day else "")
                     lab.get_style_context().add_class("cal-day")
-                    if day == now.day and month == now.month \
-                            and year == now.year:
+                    if day == now.day and month == now.month and \
+                            year == now.year:
                         lab.get_style_context().add_class("cal-today")
                     grid.attach(lab, c, r + 1, 1, 1)
             lay.pack_start(grid, False, False, 0)
             lay.show_all()
         render()
         w = min(350, self.W - 24)
-        # Tall enough for a six-week month plus the nav row, so
-        # the last week / اليوم row is never clipped at the
-        # panel bottom.
         h = min(430, max(340, self.H - 116))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
         self.calendar_panel = panel
+        # Open above the clock itself (left cluster), centred on
+        # the clock button and clamped on screen. It used to be
+        # pinned to the right edge while the clock sits left.
+        cal_x = 12
+        if self.clock_btn is not None and self.bar is not None:
+            try:
+                # PyGObject returns (x, y) or None here, not
+                # the documented (bool, x, y).
+                pos = self.clock_btn.translate_coordinates(
+                    self.bar, 0, 0)
+                if pos is not None:
+                    bx = pos[0]
+                    bar_x, _bar_y = self.bar.get_position()
+                    cx = (bar_x + bx
+                          + self.clock_btn.get_allocated_width() // 2)
+                    cal_x = min(max(4, cx - w // 2),
+                                max(4, self.W - w - 4))
+                    shell_log("calendar: x=%d clock_cx=%d w=%d"
+                              % (cal_x, cx, w))
+            except Exception as exc:
+                shell_log(f"calendar anchor failed: {exc!r}")
         self._animate_panel(panel, w, h, max(4, self.H - 116 - h),
-                            final_x=max(4, self.W - w - 12))
-
+                            final_x=cal_x)
+        self._stamp_toggle("calendar")
     def close_search(self, animated=False):
         if self.search_panel is not None:
             panel = self.search_panel
             if animated:
                 self._animate_close(
                     panel, lambda: setattr(self, "search_panel", None))
-            else:
-                panel.destroy()
-                self.search_panel = None
+                return
+            panel.destroy()
+            self.search_panel = None
 
     def toggle_search(self):
+        if self._debounced("search"):
+            return
         if self.search_panel is not None:
             self.close_search(animated=True)
+            self._stamp_toggle("search")
             return
         self.close_start()
         self.close_calendar()
+        self.close_action()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1305,73 +1488,259 @@ class Shell:
                               (lay.set_margin_top, 14),
                               (lay.set_margin_bottom, 12)):
             setter(value)
-        # p216: the GtkEntry placeholder did not render on the
-        # rig (focused RTL entry, empty box), so the search
-        # purpose is a real visible label, not placeholder-only.
-        search_title = Gtk.Label(label="ابحث في البرامج المثبتة")
-        search_title.get_style_context().add_class("title")
-        search_title.set_direction(Gtk.TextDirection.RTL)
-        search_title.set_xalign(0.0)
-        lay.pack_start(search_title, False, False, 0)
         entry = Gtk.Entry()
         entry.set_direction(Gtk.TextDirection.RTL)
         entry.get_style_context().add_class("search-entry")
-        entry.set_placeholder_text("اكتب اسم البرنامج...")
-        entry.set_size_request(-1, 40)
+        entry.set_placeholder_text("ابحث هنا")
+        try:
+            entry.set_icon_from_icon_name(
+                Gtk.EntryIconPosition.PRIMARY, "system-search")
+        except Exception:
+            pass
+        entry.set_size_request(-1, 42)
         lay.pack_start(entry, False, False, 0)
+        state = {"filter": "all"}
+        chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        chips.set_direction(Gtk.TextDirection.RTL)
+        chip_btns = {}
         results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_kinetic_scrolling(False)
         scroll.set_capture_button_press(False)
         scroll.add(results)
+        hist_path = os.path.expanduser(
+            "~/.local/share/mudif/search-history.json")
+        def load_hist():
+            try:
+                data = json.load(open(hist_path, encoding="utf-8"))
+                return [str(x) for x in data if str(x).strip()][:8]
+            except Exception:
+                return []
+        def save_hist(q):
+            q = (q or "").strip()
+            if not q:
+                return
+            hist = [q] + [x for x in load_hist() if x != q]
+            try:
+                os.makedirs(os.path.dirname(hist_path), exist_ok=True)
+                json.dump(hist[:8], open(hist_path, "w", encoding="utf-8"),
+                          ensure_ascii=False)
+            except Exception:
+                pass
+        shown = []
+        def theme_pix(names, size=28):
+            theme = Gtk.IconTheme.get_default()
+            for n in names:
+                try:
+                    return theme.load_icon(n, size, 0)
+                except Exception:
+                    continue
+            return None
+        def add_row(title, subtitle, pix, action):
+            row = Gtk.Button()
+            row.set_relief(Gtk.ReliefStyle.NONE)
+            row.get_style_context().add_class("search-row")
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            box.set_direction(Gtk.TextDirection.RTL)
+            if pix is not None:
+                box.pack_start(Gtk.Image.new_from_pixbuf(pix),
+                               False, False, 0)
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            lab = Gtk.Label(label=title)
+            lab.get_style_context().add_class("title")
+            lab.set_xalign(1.0)
+            texts.pack_start(lab, False, False, 0)
+            if subtitle:
+                sub = Gtk.Label(label=subtitle)
+                sub.get_style_context().add_class("app-row-id")
+                sub.set_xalign(1.0)
+                sub.set_ellipsize(3)
+                texts.pack_start(sub, False, False, 0)
+            box.pack_start(texts, True, True, 0)
+            row.add(box)
+            def clicked(_b, action=action, title=title):
+                save_hist(entry.get_text().strip() or title)
+                self.close_search()
+                action()
+            row.connect("clicked", clicked)
+            results.pack_start(row, False, False, 0)
+            shown.append(action)
+        def app_items(needle, settings_only=False, limit=8):
+            keys = ("config", "settings", "preferences", "pavucontrol",
+                    "إعدادات", "الصوت", "اللغة")
+            out = []
+            for a in self.apps:
+                hay = (a["name"] + " " + a["id"] + " " + a["exec"]).lower()
+                if settings_only and not any(k in hay for k in keys):
+                    continue
+                if needle and needle not in hay:
+                    continue
+                out.append(a)
+                if len(out) >= limit:
+                    break
+            return out
+        def file_items(needle, kind, limit=6):
+            if not needle:
+                return []
+            exts = {
+                "docs": (".pdf", ".doc", ".docx", ".odt", ".txt", ".xls",
+                         ".xlsx", ".ods", ".ppt", ".pptx", ".odp", ".md",
+                         ".csv"),
+                "photos": (".png", ".jpg", ".jpeg", ".gif", ".webp",
+                           ".bmp", ".svg"),
+            }
+            roots = [os.path.expanduser(p) for p in (
+                "~/Documents", "~/Desktop", "~/Downloads", "~/Pictures",
+                "~/Music", "~/Videos", "~")]
+            out, seen = [], set()
+            for root in roots:
+                if not os.path.isdir(root):
+                    continue
+                for base, dirs, files in os.walk(root):
+                    depth = base[len(root):].count(os.sep)
+                    if depth >= 2:
+                        dirs[:] = []
+                    dirs[:] = [d for d in dirs if not d.startswith(".")]
+                    names = dirs if kind == "folders" else files
+                    for name in names:
+                        if needle not in name.lower():
+                            continue
+                        if kind != "folders" and not name.lower().endswith(
+                                exts[kind]):
+                            continue
+                        path = os.path.join(base, name)
+                        if path in seen:
+                            continue
+                        seen.add(path)
+                        out.append(path)
+                        if len(out) >= limit:
+                            return out
+            return out
+        def refill(_entry=None):
+            for child in list(results.get_children()):
+                results.remove(child)
+                child.destroy()
+            shown.clear()
+            needle = entry.get_text().strip().lower()
+            f = state["filter"]
+            if not needle and f == "all":
+                head = Gtk.Box(
+                    orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                head.set_direction(Gtk.TextDirection.RTL)
+                lab = Gtk.Label(label="أخيرة")
+                lab.get_style_context().add_class("group-title")
+                head.pack_start(lab, False, False, 0)
+                clear = Gtk.Button(label="مسح السجل")
+                clear.set_relief(Gtk.ReliefStyle.NONE)
+                clear.get_style_context().add_class("all-apps-btn")
+                def do_clear(_b):
+                    try:
+                        os.remove(hist_path)
+                    except OSError:
+                        pass
+                    refill()
+                clear.connect("clicked", do_clear)
+                head.pack_end(clear, False, False, 0)
+                results.pack_start(head, False, False, 0)
+                hist = load_hist()
+                if not hist:
+                    lab = Gtk.Label(label="لا يوجد سجل بحث بعد")
+                    lab.get_style_context().add_class("clock")
+                    results.pack_start(lab, False, False, 0)
+                for q in hist:
+                    def again(q=q):
+                        entry.set_text(q)
+                        entry.grab_focus()
+                    row = Gtk.Button()
+                    row.set_relief(Gtk.ReliefStyle.NONE)
+                    row.get_style_context().add_class("search-row")
+                    box = Gtk.Box(
+                        orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                    box.set_direction(Gtk.TextDirection.RTL)
+                    pix = theme_pix(
+                        ("document-open-recent", "preferences-system-time"),
+                        22)
+                    if pix is not None:
+                        box.pack_start(Gtk.Image.new_from_pixbuf(pix),
+                                       False, False, 0)
+                    lab = Gtk.Label(label=q)
+                    lab.get_style_context().add_class("title")
+                    lab.set_xalign(1.0)
+                    box.pack_start(lab, True, True, 0)
+                    row.add(box)
+                    row.connect("clicked", lambda _b, q=q: again(q))
+                    results.pack_start(row, False, False, 0)
+                results.show_all()
+                return
+            added = set()
+            if f in ("all", "apps"):
+                for a in app_items(needle, limit=6 if f == "all" else 10):
+                    added.add(a["name"])
+                    add_row(a["name"], "برنامج", icon_pixbuf(a, 28),
+                            lambda a=a: launch(a))
+            if f in ("all", "settings"):
+                for a in app_items(needle, settings_only=True,
+                                   limit=3 if f == "all" else 10):
+                    if a["name"] in added:
+                        continue
+                    added.add(a["name"])
+                    add_row(a["name"], "إعدادات", icon_pixbuf(a, 28),
+                            lambda a=a: launch(a))
+            for kind, label, icons in (
+                    ("docs", "مستند", ("x-office-document", "text-x-generic")),
+                    ("folders", "مجلد", ("folder",)),
+                    ("photos", "صورة", ("image-x-generic",))):
+                if f in ("all", kind):
+                    for path in file_items(needle, kind,
+                                           3 if f == "all" else 10):
+                        add_row(os.path.basename(path),
+                                label + " • " + ltr(path), theme_pix(icons),
+                                lambda p=path: launch(
+                                    {"exec": "xdg-open " + shlex.quote(p)}))
+            if needle and f in ("all", "web"):
+                q = entry.get_text().strip()
+                add_row("بحث الويب عن " + q, "ويب",
+                        theme_pix(("applications-internet", "web-browser")),
+                        lambda q=q: launch({"exec": "xdg-open " + shlex.quote(
+                            "https://duckduckgo.com/?q="
+                            + urllib.parse.quote(q))}))
+            if not shown:
+                lab = Gtk.Label(label="لا توجد نتائج")
+                lab.get_style_context().add_class("title")
+                results.pack_start(lab, False, False, 0)
+            results.show_all()
+        for key, label in (("all", "الكل"), ("apps", "برامج"),
+                           ("docs", "مستندات"), ("web", "ويب"),
+                           ("settings", "إعدادات"), ("folders", "مجلدات"),
+                           ("photos", "صور")):
+            b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_style_context().add_class(
+                "filter-on" if key == "all" else "filter-chip")
+            def pick(_b, key=key):
+                state["filter"] = key
+                for k, btn in chip_btns.items():
+                    ctx = btn.get_style_context()
+                    ctx.remove_class("filter-on")
+                    ctx.remove_class("filter-chip")
+                    ctx.add_class("filter-on" if k == key else "filter-chip")
+                refill()
+            b.connect("clicked", pick)
+            chip_btns[key] = b
+            chips.pack_start(b, False, False, 0)
+        lay.pack_start(chips, False, False, 0)
         lay.pack_start(scroll, True, True, 0)
         hint = Gtk.Label(label="Enter للتشغيل  •  Esc للإغلاق")
         hint.get_style_context().add_class("clock")
         lay.pack_start(hint, False, False, 0)
         panel.add(lay)
-        shown = []
-        def refill(_entry=None):
-            for child in list(results.get_children()):
-                results.remove(child)
-            needle = entry.get_text().strip().lower()
-            shown.clear()
-            for a in self.apps:
-                hay = (a["name"] + " " + a["id"]).lower()
-                if needle and needle not in hay:
-                    continue
-                shown.append(a)
-                if len(shown) >= 8:
-                    break
-            if not shown:
-                lab = Gtk.Label(label="لا توجد نتائج")
-                lab.get_style_context().add_class("title")
-                results.pack_start(lab, False, False, 0)
-            for a in shown:
-                row = Gtk.Button()
-                row.set_relief(Gtk.ReliefStyle.NONE)
-                row.get_style_context().add_class("search-row")
-                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-                box.set_direction(Gtk.TextDirection.LTR)
-                pix = icon_pixbuf(a, 28)
-                if pix is not None:
-                    box.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-                lab = Gtk.Label(label=a["name"])
-                lab.get_style_context().add_class("title")
-                lab.set_xalign(0)
-                box.pack_start(lab, True, True, 0)
-                row.add(box)
-                def clicked(_b, a=a):
-                    self.close_search()
-                    launch(a)
-                row.connect("clicked", clicked)
-                results.pack_start(row, False, False, 0)
-            results.show_all()
         def activate(_entry):
             if shown:
-                app = shown[0]
+                save_hist(entry.get_text())
+                action = shown[0]
                 self.close_search()
-                launch(app)
+                action()
         def key_press(_w, event):
             if event.keyval == Gdk.KEY_Escape:
                 self.close_search()
@@ -1381,46 +1750,610 @@ class Shell:
         entry.connect("activate", activate)
         panel.connect("key-press-event", key_press)
         refill()
-        w = min(520, self.W - 24)
-        h = min(430, max(300, self.H - 130))
+        w = min(560, self.W - 24)
+        h = min(520, max(340, self.H - 116))
         self.search_panel = panel
+        panel.set_accept_focus(True)
         self._animate_panel(panel, w, h, max(4, self.H - 116 - h))
         entry.grab_focus()
+        self._stamp_toggle("search")
 
-    def request_bluetooth(self):
-        # Guest cannot reach Android Bluetooth. Write one request
-        # into the shared /tmp bind; ViewerOverlay polls it and
-        # opens the real native Bluetooth menu (scan/pair/connect).
+    def close_taskview(self, animated=False):
+        if self.taskview_panel is not None:
+            panel = self.taskview_panel
+            self.taskview_panel = None
+            panel.destroy()
+
+    def toggle_taskview(self):
+        if self._debounced("taskview"):
+            return
+        if self.taskview_panel is not None:
+            self.close_taskview(); self._stamp_toggle("taskview")
+            return
+        self.close_start(); self.close_search()
+        self.close_calendar(); self.close_action()
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        lay.set_margin_start(16); lay.set_margin_end(16)
+        lay.set_margin_top(14); lay.set_margin_bottom(12)
+        title = Gtk.Label(label="عرض المهام")
+        title.get_style_context().add_class("title")
+        lay.pack_start(title, False, False, 0)
+        wins = []
+        if Wnck is not None:
+            try:
+                scr = Wnck.Screen.get_default()
+                scr.force_update()
+                wins = [w for w in scr.get_windows()
+                        if not w.is_skip_tasklist()]
+            except Exception:
+                wins = []
+        xwins = []
+        if not wins:
+            try:
+                out = subprocess.run(
+                    ["xdotool", "search", "--onlyvisible", "--name", "."],
+                    capture_output=True, text=True, timeout=3).stdout
+                for xid in out.split():
+                    name = subprocess.run(
+                        ["xdotool", "getwindowname", xid],
+                        capture_output=True, text=True,
+                        timeout=3).stdout.strip()
+                    if not name:
+                        continue
+                    if name.startswith(("mudif-shell", "pcmanfm-desktop")):
+                        continue
+                    xwins.append((xid, name))
+            except Exception:
+                xwins = []
+        if not wins and not xwins:
+            empty = Gtk.Label(label="لا نوافذ مفتوحة")
+            empty.get_style_context().add_class("clock")
+            lay.pack_start(empty, False, False, 0)
+        grid = Gtk.Grid(); grid.set_column_spacing(8)
+        grid.set_row_spacing(8); grid.set_column_homogeneous(True)
+        for i, w in enumerate(wins[:12]):
+            btn = Gtk.Button(); btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.get_style_context().add_class("all-apps-btn")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            try:
+                pix = w.get_icon()
+                if pix is not None:
+                    box.pack_start(Gtk.Image.new_from_pixbuf(
+                        pix.scale_simple(40, 40, 2)), False, False, 0)
+            except Exception:
+                pass
+            lab = Gtk.Label(label=w.get_name() or "نافذة")
+            lab.set_ellipsize(3); lab.set_max_width_chars(18)
+            box.pack_start(lab, False, False, 0)
+            btn.add(box); btn.set_size_request(-1, 92)
+            def act(_b, w=w):
+                self.close_taskview()
+                try:
+                    w.activate(0)
+                except Exception as exc:
+                    shell_log(f"taskview activate failed: {exc!r}")
+            btn.connect("clicked", act)
+            grid.attach(btn, i % 4, i // 4, 1, 1)
+        for i, (xid, name) in enumerate(xwins[:12]):
+            btn = Gtk.Button(label=name)
+            btn.get_style_context().add_class("all-apps-btn")
+            btn.set_size_request(-1, 92)
+            def actx(_b, xid=xid):
+                self.close_taskview()
+                launch({"exec": "xdotool windowactivate %s" % xid})
+            btn.connect("clicked", actx)
+            grid.attach(btn, i % 4, i // 4, 1, 1)
+        lay.pack_start(grid, False, False, 0)
+        panel.add(lay)
+        wdt = min(760, max(320, self.W - 32))
+        hgt = min(420, max(240, self.H - 140))
+        panel.set_gravity(Gdk.Gravity.STATIC); panel.set_resizable(False)
+        panel.set_size_request(wdt, hgt)
+        self.taskview_panel = panel
+        self._animate_panel(
+            panel, wdt, hgt, max(8, self.H - 116 - hgt),
+            final_x=max(8, (self.W - wdt) // 2))
+        self._stamp_toggle("taskview")
+
+    def _quick_toggle(self, key, on_cmd, off_cmd):
+        on = not self._quick.get(key, False)
+        self._quick[key] = on
+        launch({"exec": on_cmd if on else off_cmd})
+        shell_log(f"quick {key!s}={on!s}")
+        return on
+
+    def close_action(self, animated=False):
+        if self.action_panel is not None:
+            panel = self.action_panel
+            if animated:
+                self._animate_close(
+                    panel, lambda: setattr(self, "action_panel", None))
+                return
+            panel.destroy()
+            self.action_panel = None
+
+    def toggle_action(self):
+        if self._debounced("action"):
+            return
+        if self.action_panel is not None:
+            self.close_action(animated=True)
+            self._stamp_toggle("action")
+            return
         self.close_start()
         self.close_search()
+        self.close_calendar(); self.close_taskview(); self.close_panel()
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        lay.set_margin_start(16); lay.set_margin_end(16)
+        lay.set_margin_top(14); lay.set_margin_bottom(12)
+        title = Gtk.Label(label="مركز الإجراءات")
+        title.get_style_context().add_class("title")
+        title.set_direction(Gtk.TextDirection.RTL)
+        title.set_xalign(0.0)
+        lay.pack_start(title, False, False, 0)
+        import json as _json
+        notes = []
+        path = os.path.expanduser(
+            "~/.local/share/mudif/notifications.jsonl")
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        d = _json.loads(line)
+                        notes.append((str(d.get("title", "")),
+                                      str(d.get("body", ""))))
+                    except Exception:
+                        continue
+        except OSError:
+            pass
+        if not notes:
+            empty = Gtk.Label(label="لا إشعارات جديدة")
+            empty.get_style_context().add_class("clock")
+            empty.set_direction(Gtk.TextDirection.RTL)
+            empty.set_xalign(0.0)
+            lay.pack_start(empty, False, False, 0)
+        for t, b in notes[-6:][::-1]:
+            card = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            card.set_direction(Gtk.TextDirection.RTL)
+            lt = Gtk.Label(label=t)
+            lt.get_style_context().add_class("title")
+            lt.set_xalign(0.0)
+            lt.set_line_wrap(True)
+            card.pack_start(lt, False, False, 0)
+            if b:
+                lb = Gtk.Label(label=b)
+                lb.get_style_context().add_class("clock")
+                lb.set_xalign(0.0)
+                lb.set_line_wrap(True)
+                card.pack_start(lb, False, False, 0)
+            lay.pack_start(card, False, False, 0)
+        if notes:
+            clear = Gtk.Button(label="مسح الكل")
+            clear.get_style_context().add_class("cal-nav")
+            def do_clear(_b):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                self.close_action()
+            clear.connect("clicked", do_clear)
+            lay.pack_start(clear, False, False, 0)
+        try:
+            mem = {}
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, _, v = line.partition(":")
+                    mem[k.strip()] = v.strip()
+            total = int(mem["MemTotal"].split()[0]) // 1024
+            avail = int(mem["MemAvailable"].split()[0]) // 1024
+            state = "الذاكرة المتاحة: %s" % ltr(
+                "%d / %d MB" % (avail, total))
+        except Exception:
+            state = "الذاكرة: غير معروفة"
+        try:
+            st = os.statvfs(os.path.expanduser("~"))
+            free_gb = st.f_bavail * st.f_frsize / 1000000000.0
+            state += "  •  التخزين الحر: %s" % ltr("%.1f GB" % free_gb)
+        except Exception:
+            pass
+        slab = Gtk.Label(label=state)
+        slab.get_style_context().add_class("clock")
+        slab.set_direction(Gtk.TextDirection.RTL)
+        slab.set_xalign(0.0)
+        slab.set_line_wrap(True)
+        lay.pack_start(slab, False, False, 0)
+        bright = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 30, 100, 5)
+        bright.set_value(100); bright.set_draw_value(False)
+        bright.set_tooltip_text("السطوع")
+        def bright_changed(sc):
+            v = sc.get_value() / 100.0
+            launch({"exec": "xrandr --output $(xrandr | awk "
+                    "'/ connected/{print $1; exit}') "
+                    "--brightness %.2f 2>/dev/null; true" % v})
+        bright.connect("value-changed", bright_changed)
+        lay.pack_start(bright, False, False, 0)
+        grid = Gtk.Grid()
+        grid.set_column_homogeneous(True)
+        grid.set_column_spacing(6)
+        grid.set_row_spacing(6)
+        tiles = [
+            ("Wi-Fi", "printf 'wifi\\n' > /tmp/mudif-wifi.request"),
+            ("وضع الطيران",
+             "printf 'airplane\\n' > /tmp/mudif-airplane.request"),
+            ("إضاءة ليلية", "night"),
+            ("لقطة شاشة", "screenshot"),
+            ("بلوتوث", None),
+            ("الصوت", "command -v pavucontrol-qt >/dev/null && "
+             "pavucontrol-qt || pavucontrol || lxqt-config"),
+            ("الإعدادات", "lxqt-config"),
+            ("الملفات", "mudif-explorer"),
+            ("الطرفية", "mudif-terminal"),
+            ("التقويم", "calendar"),
+        ]
+        for i, (label, exe) in enumerate(tiles):
+            btn = Gtk.Button(label=label)
+            btn.get_style_context().add_class("cal-nav")
+            btn.set_size_request(-1, 44)
+            def tile_clicked(_b, exe=exe, label=label):
+                self.close_action()
+                if label == "Wi-Fi":
+                    self.toggle_panel("wifi")
+                    return
+                if label == "الإعدادات":
+                    self.toggle_panel("settings")
+                    return
+                if label == "الصوت":
+                    self.toggle_panel("sound")
+                    return
+                if exe == "night":
+                    self._quick_toggle(
+                        "night",
+                        "xrandr --output $(xrandr | awk "
+                        "'/ connected/{print $1; exit}') "
+                        "--gamma 1:0.85:0.65 2>/dev/null; true",
+                        "xrandr --output $(xrandr | awk "
+                        "'/ connected/{print $1; exit}') "
+                        "--gamma 1:1:1 2>/dev/null; true")
+                    return
+                if exe == "screenshot":
+                    launch({"exec": "mkdir -p ~/Pictures; python3 -c "
+                            "\"import gi,datetime; "
+                            "gi.require_version('Gdk','3.0'); "
+                            "from gi.repository import Gdk; "
+                            "r=Gdk.get_default_root_window(); "
+                            "pb=Gdk.pixbuf_get_from_window(r,0,0,"
+                            "r.get_width(),r.get_height()); "
+                            "pb.savev(__import__('os').path.expanduser("
+                            "'~/Pictures/mudif-'+datetime.datetime.now()"
+                            ".strftime('%Y%m%d-%H%M%S')+'.png'),"
+                            "'png',[],[])\""})
+                    return
+                if exe is None:
+                    self.request_bluetooth()
+                    return
+                if exe == "calendar":
+                    self.toggle_calendar()
+                    return
+                launch({"exec": exe})
+            btn.connect("clicked", tile_clicked)
+            grid.attach(btn, i % 3, i // 3, 1, 1)
+        lay.pack_start(grid, False, False, 0)
+        panel.add(lay)
+        w = min(380, self.W - 24)
+        h = min(520, max(360, self.H - 116))
+        panel.set_gravity(Gdk.Gravity.STATIC)
+        panel.set_resizable(False)
+        panel.set_size_request(w, h)
+        self.action_panel = panel
+        self._animate_panel(
+            panel, w, h, max(4, self.H - 116 - h),
+            final_x=max(4, self.W - w - 12))
+        self._stamp_toggle("action")
+
+    def close_panel(self):
+        if getattr(self, "extra_panel", None) is not None:
+            self.extra_panel.destroy(); self.extra_panel = None
+            self._extra_key = None
+
+    def _card(self, lay, title, body=None):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        card.get_style_context().add_class("mudif-card")
+        card.set_direction(Gtk.TextDirection.RTL)
+        t = Gtk.Label(label=title); t.get_style_context().add_class("title")
+        t.set_xalign(0.0); t.set_line_wrap(True)
+        card.pack_start(t, False, False, 0)
+        if body:
+            b = Gtk.Label(label=body); b.get_style_context().add_class("clock")
+            b.set_xalign(0.0); b.set_line_wrap(True)
+            card.pack_start(b, False, False, 0)
+        lay.pack_start(card, False, False, 0)
+        return card
+
+    def _soft_btn(self, lay, label, cb):
+        b = Gtk.Button(label=label)
+        b.get_style_context().add_class("mudif-soft")
+        b.set_size_request(-1, 44)
+        b.connect("clicked", lambda _b: cb())
+        lay.pack_start(b, False, False, 0)
+        return b
+
+    def toggle_panel(self, key):
+        if self._debounced("panel-" + key):
+            return
+        if getattr(self, "_extra_key", None) == key:
+            self.close_panel(); self._stamp_toggle("panel-" + key)
+            return
+        self.close_start(); self.close_search(); self.close_calendar()
+        self.close_action(); self.close_taskview(); self.close_panel()
+        panel = self.window(dock=True)
+        panel.get_style_context().add_class("panel")
+        lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lay.set_direction(Gtk.TextDirection.LTR)
+        lay.set_margin_start(16); lay.set_margin_end(16)
+        lay.set_margin_top(14); lay.set_margin_bottom(12)
+        titles = {"wifi": "Wi-Fi", "sound": "الصوت",
+                  "battery": "البطارية",
+                  "language": "اللغة ولوحة المفاتيح",
+                  "news": "الطقس والأخبار", "settings": "الإعدادات"}
+        title = Gtk.Label(label=titles[key])
+        title.get_style_context().add_class("title")
+        title.set_direction(Gtk.TextDirection.RTL); title.set_xalign(0.0)
+        lay.pack_start(title, False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_kinetic_scrolling(False); scroll.set_capture_button_press(False)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scroll.add(body); lay.pack_start(scroll, True, True, 0)
+        getattr(self, "_panel_" + key)(body)
+        panel.add(lay)
+        w = min(420, self.W - 24); h = min(560, max(380, self.H - 116))
+        panel.set_gravity(Gdk.Gravity.STATIC); panel.set_resizable(False)
+        panel.set_size_request(w, h)
+        self.extra_panel = panel; self._extra_key = key
+        self._animate_panel(panel, w, h, max(4, self.H - 116 - h),
+                            final_x=12)
+        self._stamp_toggle("panel-" + key)
+
+    def _request(self, name, value="open"):
+        try:
+            with open("/tmp/mudif-%s.request" % name, "w") as f:
+                f.write(value + "\n")
+            shell_log(f"{name!s} request {value!s}")
+        except OSError as exc:
+            shell_log(f"{name!s} request failed: {exc!r}")
+
+    def _panel_wifi(self, lay):
+        nets = []
+        try:
+            out = subprocess.run(
+                ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
+                 "dev", "wifi"],
+                capture_output=True, text=True, timeout=6).stdout
+            for line in out.splitlines():
+                p = line.split(":")
+                if len(p) >= 3 and p[1]:
+                    nets.append((p[0] == "*", p[1], p[2]))
+        except Exception:
+            pass
+        if nets:
+            for used, ssid, sig in nets[:10]:
+                self._card(lay, ("متصل: " if used else "") + ssid,
+                           "الإشارة: %s%%" % ltr(sig))
+        else:
+            self._card(
+                lay, "شبكات Wi-Fi",
+                "الضيف ما كيشوفش راديو الهاتف. افتح قائمة Wi-Fi "
+                "الحقيقية ديال أندرويد من الزر تحت.")
+        self._soft_btn(lay, "فتح Wi-Fi في الهاتف",
+                       lambda: self._request("wifi"))
+        self._soft_btn(lay, "وضع الطيران",
+                       lambda: self._request("airplane"))
+        self._soft_btn(lay, "نقطة اتصال الهاتف",
+                       lambda: self._request("hotspot"))
+        self._soft_btn(lay, "إعدادات الشبكة والإنترنت",
+                       lambda: launch({"exec": "lxqt-config"}))
+
+    def _panel_sound(self, lay):
+        vol, muted = self._volume_state()
+        self._card(
+            lay, "مخرج الصوت",
+            "الحجم: %s" % (ltr("%d%%" % vol) if vol is not None
+                           else "غير معروف")
+            + ("  •  صامت" if muted else ""))
+        scale = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        scale.set_value(vol if vol is not None else 50)
+        scale.set_draw_value(True)
+        def changed(sc):
+            v = int(sc.get_value())
+            launch({"exec": "XDG_RUNTIME_DIR=/run/user/0 pactl "
+                    "set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null; "
+                    "XDG_RUNTIME_DIR=/run/user/0 pactl set-sink-mute "
+                    "@DEFAULT_SINK@ 0 2>/dev/null; true" % v})
+        scale.connect("value-changed", changed)
+        lay.pack_start(scale, False, False, 0)
+        self._soft_btn(lay, "كتم / إلغاء الكتم", lambda: launch(
+            {"exec": "XDG_RUNTIME_DIR=/run/user/0 pactl set-sink-mute "
+                     "@DEFAULT_SINK@ toggle 2>/dev/null; true"}))
+        self._soft_btn(lay, "خلاط الصوت الكامل", lambda: launch(
+            {"exec": "command -v pavucontrol-qt >/dev/null && "
+                     "XDG_RUNTIME_DIR=/run/user/0 pavucontrol-qt || "
+                     "XDG_RUNTIME_DIR=/run/user/0 pavucontrol || "
+                     "lxqt-config"}))
+
+    def _panel_battery(self, lay):
+        cap = status = None
+        for base in sorted(glob.glob("/sys/class/power_supply/*")):
+            try:
+                cap = open(base + "/capacity").read().strip()
+                status = open(base + "/status").read().strip()
+                break
+            except OSError:
+                continue
+        if cap is not None:
+            self._card(lay, "البطارية %s" % ltr(cap + "%"),
+                       "الحالة: " + str(status))
+        else:
+            self._card(
+                lay, "البطارية",
+                "الضيف ما كيقراش بطارية الهاتف مباشرة. افتح إعدادات "
+                "بطارية أندرويد من الزر تحت.")
+        self._soft_btn(lay, "بطارية الهاتف",
+                       lambda: self._request("battery"))
+        self._soft_btn(lay, "إعدادات الطاقة",
+                       lambda: launch({"exec": "lxqt-config"}))
+
+    def _panel_language(self, lay):
+        for code, label, layout in (
+                ("ENG", "Anglais (États-Unis) — Clavier Anglais", "us"),
+                ("FRA", "Français (France) — Clavier Français", "fr"),
+                ("ع", "Arabe (Maroc) — Clavier Arabe AZERTY", "ara,fr")):
+            def pick(layout=layout, code=code):
+                launch({"exec": "setxkbmap -layout %s 2>/dev/null; true"
+                        % layout})
+                shell_log("keyboard layout " + layout)
+            self._soft_btn(lay, f"{code!s}   {label!s}", pick)
+        self._soft_btn(lay, "تفضيلات اللغة", lambda: launch(
+            {"exec": "command -v lxqt-config-input >/dev/null && "
+                     "lxqt-config-input || lxqt-config"}))
+
+    def _panel_news(self, lay):
+        self._card(lay, "الطقس والأخبار", "كنجيب الطقس الحقيقي دابا...")
+        holder = lay.get_children()[-1]
+        def fetch():
+            import json as _j; import urllib.request
+            text = None
+            try:
+                url = ("https://api.open-meteo.com/v1/forecast?"
+                       "latitude=33.27&longitude=-7.59&current="
+                       "temperature_2m,relative_humidity_2m,weather_code"
+                       "&daily=temperature_2m_max,temperature_2m_min"
+                       "&timezone=Africa%2FCasablanca")
+                with urllib.request.urlopen(url, timeout=8) as r:
+                    d = _j.load(r)
+                cur = d["current"]; day = d["daily"]
+                text = (
+                    f"برشيد الآن: "
+                    f"{ltr(str(cur['temperature_2m']) + '°C')!s}، "
+                    f"الرطوبة: "
+                    f"{ltr(str(cur['relative_humidity_2m']) + '%')!s}\n"
+                    f"اليوم: الأعلى "
+                    f"{ltr(str(day['temperature_2m_max'][0]) + '°C')!s}، "
+                    f"الأدنى "
+                    f"{ltr(str(day['temperature_2m_min'][0]) + '°C')!s}")
+            except Exception:
+                text = "الطقس ما وصلش: ما كاينش اتصال أو المصدر ما جاوبش."
+            def show():
+                for c in list(holder.get_children())[1:]:
+                    holder.remove(c)
+                b = Gtk.Label(label=text)
+                b.get_style_context().add_class("clock")
+                b.set_xalign(0.0); b.set_line_wrap(True)
+                holder.pack_start(b, False, False, 0); holder.show_all()
+                return False
+            GLib.idle_add(show)
+        import threading
+        threading.Thread(target=fetch, daemon=True).start()
+        self._soft_btn(lay, "الأخبار في المتصفح", lambda: launch(
+            {"exec": "xdg-open https://news.google.com/?hl=ar "
+                     "2>/dev/null; true"}))
+
+    def _panel_settings(self, lay):
+        cats = [
+            ("النظام", "العرض، الصوت، الإشعارات، الطاقة", "lxqt-config"),
+            ("الأجهزة", "Bluetooth، الطابعات، الفأرة", "bluetooth"),
+            ("الشبكة والإنترنت", "Wi-Fi، وضع الطيران، VPN", "wifi"),
+            ("التخصيص", "الخلفية، شاشة القفل، الألوان", "lxqt-config"),
+            ("التطبيقات", "إلغاء التثبيت، الافتراضية", "lxqt-config"),
+            ("الوقت واللغة", "الصوت، المنطقة، التاريخ", "language"),
+            ("الألعاب", "وضع اللعب والالتقاط", "lxqt-config"),
+            ("الخصوصية", "الموقع، الكاميرا، الميكروفون", "lxqt-config"),
+        ]
+        for name, desc, act in cats:
+            def go(act=act):
+                if act == "bluetooth":
+                    self.request_bluetooth()
+                    return
+                if act in ("wifi", "language"):
+                    self.close_panel(); self.toggle_panel(act)
+                    return
+                launch({"exec": act})
+            card = self._card(lay, name, desc)
+            b = Gtk.Button(label="فتح")
+            b.get_style_context().add_class("mudif-btn")
+            b.connect("clicked", lambda _b: go())
+            card.pack_start(b, False, False, 0)
+
+    def request_bluetooth(self):
+        self.close_start()
+        self.close_search()
+        self.close_calendar()
+        self.close_action()
         try:
             with open("/tmp/mudif-bluetooth.request", "w") as f:
                 f.write("open\n")
-        except OSError:
-            pass
+            shell_log("bluetooth request written")
+        except OSError as exc:
+            shell_log(f"bluetooth request failed: {exc!r}")
 
     def close_start(self, animated=False):
-        # Any launch (column, pinned, search, tray, grid) closes
-        # the start menu; p206 rig: column Files opened BEHIND a
-        # still-open menu. Toggle-close animates; launches close
-        # at once so the program is never behind the card.
         if self.start is not None:
             panel = self.start
             if animated:
                 self._animate_close(
                     panel, lambda: setattr(self, "start", None))
-            else:
-                panel.destroy()
-                self.start = None
+                return
+            panel.destroy()
+            self.start = None
+
+    def _press(self, btn, key, fn):
+        def pressed(_b, event):
+            if event.button != 1 or self._debounced(key):
+                return False
+            fn()
+            return True
+        btn.connect("button-press-event", pressed)
+
+    def _debounced(self, key):
+        import time
+        now = time.monotonic()
+        last = getattr(self, "_toggle_times", {}).get(key, 0.0)
+        if now - last < 0.45:
+            return True
+        if not hasattr(self, "_toggle_times"):
+            self._toggle_times = {}
+        self._toggle_times[key] = now
+        return False
+
+    def _stamp_toggle(self, key):
+        import time
+        if not hasattr(self, "_toggle_times"):
+            self._toggle_times = {}
+        self._toggle_times[key] = time.monotonic()
+
     def toggle_start(self):
+        if self._debounced("start"):
+            return
         try:
             self._toggle_start_impl()
         except Exception as exc:
             import traceback
-            shell_log("toggle_start failed: %r\n%s" % (
-                exc, traceback.format_exc()))
+            shell_log(f"toggle_start failed: {exc!r}\n"
+                      f"{traceback.format_exc()!s}")
             self.start = None
             self._fallback_start()
+        self._stamp_toggle("start")
+
     def _fallback_start(self):
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
@@ -1439,15 +2372,17 @@ class Shell:
             lay.pack_start(btn, False, False, 0)
         panel.add(lay)
         w = min(520, max(300, self.W - 32))
-        h = min(520, max(320, self.H - 112))
+        h = min(520, max(320, self.H - 124))
         self.start = panel
-        self._animate_panel(panel, w, h, max(8, (self.H - h) // 2))
+        self._animate_panel(panel, w, h, max(8, self.H - 116 - h))
+
     def _toggle_start_impl(self):
         if self.start is not None:
             self.close_start(animated=True)
             return
         self.close_calendar()
         self.close_search()
+        self.close_action(); self.close_taskview()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1456,17 +2391,29 @@ class Shell:
         lay.set_margin_end(16)
         lay.set_margin_top(10)
         lay.set_margin_bottom(8)
-        search = Gtk.Button(label="⌕   ابحث في التطبيقات والملفات والإعدادات")
+        search = Gtk.Button()
+        sbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        sbox.set_direction(Gtk.TextDirection.RTL)
+        try:
+            spix = Gtk.IconTheme.get_default().load_icon(
+                "system-search", 18, 0)
+            sbox.pack_start(Gtk.Image.new_from_pixbuf(spix),
+                            False, False, 0)
+        except Exception:
+            pass
+        sbox.pack_start(
+            Gtk.Label(label="ابحث في التطبيقات والملفات والإعدادات"),
+            False, False, 0)
+        sbox.set_halign(Gtk.Align.CENTER)
+        sbox.set_valign(Gtk.Align.CENTER)
+        search.add(sbox)
         search.get_style_context().add_class("search")
-        search.set_size_request(-1, 30)
+        search.set_size_request(-1, 36)
         def do_search(_b):
             if not drag["moved"]:
                 self.toggle_search()
         search.connect("clicked", do_search)
         lay.pack_start(search, False, False, 0)
-        # Windows layout: Pinned header with an All apps button
-        # that slides to the full alphabetical list (owner
-        # 2026-12-20: all apps, organised, like Windows).
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         header.set_direction(Gtk.TextDirection.LTR)
         title = Gtk.Label(label="مثبتة")
@@ -1482,9 +2429,10 @@ class Shell:
         grid.set_column_spacing(4)
         grid.set_row_spacing(4)
         grid.set_column_homogeneous(True)
-        cols = 6 if self.W >= self.H else 4
-        for i, a in enumerate(self.apps[:12]):
-            grid.attach(cell(a, 24, dark=True, on_click=self.close_start,
+        cols = 4
+        for i, a in enumerate(self.apps[:8]):
+            grid.attach(cell(a, 28, dark=True, on_click=self.close_start,
+                             tile=i,
                              should_click=lambda: not drag["moved"]),
                         i % cols, i // cols, 1, 1)
         lay.pack_start(grid, False, False, 0)
@@ -1492,38 +2440,23 @@ class Shell:
         title2.get_style_context().add_class("title")
         title2.set_xalign(1.0)
         lay.pack_start(title2, False, False, 0)
-        # Recommended as an equal grid so every label has the same
-        # width and stays visible (p205: labels below scroll fold).
         row = Gtk.Grid()
         row.set_column_spacing(4)
         row.set_column_homogeneous(True)
-        for i, a in enumerate(self.apps[12:16] or self.apps[:4]):
+        for i, a in enumerate(self.apps[8:12] or self.apps[:4]):
             row.attach(cell(a, 20, dark=True,
                             on_click=self.close_start,
-                            should_click=lambda: not drag["moved"]), i, 0, 1, 1)
+                            should_click=lambda: not drag["moved"]),
+                       i % 2, i // 2, 1, 1)
         lay.pack_start(row, False, False, 0)
-        # Footer FIXED at panel bottom (p204 rig: it never showed,
-        # the body preferred height pushed it out of the fixed
-        # panel). Body scrolls, footer always visible: Mudif user
-        # with the real penguin icon + power, Arabic labels.
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         for child in list(lay.get_children()):
             lay.remove(child)
             body.pack_start(child, False, False, 0)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        # p207 cold rig: grid cells inside this scroll never got
-        # the tap (column/pinned outside it worked). Kinetic
-        # scrolling captures touch button-press; disable it and
-        # the capture so cells receive clicked like the column.
         scroll.set_kinetic_scrolling(False)
         scroll.set_capture_button_press(False)
-        # Finger drag-scroll, done by hand: kinetic scrolling
-        # ate the tap on this X server (p207), but with it off
-        # the all-apps list could not be scrolled by finger at
-        # all. A press that moves >8px scrolls the adjustment
-        # and suppresses the row click on release; a still tap
-        # still launches. Release keeps a short momentum glide.
         drag = {"y": None, "val": 0.0, "moved": False,
                 "vel": 0.0, "t": 0, "glide": None}
         def drag_press(_w, event):
@@ -1548,8 +2481,8 @@ class Shell:
             if not drag["moved"]:
                 return False
             if event.time > drag["t"]:
-                drag["vel"] = (event.y_root - drag["ly"]) / \
-                    max(1, event.time - drag["t"])
+                drag["vel"] = (event.y_root - drag["ly"]) / max(
+                    1, event.time - drag["t"])
             drag["ly"] = event.y_root
             drag["t"] = event.time
             scroll.get_vadjustment().set_value(drag["val"] - dy)
@@ -1559,8 +2492,6 @@ class Shell:
             vel = drag["vel"]
             drag["y"] = None
             if was_moved:
-                # Suppress only the click from this release. Leaving
-                # moved=True ate the next real tap (dead first tap).
                 GLib.idle_add(lambda: drag.__setitem__("moved", False))
             if was_moved and abs(vel) > 0.25:
                 state = {"v": -vel * 16}
@@ -1584,16 +2515,9 @@ class Shell:
         for widget in [search, all_btn] + list(grid.get_children()) + \
                 list(row.get_children()):
             attach_drag(widget)
-        # Three pages in one card with a slide transition:
-        # home (pinned/recommended), all apps (full list grouped
-        # by first letter, Windows style), account (footer user
-        # button target: real settings/lock/sign-out actions).
         stack = Gtk.Stack()
         stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         stack.set_transition_duration(220)
-        # Non-homogeneous: the all-apps page natural width must
-        # not stretch the home page and push its All-apps button
-        # off the card (rig 2026-12-20: button invisible).
         stack.set_hhomogeneous(False)
         stack.set_vhomogeneous(False)
         stack.add_named(body, "home")
@@ -1602,8 +2526,10 @@ class Shell:
         all_head.set_direction(Gtk.TextDirection.LTR)
         back_btn = Gtk.Button(label="›  رجوع")
         back_btn.get_style_context().add_class("all-apps-btn")
-        back_btn.connect("clicked",
-                         lambda _b: (not drag["moved"]) and stack.set_visible_child_name("home"))
+        back_btn.connect(
+            "clicked",
+            lambda _b: (not drag["moved"]) and
+            stack.set_visible_child_name("home"))
         attach_drag(back_btn)
         all_head.pack_start(back_btn, False, False, 0)
         all_title = Gtk.Label(label="كل التطبيقات")
@@ -1660,8 +2586,10 @@ class Shell:
         acc_head.set_direction(Gtk.TextDirection.LTR)
         acc_back = Gtk.Button(label="›  رجوع")
         acc_back.get_style_context().add_class("all-apps-btn")
-        acc_back.connect("clicked",
-                         lambda _b: (not drag["moved"]) and stack.set_visible_child_name("home"))
+        acc_back.connect(
+            "clicked",
+            lambda _b: (not drag["moved"]) and
+            stack.set_visible_child_name("home"))
         attach_drag(acc_back)
         acc_head.pack_start(acc_back, False, False, 0)
         acc_title = Gtk.Label(label="الحساب")
@@ -1673,9 +2601,6 @@ class Shell:
         who.get_style_context().add_class("title")
         who.set_xalign(0.5)
         account.pack_start(who, False, False, 0)
-        # Every account action is real: settings opens the Mudif
-        # settings program, lock/sign-out go through lxqt-leave
-        # when present. No dead footer button (owner 2026-12-20).
         for label, cmd in (
                 ("إعدادات الحساب والنظام", "lxqt-config"),
                 ("قفل الشاشة",
@@ -1696,11 +2621,11 @@ class Shell:
             ab.connect("clicked", acc_clicked)
             account.pack_start(ab, False, False, 0)
         stack.add_named(account, "account")
-        all_btn.connect("clicked",
-                        lambda _b: (not drag["moved"]) and stack.set_visible_child_name("all"))
+        all_btn.connect(
+            "clicked",
+            lambda _b: (not drag["moved"]) and
+            stack.set_visible_child_name("all"))
         scroll.add(stack)
-        # Dragging on group labels / empty list area scrolls too
-        # (events the rows do not consume bubble to the viewport).
         viewport = scroll.get_child()
         if viewport is not None:
             attach_drag(viewport)
@@ -1713,15 +2638,11 @@ class Shell:
         power.set_relief(Gtk.ReliefStyle.NONE)
         power.get_style_context().add_class("all-apps-btn")
         def power_clicked(_b):
-            # Real power dialog, not a dead close (owner footer
-            # defect): lxqt-leave offers lock/logout/shutdown.
             self.close_start()
             launch({"exec": "command -v lxqt-leave >/dev/null "
                             "&& lxqt-leave || lxqt-config"})
         power.connect("clicked", power_clicked)
         foot.pack_start(power, False, False, 0)
-        # Footer user is a real button opening the account page
-        # (was a plain label: dead to taps, owner 2026-12-20).
         user_btn = Gtk.Button()
         user_btn.set_relief(Gtk.ReliefStyle.NONE)
         user_btn.get_style_context().add_class("all-apps-btn")
@@ -1730,14 +2651,13 @@ class Shell:
         user = Gtk.Label(label="مستخدم مضيف")
         user.get_style_context().add_class("title")
         user_box.pack_start(user, False, False, 0)
-        logo = "/usr/share/icons/mudif-sample/mudif-app.png"
-        if os.path.exists(logo):
-            try:
-                pix = circular_pixbuf(logo, 28)
+        try:
+            pix = mudif_logo_pixbuf(28)
+            if pix is not None:
                 user_box.pack_start(Gtk.Image.new_from_pixbuf(pix),
                                     False, False, 0)
-            except Exception:
-                pass
+        except Exception:
+            pass
         user_btn.add(user_box)
         user_btn.connect(
             "clicked",
@@ -1746,18 +2666,527 @@ class Shell:
         foot.set_size_request(-1, 36)
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
-        # Exact centred card: 560x520 landscape, fits portrait
-        # with 16px side margins and 56px top/bottom reserve.
         w = min(560, max(300, self.W - 32))
-        h = min(520, max(320, self.H - 112))
+        h = min(520, max(320, self.H - 124))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
         self.start = panel
-        self._animate_panel(panel, w, h, max(8, (self.H - h) // 2))
+        self._animate_panel(panel, w, h, max(8, self.H - 116 - h))
+
+
+
+# ---------- Windows desktop right-click menu ----------
+# Owner 2026-12-21: right-click on the desktop exactly like his
+# Windows pictures, everything working. pcmanfm-qt's own menu
+# cannot be reshaped, so the shell passive-grabs button 3 on the
+# pcmanfm desktop window only (no overlay window, no layer) and
+# shows this menu; every item performs the real action on the
+# real desktop (settings.conf / desktop-items-0.conf / files),
+# then the desktop process restarts to apply it.
+class DesktopMenu:
+    SETTINGS = os.path.expanduser(
+        "~/.config/pcmanfm-qt/lxqt/settings.conf")
+    ITEMS = os.path.expanduser(
+        "~/.config/pcmanfm-qt/lxqt/desktop-items-0.conf")
+    STATE = os.path.expanduser("~/.config/mudif-desktop-menu.json")
+    DESKTOP = os.path.expanduser("~/Desktop")
+
+    def __init__(self, shell):
+        self.shell = shell
+        self.menu = None
+        import threading
+        # Right-clicks arrive over a Unix socket: the desktop
+        # process (or `mudif-shell --desktop-menu`) connects to
+        # /tmp/mudif-desktop-menu.sock and this thread shows the
+        # menu at the pointer.
+        threading.Thread(target=self._socket_loop,
+                         daemon=True).start()
+        # The passive grab is the route that actually fires:
+        # pcmanfm's desktop window covers the root, so the
+        # openbox Desktop-context Right binding never sees the
+        # press and pcmanfm shows its own native menu instead.
+        # _grab_loop existed but was never started (p284).
+        threading.Thread(target=self._grab_loop,
+                         daemon=True).start()
+
+    def _socket_loop(self):
+        import socket
+        path = "/tmp/mudif-desktop-menu.sock"
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            srv.bind(path); srv.listen(4)
+        except OSError as exc:
+            shell_log(f"desktop menu socket: {exc!r}"); return
+        shell_log("desktop menu: socket ready")
+        while True:
+            try:
+                conn, _ = srv.accept()
+                conn.recv(64); conn.close()
+            except OSError:
+                continue
+            GLib.idle_add(self._show_at_pointer)
+
+    def _show_at_pointer(self):
+        display = Gdk.Display.get_default()
+        _screen, x, y, _mask = display.get_pointer()
+        return self._show(x, y, "socket")
+
+    # ----- X11 passive grab on the desktop window -----
+    def _grab_loop(self):
+        import ctypes, time
+        try:
+            x11 = ctypes.CDLL("libX11.so.6")
+        except Exception as exc:
+            shell_log("desktop menu: no libX11 %r" % (exc,)); return
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        x11.XInternAtom.restype = ctypes.c_ulong
+        # X errors are recorded by the process-global handler
+        # (see _X_ERRORS); a silent BadAccess here (openbox
+        # already grabbing button 3) is exactly how this menu
+        # stayed broken (p284). BadWindow on pcmanfm restart
+        # is expected and filtered out below.
+        disp = x11.XOpenDisplay(
+            os.environ.get("DISPLAY", ":6").encode())
+        if not disp:
+            shell_log("desktop menu: cannot open display"); return
+        D = ctypes.c_void_p(disp)
+        root = x11.XDefaultRootWindow(D)
+        type_atom = x11.XInternAtom(D, b"_NET_WM_WINDOW_TYPE", False)
+        desk_atom = x11.XInternAtom(
+            D, b"_NET_WM_WINDOW_TYPE_DESKTOP", False)
+
+        def find_desktop(win, depth=0):
+            # _NET_WM_WINDOW_TYPE contains DESKTOP?
+            atype = ctypes.c_ulong(0); afmt = ctypes.c_int(0)
+            nitems = ctypes.c_ulong(0); after = ctypes.c_ulong(0)
+            prop = ctypes.c_void_p(0)
+            r = x11.XGetWindowProperty(
+                D, ctypes.c_ulong(win), ctypes.c_ulong(type_atom),
+                0, 16, False, 0, ctypes.byref(atype),
+                ctypes.byref(afmt), ctypes.byref(nitems),
+                ctypes.byref(after), ctypes.byref(prop))
+            if r == 0 and prop.value and nitems.value:
+                vals = (ctypes.c_ulong * nitems.value).from_address(
+                    prop.value)
+                hit = desk_atom in list(vals)
+                x11.XFree(prop)
+                if hit:
+                    return win
+            if depth > 3:
+                return None
+            rroot = ctypes.c_ulong(0); parent = ctypes.c_ulong(0)
+            kids = ctypes.c_void_p(0); nkids = ctypes.c_uint(0)
+            if not x11.XQueryTree(D, ctypes.c_ulong(win),
+                                  ctypes.byref(rroot),
+                                  ctypes.byref(parent),
+                                  ctypes.byref(kids),
+                                  ctypes.byref(nkids)):
+                return None
+            found = None
+            if kids.value and nkids.value:
+                arr = (ctypes.c_ulong * nkids.value).from_address(
+                    kids.value)
+                for kid in list(arr):
+                    found = find_desktop(kid, depth + 1)
+                    if found:
+                        break
+                x11.XFree(kids)
+            return found
+
+        class XButtonEvent(ctypes.Structure):
+            _fields_ = [("type", ctypes.c_int),
+                        ("serial", ctypes.c_ulong),
+                        ("send_event", ctypes.c_int),
+                        ("display", ctypes.c_void_p),
+                        ("window", ctypes.c_ulong),
+                        ("root", ctypes.c_ulong),
+                        ("subwindow", ctypes.c_ulong),
+                        ("time", ctypes.c_ulong),
+                        ("x", ctypes.c_int), ("y", ctypes.c_int),
+                        ("x_root", ctypes.c_int),
+                        ("y_root", ctypes.c_int),
+                        ("state", ctypes.c_uint),
+                        ("button", ctypes.c_uint),
+                        ("same_screen", ctypes.c_int)]
+
+        class XEvent(ctypes.Union):
+            _fields_ = [("button", XButtonEvent),
+                        ("pad", ctypes.c_long * 24)]
+
+        while True:
+            win = find_desktop(root)
+            if not win:
+                time.sleep(2); continue
+            # Passive grab: button 3 on the desktop window and
+            # every child window under it (the icon view is a
+            # child, so grabbing the top window alone misses
+            # right-clicks on the icons themselves).
+            # owner_events=False so pcmanfm never sees the press.
+            def grab_tree(w, depth=0):
+                x11.XGrabButton(D, 3, 0x8000, ctypes.c_ulong(w),
+                                False, 0x4, 1, 1, 0, 0)
+                if depth > 4:
+                    return
+                rroot = ctypes.c_ulong(0); parent = ctypes.c_ulong(0)
+                kids = ctypes.c_void_p(0); nkids = ctypes.c_uint(0)
+                if x11.XQueryTree(D, ctypes.c_ulong(w),
+                                  ctypes.byref(rroot),
+                                  ctypes.byref(parent),
+                                  ctypes.byref(kids),
+                                  ctypes.byref(nkids)):
+                    if kids.value and nkids.value:
+                        arr = (ctypes.c_ulong * nkids.value).from_address(
+                            kids.value)
+                        for kid in list(arr):
+                            grab_tree(kid, depth + 1)
+                        x11.XFree(kids)
+            grab_tree(win)
+            # StructureNotifyMask: without it DestroyNotify is
+            # never delivered to this client, so after pcmanfm
+            # restarts (Actualiser, icon size...) the grab died
+            # with the old window and was never re-armed.
+            x11.XSelectInput(D, ctypes.c_ulong(win), 131072)
+            x11.XSync(D, False)
+            # Request 28 = GrabButton; other X errors here are
+            # unrelated traffic on the shared handler.
+            grab_errors = [e for e in _X_ERRORS if e[1] == 28]
+            if grab_errors:
+                shell_log("desktop menu: grab errors %s on %s"
+                          % (grab_errors, win))
+                _X_ERRORS[:] = [e for e in _X_ERRORS
+                                if e[1] != 28]
+            else:
+                shell_log("desktop menu: grab on desktop "
+                          "window %s" % win)
+            while True:
+                ev = XEvent()
+                x11.XNextEvent(D, ctypes.byref(ev))
+                if ev.button.type == 4 and ev.button.button == 3:
+                    x, y = ev.button.x_root, ev.button.y_root
+                    GLib.idle_add(self._show, x, y, "grab")
+                elif ev.button.type == 17:  # DestroyNotify
+                    break
+                # If the desktop window died (restart), the grab
+                # dies with it; detect by re-checking existence.
+                if not find_desktop(root):
+                    break
+            time.sleep(1)
+
+    # ----- settings helpers -----
+    def _get(self, key, default=""):
+        try:
+            t = open(self.SETTINGS, encoding="utf-8").read()
+        except OSError:
+            return default
+        m = re.search(r"^%s=(.*)$" % re.escape(key), t, re.M)
+        return m.group(1).strip() if m else default
+
+    def _put(self, key, value):
+        os.makedirs(os.path.dirname(self.SETTINGS), exist_ok=True)
+        try:
+            t = open(self.SETTINGS, encoding="utf-8").read()
+        except OSError:
+            t = ""
+        if "[Desktop]" not in t:
+            t = t.rstrip() + "\n[Desktop]\n"
+        if re.search(r"^%s=" % re.escape(key), t, re.M):
+            t = re.sub(r"^%s=.*$" % re.escape(key),
+                       "%s=%s" % (key, value), t, flags=re.M)
+        else:
+            t = t.replace("[Desktop]",
+                          "[Desktop]\n%s=%s" % (key, value), 1)
+        open(self.SETTINGS, "w", encoding="utf-8").write(t)
+
+    def _state(self):
+        try:
+            return json.load(open(self.STATE, encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _save_state(self, **kw):
+        st = self._state(); st.update(kw)
+        os.makedirs(os.path.dirname(self.STATE), exist_ok=True)
+        json.dump(st, open(self.STATE, "w", encoding="utf-8"))
+
+    def _restart_desktop(self):
+        # Real refresh: pcmanfm-qt re-reads settings/positions.
+        # No shell string: "pkill -f 'pcmanfm-qt --desktop'; ...
+        # setsid pcmanfm-qt --desktop ..." matched pkill's own
+        # shell command line (the setsid half), so pkill
+        # killed the shell before the restart ran and
+        # Actualiser left a black desktop (p284).
+        import threading, time
+        def go():
+            subprocess.run(["pkill", "-f", "pcmanfm-qt --desktop"])
+            time.sleep(0.4)
+            try:
+                log = open("/tmp/mudif-desktop-menu.log", "ab")
+            except OSError:
+                log = subprocess.DEVNULL
+            subprocess.Popen(
+                ["pcmanfm-qt", "--desktop", "--profile=lxqt"],
+                stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True)
+        threading.Thread(target=go, daemon=True).start()
+
+    def _positions(self):
+        pos = {}
+        try:
+            old = open(self.ITEMS, encoding="utf-8").read()
+        except OSError:
+            return pos
+        for m in re.finditer(
+                r"^\[([^\]]+)\]\s*\npos=@Point\((-?\d+) (-?\d+)\)",
+                old, re.M):
+            pos[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+        return pos
+
+    def _write_positions(self, pos):
+        os.makedirs(os.path.dirname(self.ITEMS), exist_ok=True)
+        out = ["[%s]\npos=@Point(%d %d)\n" % (n, x, y)
+               for n, (x, y) in sorted(pos.items())]
+        open(self.ITEMS, "w", encoding="utf-8").write("\n".join(out))
+
+    # ----- actions -----
+    def _icon_size(self, px):
+        self._put("DesktopIconSize", str(px))
+        self._restart_desktop()
+
+    def _auto_arrange(self, item):
+        on = item.get_active()
+        self._save_state(auto_arrange=on)
+        if on:
+            # Windows: icons flow into the grid themselves.
+            # Clearing custom positions (Recycle Bin keeps its
+            # bottom-right cell) makes pcmanfm lay them out.
+            pos = self._positions()
+            keep = {k: v for k, v in pos.items()
+                    if k == "mudif-trash.desktop"}
+            self._write_positions(keep)
+            self._restart_desktop()
+
+    def _align_grid(self, item):
+        on = item.get_active()
+        self._save_state(align_grid=on)
+        if on:
+            W, H = self.shell.W, self.shell.H
+            rows = max(1, (H - 64) // 84)
+            pos = self._positions(); used = set(); out = {}
+            for name, (x, y) in sorted(pos.items()):
+                col = max(0, round((W - 120 - x) / 96))
+                row = min(rows - 1, max(0, round((y - 8) / 84)))
+                while (col, row) in used:
+                    row += 1
+                    if row >= rows:
+                        row = 0; col += 1
+                used.add((col, row))
+                out[name] = (max(8, W - 120 - col * 96), 8 + row * 84)
+            self._write_positions(out)
+            self._restart_desktop()
+
+    def _show_items(self, item):
+        self._put("HideDesktopItems",
+                  "false" if item.get_active() else "true")
+        self._restart_desktop()
+
+    def _sort(self, column):
+        self._put("SortColumn", column)
+        self._put("SortOrder", "ascending")
+        if self._state().get("auto_arrange"):
+            pos = self._positions()
+            self._write_positions(
+                {k: v for k, v in pos.items()
+                 if k == "mudif-trash.desktop"})
+        self._restart_desktop()
+
+    def _paste(self):
+        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        uris = clip.wait_for_uris() or []
+        os.makedirs(self.DESKTOP, exist_ok=True)
+        for uri in uris:
+            src = urllib.parse.unquote(
+                urllib.parse.urlparse(uri).path)
+            if not os.path.exists(src):
+                continue
+            dest = os.path.join(self.DESKTOP, os.path.basename(src))
+            stem, ext = os.path.splitext(dest); i = 2
+            while os.path.lexists(dest):
+                dest = "%s (%d)%s" % (stem, i, ext); i += 1
+            try:
+                if os.path.isdir(src):
+                    shutil.copytree(src, dest)
+                else:
+                    shutil.copy2(src, dest)
+            except OSError as exc:
+                shell_log("desktop paste failed: %r" % (exc,))
+        self._restart_desktop()
+
+    def _unique(self, name):
+        dest = os.path.join(self.DESKTOP, name)
+        stem, ext = os.path.splitext(dest); i = 2
+        while os.path.lexists(dest):
+            dest = "%s (%d)%s" % (stem, i, ext); i += 1
+        return dest
+
+    def _new_folder(self):
+        os.makedirs(self.DESKTOP, exist_ok=True)
+        os.makedirs(self._unique("Nouveau dossier"), exist_ok=True)
+        self._restart_desktop()
+
+    def _new_text(self):
+        os.makedirs(self.DESKTOP, exist_ok=True)
+        open(self._unique("Nouveau document texte.txt"), "w").close()
+        self._restart_desktop()
+
+    def _new_shortcut(self):
+        dlg = Gtk.Dialog(title="Créer un raccourci", modal=True)
+        dlg.add_buttons("Annuler", Gtk.ResponseType.CANCEL,
+                        "Créer", Gtk.ResponseType.OK)
+        box = dlg.get_content_area(); box.set_spacing(6)
+        name_e = Gtk.Entry(placeholder_text="Nom du raccourci")
+        cmd_e = Gtk.Entry(placeholder_text="Commande (ex. firefox-esr)")
+        box.pack_start(name_e, False, False, 0)
+        box.pack_start(cmd_e, False, False, 0)
+        dlg.show_all()
+        if dlg.run() == Gtk.ResponseType.OK:
+            name = name_e.get_text().strip() or "Nouveau raccourci"
+            cmd = cmd_e.get_text().strip()
+            if cmd:
+                os.makedirs(self.DESKTOP, exist_ok=True)
+                path = self._unique(name + ".desktop")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("[Desktop Entry]\nType=Application\n"
+                            "Name=%s\nExec=%s\nIcon=application-x-executable\n"
+                            "Terminal=false\n" % (name, cmd))
+                os.chmod(path, 0o755)
+                for k in ("user.metadata::trust",
+                          "user.metadata::trusted"):
+                    try:
+                        os.setxattr(path, k, b"true")
+                    except OSError:
+                        pass
+                self._restart_desktop()
+        dlg.destroy()
+
+    def _launch(self, cmd):
+        subprocess.Popen(cmd, shell=True,
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
+    # ----- menu -----
+    def _item(self, menu, label, cb=None, check=None):
+        if check is None:
+            item = Gtk.MenuItem(label=label)
+        else:
+            item = Gtk.CheckMenuItem(label=label)
+            item.set_active(check)
+        if cb:
+            item.connect("activate", lambda _i, c=cb: c())
+        menu.append(item)
+        return item
+
+    def _show(self, x, y, source="?"):
+        # Socket + grab can both fire for one press: never
+        # stack two menus.
+        if self.menu is not None:
+            try:
+                self.menu.popdown()
+                self.menu.destroy()
+            except Exception:
+                pass
+            self.menu = None
+        shell_log("desktop menu: show at %d,%d via %s"
+                  % (x, y, source))
+        st = self._state()
+        size = self._get("DesktopIconSize", "48")
+        hidden = self._get("HideDesktopItems", "false") == "true"
+        sort = self._get("SortColumn", "name")
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("desktop-menu")
+
+        aff = Gtk.Menu()
+        for label, px in (("Grandes icônes", 64),
+                          ("Icônes moyennes", 48),
+                          ("Petites icônes", 32)):
+            self._item(aff, label,
+                       lambda p=px: self._icon_size(p),
+                       check=(size == str(px)))
+        aff.append(Gtk.SeparatorMenuItem())
+        auto = Gtk.CheckMenuItem(
+            label="Réorganiser automatiquement les icônes")
+        auto.set_active(bool(st.get("auto_arrange")))
+        auto.connect("toggled", self._auto_arrange); aff.append(auto)
+        align = Gtk.CheckMenuItem(
+            label="Aligner les icônes sur la grille")
+        align.set_active(bool(st.get("align_grid", True)))
+        align.connect("toggled", self._align_grid); aff.append(align)
+        show = Gtk.CheckMenuItem(
+            label="Afficher les éléments du Bureau")
+        show.set_active(not hidden)
+        show.connect("toggled", self._show_items); aff.append(show)
+        top = Gtk.MenuItem(label="Affichage"); top.set_submenu(aff)
+        menu.append(top)
+
+        tri = Gtk.Menu()
+        for label, col in (("Nom", "name"), ("Taille", "size"),
+                           ("Type", "type"),
+                           ("Date de modification", "mtime")):
+            self._item(tri, label, lambda c=col: self._sort(c),
+                       check=(sort == col))
+        top = Gtk.MenuItem(label="Trier par"); top.set_submenu(tri)
+        menu.append(top)
+
+        self._item(menu, "Actualiser", self._restart_desktop)
+        menu.append(Gtk.SeparatorMenuItem())
+        self._item(menu, "Open in Terminal", lambda: self._launch(
+            "mudif-terminal %s" % self.DESKTOP))
+        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        paste = self._item(menu, "Coller", self._paste)
+        paste.set_sensitive(bool(clip.wait_for_uris()))
+        menu.append(Gtk.SeparatorMenuItem())
+
+        new = Gtk.Menu()
+        self._item(new, "Dossier", self._new_folder)
+        self._item(new, "Raccourci", self._new_shortcut)
+        new.append(Gtk.SeparatorMenuItem())
+        self._item(new, "Document texte", self._new_text)
+        top = Gtk.MenuItem(label="Nouveau"); top.set_submenu(new)
+        menu.append(top)
+        menu.append(Gtk.SeparatorMenuItem())
+        self._item(menu, "Paramètres d'affichage", lambda: self._launch(
+            "lxqt-config-monitor 2>/dev/null || lxqt-config"))
+        self._item(menu, "Personnaliser", lambda: self._launch(
+            "pcmanfm-qt --desktop-pref"))
+        menu.show_all()
+        # Gdk.Rectangle(x=..., y=...) kwargs are silently
+        # ignored by PyGObject (boxed init deprecation), which
+        # left the rect at 0,0 and opened the menu top-left
+        # instead of at the pointer (p284).
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = x, y, 1, 1
+        menu.popup_at_rect(
+            Gdk.get_default_root_window(), rect,
+            Gdk.Gravity.NORTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+        self.menu = menu
+        return False
 
 _lock_file = None
 def main():
+    if "--desktop-menu" in sys.argv:
+        import socket
+        try:
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            c.connect("/tmp/mudif-desktop-menu.sock")
+            c.sendall(b"show"); c.close()
+        except OSError:
+            pass
+        return
     # One shell only: a second supervisor launch must exit at
     # once instead of stacking duplicate column/bar windows that
     # flicker against each other.
@@ -1767,6 +3196,10 @@ def main():
         fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
+
+    # Cairo as the shell font: set it on Gtk itself so every
+    # label and entry inherits it, not only the CSS rules.
+    Gtk.Settings.get_default().set_property("gtk-font-name", "Cairo 11")
     provider = Gtk.CssProvider()
     provider.load_from_data(CSS)
     Gtk.StyleContext.add_provider_for_screen(

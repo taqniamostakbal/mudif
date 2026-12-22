@@ -1,5 +1,20 @@
 #!/bin/sh
-# Mudif p105: plain passthrough. The rebuilt pcmanfm-qt binary loads
-# the staged per-theme QSS itself, so this wrapper injects nothing.
-# Kept so the stale p103/p104 wrapper is not left on disk.
-exec /usr/bin/pcmanfm-qt "$@"
+# Mudif: pcmanfm-qt still draws the desktop icons and wallpaper
+# (old system, untouched), but its window shows the red
+# "Root Instance" bar because the guest is fake root (proot -0)
+# and no pcmanfm setting disables it. Windowed Files therefore
+# opens Mudif Explorer (the Windows-style This PC picture);
+# desktop/wallpaper calls pass through to the real binary.
+for a in "$@"; do
+  case "$a" in
+    --desktop|--desktop-pref|--set-wallpaper|--wallpaper-mode)
+      exec /usr/bin/pcmanfm-qt "$@" ;;
+  esac
+done
+for a in "$@"; do
+  case "$a" in
+    -*) ;;
+    *) exec mudif-explorer "$a" ;;
+  esac
+done
+exec mudif-explorer

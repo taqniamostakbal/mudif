@@ -130,7 +130,24 @@ class ViewerOverlay(private val context: Context) {
     // activity: when it stops, everything suspends immediately,
     // even though VncActivity/MainActivity are started; when it
     // starts again, overlays return.
-    private var viewerStarted = false
+    //
+    // Owner defect 2026-12-21: launching a certain program made
+    // the PC keyboard and the side bubble vanish and never come
+    // back. Root cause family: a single Boolean cannot represent
+    // viewer instances. The viewer is standard-launchMode and is
+    // opened with NEW_TASK/REORDER_TO_FRONT (and MULTIPLE_TASK on
+    // an external display), and its own onWindowFocusChanged can
+    // recreate() it; a program that changes focus/fullscreen/
+    // resolution can therefore produce a NEW viewer instance
+    // whose onActivityStarted fires BEFORE the OLD instance's
+    // onActivityStopped. The old stop then suspended the
+    // overlays with no later start event to resume them, because
+    // the new instance was already started. Track the set of
+    // started viewer instances instead: suspend only when the
+    // last one stops, and self-heal on resume/show.
+    private val startedViewers =
+        java.util.Collections.newSetFromMap(
+            java.util.WeakHashMap<android.app.Activity, Boolean>())
     private var suspended = false
     private val lifecycleCallbacks =
         object : android.app.Application.ActivityLifecycleCallbacks {
@@ -138,21 +155,32 @@ class ViewerOverlay(private val context: Context) {
                 activity.javaClass.name == "com.termux.x11.MainActivity"
             override fun onActivityStarted(activity: android.app.Activity) {
                 if (!isViewer(activity)) return
-                viewerStarted = true
+                startedViewers.add(activity)
+                if (suspended) resumeOverlays()
+            }
+            override fun onActivityResumed(activity: android.app.Activity) {
+                if (!isViewer(activity)) return
+                // A resumed viewer is in front: if its start was
+                // missed (registration race, recreate overlap),
+                // the overlays must not stay suspended over it.
+                startedViewers.add(activity)
                 if (suspended) resumeOverlays()
             }
             override fun onActivityStopped(activity: android.app.Activity) {
                 if (!isViewer(activity)) return
-                viewerStarted = false
-                if (shown) suspendOverlays()
+                startedViewers.remove(activity)
+                if (shown && startedViewers.isEmpty()) suspendOverlays()
             }
             override fun onActivityCreated(a: android.app.Activity,
                 b: android.os.Bundle?) {}
-            override fun onActivityResumed(a: android.app.Activity) {}
             override fun onActivityPaused(a: android.app.Activity) {}
             override fun onActivitySaveInstanceState(a: android.app.Activity,
                 b: android.os.Bundle) {}
-            override fun onActivityDestroyed(a: android.app.Activity) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {
+                if (!isViewer(activity)) return
+                startedViewers.remove(activity)
+                if (shown && startedViewers.isEmpty()) suspendOverlays()
+            }
         }
 
     // Guest tray Bluetooth bridge: mudif-shell.py writes this
@@ -166,33 +194,62 @@ class ViewerOverlay(private val context: Context) {
                 val request = File(context.filesDir, "tmp/mudif-bluetooth.request")
                 if (request.exists()) {
                     request.delete()
+                    Log.i("MudifOverlay", "bluetooth request consumed")
                     context.startActivity(
                         Intent(context, BluetoothActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                // Rig 2026-12-21: tray tap showed nothing and the
+                // silent catch hid why (activity missing in the
+                // installed APK vs request never arriving).
+                Log.e("MudifOverlay", "bluetooth open failed", e)
+            }
             bluetoothHandler.postDelayed(this, 500)
         }
     }
 
-    private fun suspendOverlays() {
-        suspended = true
-        collapsePanel()
-        panelView?.visibility = View.GONE
-        fabView?.visibility = View.GONE
-        pillBar?.visibility = View.GONE
-        hudView?.visibility = View.GONE
-        pcKeyboard.setSuspended(true)
+    // p255 deterministic visibility, one source of truth:
+    // edge tab visible iff shown && a viewer instance is
+    // started; pill visible iff that && pillVisible (the
+    // user's edge-tab choice); keyboard/HUD follow the same
+    // viewer gate. Every lifecycle/show/toggle transition
+    // funnels through applyOverlayVisibility, so no event
+    // order can leave a stale visible or invisible state.
+    private fun applyOverlayVisibility() {
+        val viewerOn = shown && startedViewers.isNotEmpty()
+        suspended = !viewerOn
+        if (!viewerOn) collapsePanel()
+        panelView?.visibility =
+            if (viewerOn && expanded) View.VISIBLE else View.GONE
+        fabView?.visibility = if (viewerOn) View.VISIBLE else View.GONE
+        pillBar?.let { bar ->
+            bar.animate().cancel()
+            bar.alpha = 1f; bar.translationY = 0f
+            bar.visibility =
+                if (viewerOn && pillVisible) View.VISIBLE else View.GONE
+        }
+        hudView?.visibility =
+            if (viewerOn && hudShown) View.VISIBLE else View.GONE
+        pcKeyboard.setSuspended(!viewerOn)
+        if (viewerOn) { resizePillBar(); clampTabToScreen() }
     }
 
+    private fun suspendOverlays() = applyOverlayVisibility()
+
     private fun resumeOverlays() {
-        suspended = false
-        fabView?.visibility = View.VISIBLE
-        pillBar?.visibility = if (pillVisible) View.VISIBLE else View.GONE
-        hudView?.visibility = View.VISIBLE
-        pcKeyboard.setSuspended(false)
-        resizePillBar()
-        clampTabToScreen()
+        if (!shown) return
+        applyOverlayVisibility()
+    }
+
+    private fun seedViewer() {
+        try {
+            com.termux.x11.MainActivity.getInstance()?.let { v ->
+                if (v.lifecycle.currentState.isAtLeast(
+                        androidx.lifecycle.Lifecycle.State.STARTED))
+                    startedViewers.add(v)
+            }
+        } catch (_: Exception) { }
     }
 
     private fun currentScreenWidth(): Int =
@@ -323,7 +380,7 @@ class ViewerOverlay(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(dp(4), dp(2), dp(4), dp(2))
-            elevation = dp(6).toFloat()
+            elevation = 0f // no black shadow (owner order)
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = dp(20).toFloat(); setColor(0xFFFFFFFF.toInt())
@@ -412,7 +469,7 @@ class ViewerOverlay(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = tabBackground(0xFFF7F7FC.toInt())
-            elevation = dp(4).toFloat()
+            elevation = 0f // no black shadow (owner order)
             contentDescription = "Mudif controls"
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_controls)
@@ -539,7 +596,15 @@ class ViewerOverlay(private val context: Context) {
      *  viewer extra-keys bar stays forced hidden. */
     private fun toggleExtraKeysBar() {
         pillVisible = !pillVisible
+        // While suspended the choice is recorded only; the
+        // pill must never appear over a non-viewer screen.
+        if (suspended) { applyOverlayVisibility(); return }
         val bar = pillBar ?: return
+        // Cancel any in-flight toggle animation first: a stale
+        // hide end-action firing after a quick re-show used to
+        // set GONE while pillVisible was true, so the bar stayed
+        // invisible with no state left to restore it.
+        bar.animate().cancel()
         if (pillVisible) {
             bar.visibility = View.VISIBLE
             bar.alpha = 0f; bar.translationY = dp(24).toFloat()
@@ -549,7 +614,7 @@ class ViewerOverlay(private val context: Context) {
         } else {
             bar.animate().alpha(0f).translationY(dp(24).toFloat())
                 .setDuration(160)
-                .withEndAction { bar.visibility = View.GONE }.start()
+                .withEndAction { if (!pillVisible) bar.visibility = View.GONE }.start()
         }
     }
 
@@ -653,7 +718,17 @@ class ViewerOverlay(private val context: Context) {
 
     /** Show the floating FAB (and nothing else) over the viewer. */
     fun show() {
-        if (shown) return
+        if (shown) {
+            // Self-heal: a re-entry (fast reattach, waiting card
+            // lifted, program launch reopening the viewer) calls
+            // show() while the overlays are suspended. If a viewer
+            // instance is started, they belong on screen; the
+            // old early return left them GONE forever when the
+            // matching start event had already fired.
+            seedViewer()
+            applyOverlayVisibility()
+            return
+        }
         if (!canDraw()) return
         try {
             // Option A edge tab (owner choice 2026-12-19): the
@@ -716,14 +791,7 @@ class ViewerOverlay(private val context: Context) {
                 pillBar = bar; pillParams = barParams; stalePillBar = bar
                 try { context.registerComponentCallbacks(configCallbacks) } catch (_: Exception) { }
                 try {
-                    // Seed viewer state if it already won the start
-                    // race before registration.
-                    try {
-                        com.termux.x11.MainActivity.getInstance()?.let { v ->
-                            viewerStarted = v.lifecycle.currentState.isAtLeast(
-                                androidx.lifecycle.Lifecycle.State.STARTED)
-                        }
-                    } catch (_: Exception) { }
+                    seedViewer()
                     (context.applicationContext as? android.app.Application)
                         ?.registerActivityLifecycleCallbacks(lifecycleCallbacks)
                 } catch (_: Exception) { }
@@ -736,6 +804,11 @@ class ViewerOverlay(private val context: Context) {
             // cursor and ate the mouse. Overlay keeps only edge
             // tab, pill bar and PC keyboard.
             shown = true
+            // Deterministic: nothing shows until a viewer
+            // instance is started (seeded above or via the
+            // lifecycle callbacks), never over other screens
+            // or the waiting card.
+            applyOverlayVisibility()
             bluetoothHandler.removeCallbacks(bluetoothPoll)
             bluetoothHandler.post(bluetoothPoll)
             // F8 half A: notice a presentation display appearing or
@@ -769,7 +842,7 @@ class ViewerOverlay(private val context: Context) {
                 ?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         } catch (_: Exception) { }
         suspended = false
-        viewerStarted = false
+        startedViewers.clear()
         hideWaiting()
         bluetoothHandler.removeCallbacks(bluetoothPoll)
         pillParams = null
@@ -839,7 +912,7 @@ class ViewerOverlay(private val context: Context) {
                 cornerRadius = dp(28).toFloat(); setColor(0xF7FFFFFF.toInt())
                 setStroke(dp(1), 0xFFD8DAE3.toInt())
             }
-            elevation = dp(6).toFloat()
+            elevation = 0f // no black shadow (owner order)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             alpha = 0f
             translationX = -dp(24).toFloat()
@@ -1183,7 +1256,7 @@ class ViewerOverlay(private val context: Context) {
                 cornerRadius = dp(20).toFloat(); setColor(0xF7FFFFFF.toInt())
                 setStroke(dp(1), 0xFFD8DAE3.toInt())
             }
-            elevation = dp(6).toFloat()
+            elevation = 0f // no black shadow (owner order)
             setPadding(dp(14), dp(7), dp(14), dp(7))
             textSize = 12f
             setTextColor(0xFF23233A.toInt())
