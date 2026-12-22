@@ -92,6 +92,14 @@ class ViewerOverlay(private val context: Context) {
     private var pillParams: WindowManager.LayoutParams? = null
     private var waitingView: View? = null
     private var pillVisible = true
+    // Guest Start/calendar/search panel open (menu-open request):
+    // the pill bar sits at the bottom over the panel's last rows
+    // (p286 screenshots: recommended/power rows and calendar
+    // week 28-31 covered). The floating keyboard collapsing was
+    // not enough -- the pill itself must hide while a guest menu
+    // is open and return on menu-close, unless the user hid it
+    // by hand (pillVisible stays the manual choice).
+    private var guestMenuOpen = false
     private var ctrlCell: TextView? = null
     private var altCell: TextView? = null
     init {
@@ -232,10 +240,18 @@ class ViewerOverlay(private val context: Context) {
             // fallbacks carry the fix: overlay-panel auto-collapse
             // (showPanel) plus the keyboard's own 30 s inactivity
             // auto-collapse. Android alone cannot see guest taps.
-            "menu-open" -> pcKeyboard.autoCollapse(
-                FloatingPcKeyboard.REASON_GUEST_MENU)
-            "menu-close" -> pcKeyboard.endAutoCollapse(
-                FloatingPcKeyboard.REASON_GUEST_MENU)
+            "menu-open" -> {
+                guestMenuOpen = true
+                applyOverlayVisibility()
+                pcKeyboard.autoCollapse(
+                    FloatingPcKeyboard.REASON_GUEST_MENU)
+            }
+            "menu-close" -> {
+                guestMenuOpen = false
+                applyOverlayVisibility()
+                pcKeyboard.endAutoCollapse(
+                    FloatingPcKeyboard.REASON_GUEST_MENU)
+            }
             "bluetooth" -> context.startActivity(
                 Intent(context, BluetoothActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -313,7 +329,8 @@ class ViewerOverlay(private val context: Context) {
             bar.animate().cancel()
             bar.alpha = 1f; bar.translationY = 0f
             bar.visibility =
-                if (viewerOn && pillVisible) View.VISIBLE else View.GONE
+                if (viewerOn && pillVisible && !guestMenuOpen)
+                    View.VISIBLE else View.GONE
         }
         hudView?.visibility =
             if (viewerOn && hudShown) View.VISIBLE else View.GONE
@@ -700,7 +717,7 @@ class ViewerOverlay(private val context: Context) {
         } else {
             bar.animate().alpha(0f).translationY(dp(24).toFloat())
                 .setDuration(160)
-                .withEndAction { if (!pillVisible) bar.visibility = View.GONE }.start()
+                .withEndAction { if (!pillVisible || guestMenuOpen) bar.visibility = View.GONE }.start()
         }
     }
 
@@ -928,6 +945,7 @@ class ViewerOverlay(private val context: Context) {
                 ?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         } catch (_: Exception) { }
         suspended = false
+        guestMenuOpen = false
         startedViewers.clear()
         hideWaiting()
         requestHandler.removeCallbacks(requestPoll)

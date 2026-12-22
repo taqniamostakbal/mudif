@@ -459,7 +459,17 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
 # the desktop process ONCE so icons re-read trusted in this
 # same session (not "next launch"). All trusted = no restart,
 # no flicker. Logged to /root/icon-trust.log, never silent.
-( for i in $(seq 1 60); do
+# p286: every gio set FAILED and no gvfs-metadata store was
+# ever created, with stderr thrown away. The Metadata service
+# file carries SystemdService=gvfs-metadata.service; with no
+# systemd user session in proot, bus activation can fail
+# before the daemon ever runs. So start gvfsd-metadata
+# DIRECTLY on the session bus (it registers its name itself),
+# pre-create its store dir, pin HOME/XDG for gio, set BOTH
+# trust and trusted, and log gio stderr verbatim.
+( mkdir -p /root/.local/share/gvfs-metadata
+  meta_started=0
+  for i in $(seq 1 40); do
     bus=""
     for pid in $(pgrep -f '[l]xqt-session'); do
       bus=$(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | grep '^DBUS_SESSION_BUS_ADDRESS=' | cut -d= -f2-)
@@ -467,12 +477,25 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
     done
     [ -z "$bus" ] && [ -S /run/user/0/bus ] && bus="unix:path=/run/user/0/bus"
     if [ -n "$bus" ]; then
+      export DBUS_SESSION_BUS_ADDRESS="$bus" HOME=/root \
+        XDG_DATA_HOME=/root/.local/share XDG_RUNTIME_DIR=/run/user/0
+      if [ "$meta_started" = "0" ] && ! pgrep -f '[g]vfsd-metadata' >/dev/null 2>&1; then
+        if [ -x /usr/libexec/gvfsd-metadata ]; then
+          echo "starting gvfsd-metadata directly (bus activation bypass)"
+          setsid /usr/libexec/gvfsd-metadata >>/root/gvfsd-metadata.log 2>&1 &
+        else
+          echo "gvfsd-metadata binary MISSING"
+        fi
+        meta_started=1
+        sleep 1
+      fi
       changed=0; failed=0
       for f in /root/Desktop/*.desktop; do
         [ -f "$f" ] || continue
-        if DBUS_SESSION_BUS_ADDRESS="$bus" gio info -a metadata::trust "$f" 2>/dev/null | grep -q 'metadata::trust: true'; then
+        if gio info -a metadata::trust "$f" 2>/dev/null | grep -q 'metadata::trust: true'; then
           echo "trusted: $f"
-        elif DBUS_SESSION_BUS_ADDRESS="$bus" gio set "$f" metadata::trust true 2>/dev/null; then
+        elif gio set "$f" metadata::trust true && \
+             gio set "$f" metadata::trusted true; then
           echo "gio trust set: $f"; changed=1
         else
           echo "gio trust FAILED: $f"; failed=1
@@ -487,8 +510,10 @@ echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
       fi
       [ "$failed" = "0" ] && break
     fi
-    sleep 0.5
-  done ) > /root/icon-trust.log 2>&1 &
+    sleep 1
+  done
+  echo "icon-trust loop done; store:"; ls -la /root/.local/share/gvfs-metadata/ 2>&1
+  ) > /root/icon-trust.log 2>&1 &
 # System as in the owner's pictures (2026-12-21): pcmanfm-qt =
 # wallpaper + desktop icons only, openbox = windows,
 # mudif-shell = dark taskbar + Start Tiles + search + tray +

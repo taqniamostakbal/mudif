@@ -263,7 +263,9 @@ class Explorer(Gtk.Window):
         lab = Gtk.Label(label=label)
         lab.set_justify(Gtk.Justification.CENTER)
         lab.set_line_wrap(True)
-        lab.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        # Gtk.Label has no set_wrap_mode (that is Gtk.TextView);
+        # p286 crashed explorer at startup on this line.
+        lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         lab.set_max_width_chars(14)
         lab.set_ellipsize(Pango.EllipsizeMode.END)
         box.pack_start(lab, False, False, 0)
@@ -1912,12 +1914,13 @@ class Explorer(Gtk.Window):
         # metadata::trust from the gvfs-metadata store, NOT
         # the user xattr (rig-proven p29/p30), so set it
         # through Gio; xattr kept only as a fallback.
-        try:
-            Gio.File.new_for_path(path).set_attribute_string(
-                "metadata::trust", "true",
-                Gio.FileQueryInfoFlags.NONE, None)
-        except Exception:
-            pass
+        for attr in ("metadata::trust", "metadata::trusted"):
+            try:
+                Gio.File.new_for_path(path).set_attribute_string(
+                    attr, "true",
+                    Gio.FileQueryInfoFlags.NONE, None)
+            except Exception:
+                pass
         for key in ("user.metadata::trust",
                     "user.metadata::trusted"):
             try:
