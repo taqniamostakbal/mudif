@@ -860,6 +860,11 @@ class Shell:
         self.calendar_panel = None
         self.action_panel = None
         self.taskview_panel = None
+        self.extra_panel = None
+        self._extra_key = None
+        self._menu_signal_sent = False
+        self._menu_signal_pending = None
+        self._menu_signal_source = None
         self._quick = {}
         self._cal_offset = 0
         self.bar = None
@@ -872,6 +877,11 @@ class Shell:
         self._volume_label = None
         self._pending_geometry = None
         self._pending_count = 0
+        self._now = None
+        self._cal_big = None
+        self._cal_full = None
+        self._cal_render = None
+        self._cal_date = None
         self.W, self.H = self.geometry()
         self.build_taskbar()
         try:
@@ -880,6 +890,11 @@ class Shell:
         except OSError:
             pass
         GLib.timeout_add_seconds(20, self.tick)
+        # Clock: 1 s tick, label writes only on minute change.
+        # The old 20 s-only tick left the taskbar up to a
+        # minute behind a freshly opened calendar, and the
+        # calendar never updated while open (audit p285).
+        GLib.timeout_add(1000, self._clock_tick)
         self.tick()
         GLib.timeout_add(1000, self._check_geometry)
         GLib.timeout_add(700, self.refresh_running)
@@ -1368,14 +1383,106 @@ class Shell:
         if self._volume_btn is not None:
             self._volume_btn.set_tooltip_text(tip)
 
-    def tick(self):
-        self._refresh_volume()
-        now = datetime.datetime.now()
+    def _close_all_panels(self):
+        # Every panel toggle closes ALL others. toggle_calendar
+        # used to miss taskview + extra panel, so the calendar
+        # opened on top of the huge white task-view panel
+        # (audit p285); search/start had the same hole.
+        self.close_start(); self.close_search()
+        self.close_calendar(); self.close_action()
+        self.close_taskview(); self.close_panel()
+
+    # Guest-menu signal for the Android PC keyboard: ViewerOverlay
+    # polls tmp/mudif-menu-open.request / mudif-menu-close.request
+    # (guest /tmp is that bind) every 500 ms, open BEFORE close,
+    # deleting each file before acting. So a panel swap
+    # (close-all then open) must never leave both files behind --
+    # Android would collapse then wrongly re-expand. Transitions
+    # are coalesced for 120 ms and only the NET state is written,
+    # deduped against the last state actually sent; the opposite
+    # file is removed first so at most one request is pending.
+    # Same convention as _request()/request_bluetooth(): plain
+    # "/tmp/mudif-<name>.request" with a one-word body. IO errors
+    # are logged, never raised into the UI.
+    def _sync_menu_signal(self):
+        self._menu_signal(any(p is not None for p in (
+            self.start, self.search_panel, self.calendar_panel,
+            self.action_panel, self.taskview_panel,
+            getattr(self, "extra_panel", None))))
+
+    def _menu_signal(self, is_open):
+        try:
+            self._menu_signal_pending = bool(is_open)
+            if getattr(self, "_menu_signal_source", None) is None:
+                self._menu_signal_source = GLib.timeout_add(
+                    120, self._flush_menu_signal)
+        except Exception as exc:
+            self._menu_signal_source = None
+            shell_log(f"menu signal schedule failed: {exc!r}")
+
+    def _flush_menu_signal(self):
+        self._menu_signal_source = None
+        pending = getattr(self, "_menu_signal_pending", None)
+        self._menu_signal_pending = None
+        if pending is None or pending == getattr(
+                self, "_menu_signal_sent", False):
+            return False
+        name = "menu-open" if pending else "menu-close"
+        opposite = "menu-close" if pending else "menu-open"
+        try:
+            try:
+                os.remove("/tmp/mudif-%s.request" % opposite)
+            except OSError:
+                pass
+            with open("/tmp/mudif-%s.request" % name, "w") as f:
+                f.write(("open" if pending else "close") + "\n")
+        except OSError as exc:
+            shell_log(f"{name} request failed: {exc!r}")
+            return False
+        self._menu_signal_sent = pending
+        shell_log(f"{name} request written")
+        return False
+
+    def _clock_tick(self):
+        self._update_clock(datetime.datetime.now())
+        return True
+
+    def _update_clock(self, now):
+        # ONE clock source for taskbar + calendar, same tick:
+        # both labels are written from this same `now`, so
+        # they can never disagree by a minute.
+        prev = self._now
+        self._now = now
+        if prev is not None and (prev.hour, prev.minute,
+                                 prev.date()) == (now.hour,
+                                                  now.minute,
+                                                  now.date()):
+            return
         days = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس",
                 "الجمعة", "السبت", "الأحد"]
+        months = ["يناير", "فبراير", "مارس", "أبريل", "ماي",
+                  "يونيو", "يوليوز", "غشت", "شتنبر", "أكتوبر",
+                  "نونبر", "دجنبر"]
         if self.clock is not None:
             self.clock.set_text("%02d:%02d\n%s %d" % (
                 now.hour, now.minute, days[now.weekday()], now.day))
+        if self.calendar_panel is not None:
+            if self._cal_date is not None and \
+                    self._cal_date != now.date() and \
+                    self._cal_render is not None:
+                self._cal_render()  # day rolled over while open
+            else:
+                if self._cal_big is not None:
+                    self._cal_big.set_text(
+                        "%02d:%02d" % (now.hour, now.minute))
+                if self._cal_full is not None:
+                    self._cal_full.set_text("%s %d %s %d" % (
+                        days[now.weekday()], now.day,
+                        months[now.month - 1], now.year))
+
+    def tick(self):
+        self._refresh_volume()
+        self._update_clock(datetime.datetime.now())
         return True
 
     def _animate_panel(self, panel, w, h, final_y, final_x=None):
@@ -1430,6 +1537,10 @@ class Shell:
         GLib.timeout_add(400, lambda: panel.destroy() or False)
 
     def close_calendar(self, animated=False):
+        self._cal_big = None
+        self._cal_full = None
+        self._cal_render = None
+        self._cal_date = None
         if self.calendar_panel is not None:
             panel = self.calendar_panel
             if animated:
@@ -1438,6 +1549,7 @@ class Shell:
             else:
                 panel.destroy()
                 self.calendar_panel = None
+        self._sync_menu_signal()
 
     def toggle_calendar(self):
         if self._debounced("calendar"):
@@ -1446,9 +1558,7 @@ class Shell:
             self.close_calendar(animated=True)
             self._stamp_toggle("calendar")
             return
-        self.close_start()
-        self.close_search()
-        self.close_action()
+        self._close_all_panels()
         self._cal_offset = 0
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
@@ -1469,18 +1579,23 @@ class Shell:
             for child in list(lay.get_children()):
                 lay.remove(child)
                 child.destroy()
-            now = datetime.datetime.now()
+            # Same source as the taskbar clock (_update_clock
+            # refreshes it every second), never a second read.
+            now = self._now or datetime.datetime.now()
+            self._cal_date = now.date()
             total = now.year * 12 + (now.month - 1) + self._cal_offset
             year, month = total // 12, total % 12 + 1
             big = Gtk.Label(label="%02d:%02d" % (now.hour, now.minute))
             big.get_style_context().add_class("title")
             big.set_xalign(0.5)
+            self._cal_big = big
             lay.pack_start(big, False, False, 0)
             full = Gtk.Label(label="%s %d %s %d" % (
                 days[now.weekday()], now.day, months[now.month - 1],
                 now.year))
             full.get_style_context().add_class("clock")
             full.set_xalign(0.5)
+            self._cal_full = full
             lay.pack_start(full, False, False, 0)
             nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             nav.set_direction(Gtk.TextDirection.LTR)
@@ -1531,6 +1646,7 @@ class Shell:
                     grid.attach(lab, c, r + 1, 1, 1)
             lay.pack_start(grid, False, False, 0)
             lay.show_all()
+        self._cal_render = render
         render()
         w = min(350, self.W - 24)
         # Size to content: time + date + nav + weekday head +
@@ -1566,15 +1682,21 @@ class Shell:
         self._animate_panel(panel, w, h, max(4, self.H - 116 - h),
                             final_x=cal_x)
         self._stamp_toggle("calendar")
+        self._sync_menu_signal()
+
     def close_search(self, animated=False):
         if self.search_panel is not None:
             panel = self.search_panel
             if animated:
                 self._animate_close(
                     panel, lambda: setattr(self, "search_panel", None))
+                # _animate_close runs done() synchronously, so
+                # the panel attr is already None here.
+                self._sync_menu_signal()
                 return
             panel.destroy()
             self.search_panel = None
+        self._sync_menu_signal()
 
     def toggle_search(self):
         if self._debounced("search"):
@@ -1583,9 +1705,7 @@ class Shell:
             self.close_search(animated=True)
             self._stamp_toggle("search")
             return
-        self.close_start()
-        self.close_calendar()
-        self.close_action()
+        self._close_all_panels()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1864,12 +1984,14 @@ class Shell:
         self._animate_panel(panel, w, h, max(4, self.H - 116 - h))
         entry.grab_focus()
         self._stamp_toggle("search")
+        self._sync_menu_signal()
 
     def close_taskview(self, animated=False):
         if self.taskview_panel is not None:
             panel = self.taskview_panel
             self.taskview_panel = None
             panel.destroy()
+        self._sync_menu_signal()
 
     def toggle_taskview(self):
         if self._debounced("taskview"):
@@ -1877,8 +1999,7 @@ class Shell:
         if self.taskview_panel is not None:
             self.close_taskview(); self._stamp_toggle("taskview")
             return
-        self.close_start(); self.close_search()
-        self.close_calendar(); self.close_action()
+        self._close_all_panels()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1964,6 +2085,7 @@ class Shell:
             panel, wdt, hgt, max(8, self.H - 116 - hgt),
             final_x=max(8, (self.W - wdt) // 2))
         self._stamp_toggle("taskview")
+        self._sync_menu_signal()
 
     def _quick_toggle(self, key, on_cmd, off_cmd):
         on = not self._quick.get(key, False)
@@ -1978,9 +2100,13 @@ class Shell:
             if animated:
                 self._animate_close(
                     panel, lambda: setattr(self, "action_panel", None))
+                # _animate_close runs done() synchronously, so
+                # the panel attr is already None here.
+                self._sync_menu_signal()
                 return
             panel.destroy()
             self.action_panel = None
+        self._sync_menu_signal()
 
     def toggle_action(self):
         if self._debounced("action"):
@@ -1989,9 +2115,7 @@ class Shell:
             self.close_action(animated=True)
             self._stamp_toggle("action")
             return
-        self.close_start()
-        self.close_search()
-        self.close_calendar(); self.close_taskview(); self.close_panel()
+        self._close_all_panels()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -2166,11 +2290,13 @@ class Shell:
             panel, w, h, max(4, self.H - 116 - h),
             final_x=max(4, self.W - w - 12))
         self._stamp_toggle("action")
+        self._sync_menu_signal()
 
     def close_panel(self):
         if getattr(self, "extra_panel", None) is not None:
             self.extra_panel.destroy(); self.extra_panel = None
             self._extra_key = None
+        self._sync_menu_signal()
 
     def _card(self, lay, title, body=None):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -2200,8 +2326,7 @@ class Shell:
         if getattr(self, "_extra_key", None) == key:
             self.close_panel(); self._stamp_toggle("panel-" + key)
             return
-        self.close_start(); self.close_search(); self.close_calendar()
-        self.close_action(); self.close_taskview(); self.close_panel()
+        self._close_all_panels()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -2230,6 +2355,7 @@ class Shell:
         self._animate_panel(panel, w, h, max(4, self.H - 116 - h),
                             final_x=12)
         self._stamp_toggle("panel-" + key)
+        self._sync_menu_signal()
 
     def _request(self, name, value="open"):
         try:
@@ -2419,9 +2545,13 @@ class Shell:
             if animated:
                 self._animate_close(
                     panel, lambda: setattr(self, "start", None))
+                # _animate_close runs done() synchronously, so
+                # the panel attr is already None here.
+                self._sync_menu_signal()
                 return
             panel.destroy()
             self.start = None
+        self._sync_menu_signal()
 
     def _press(self, btn, key, fn):
         def pressed(_b, event):
@@ -2482,14 +2612,13 @@ class Shell:
         h = min(520, max(320, self.H - 124))
         self.start = panel
         self._animate_panel(panel, w, h, max(8, self.H - 116 - h))
+        self._sync_menu_signal()
 
     def _toggle_start_impl(self):
         if self.start is not None:
             self.close_start(animated=True)
             return
-        self.close_calendar()
-        self.close_search()
-        self.close_action(); self.close_taskview()
+        self._close_all_panels()
         panel = self.window(dock=True)
         panel.get_style_context().add_class("panel")
         lay = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -2804,6 +2933,7 @@ class Shell:
         panel.set_size_request(w, h)
         self.start = panel
         self._animate_panel(panel, w, h, max(8, self.H - 116 - h))
+        self._sync_menu_signal()
 
 
 
@@ -3197,6 +3327,17 @@ class DesktopMenu:
                             "Name=%s\nExec=%s\nIcon=application-x-executable\n"
                             "Terminal=false\n" % (name, cmd))
                 os.chmod(path, 0o755)
+                # libfm-qt reads metadata::trust from the
+                # gvfs-metadata store, not the xattr (p29/p30):
+                # set it through gio on the live session bus.
+                try:
+                    subprocess.run(
+                        ["gio", "set", path,
+                         "metadata::trust", "true"],
+                        timeout=5, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
                 for k in ("user.metadata::trust",
                           "user.metadata::trusted"):
                     try:

@@ -31,6 +31,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.bolm.mudif.R
 import com.bolm.mudif.ui.MudifActivity
+import com.bolm.mudif.ui.MudifDialog
 
 /**
  * Real native Bluetooth menu opened from the guest shell tray.
@@ -206,9 +207,37 @@ class BluetoothActivity : MudifActivity() {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    private var rationaleShowing = false
+
+    /** Arabic rationale BEFORE the system permission dialog:
+     *  what it is for, what happens without it, and a real choice
+     *  to decline. The system request fires only on Continue.
+     *  Pre-API-31 the scan permission IS location, so the text
+     *  says so honestly instead of hiding it behind "Bluetooth". */
     private fun requestPermissions() {
         status.text = "خاص إذن البلوتوث باش نبحث ونقترن بالأجهزة الحقيقية"
-        permissionLauncher.launch(neededPermissions())
+        if (rationaleShowing) return
+        rationaleShowing = true
+        // Posted: onCreate calls this before the window is
+        // attached; showing a dialog then can BadToken-crash.
+        window.decorView.post {
+            if (isFinishing || isDestroyed) { rationaleShowing = false; return@post }
+            MudifDialog.info(
+                this,
+                getString(R.string.perm_bt_title),
+                getString(
+                    if (Build.VERSION.SDK_INT >= 31) R.string.perm_bt_body
+                    else R.string.perm_bt_location_body
+                ),
+                getString(R.string.perm_continue),
+                onPositive = {
+                    rationaleShowing = false
+                    permissionLauncher.launch(neededPermissions())
+                },
+                negative = getString(R.string.cancel),
+                onNegative = { rationaleShowing = false; refresh() }
+            ).setOnCancelListener { rationaleShowing = false; refresh() }
+        }
     }
 
     private fun refresh() {

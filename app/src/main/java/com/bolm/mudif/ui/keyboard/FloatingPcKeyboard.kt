@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -26,6 +28,12 @@ import com.bolm.mudif.ui.keyboard.KeyboardLayout.ShiftState
  * the X server via XTEST (XKeyInjector): no xdotool, no apt,
  * no guest shell in the path. */
 class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Listener {
+    companion object {
+        const val REASON_GUEST_MENU = "guest-menu"
+        const val REASON_OVERLAY_PANEL = "overlay-panel"
+        private const val REASON_INACTIVITY = "inactivity"
+        private const val INACTIVITY_COLLAPSE_MS = 30_000L
+    }
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = context.getSharedPreferences("floating_pc_keyboard", Context.MODE_PRIVATE)
     private var root: LinearLayout? = null
@@ -39,6 +47,54 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     private val alt get() = XKeyInjector.stickyAlt
     private lateinit var keys: MudifKeyboardView
     val shown get() = root != null
+
+    // Auto-collapse (menus must not stay covered by the keys):
+    // reasons are tracked as a set so overlapping causes (guest
+    // menu + overlay panel) restore only when ALL of them end,
+    // and only if WE collapsed it -- a manual collapse by the
+    // user is never auto-expanded. A manual header tap clears
+    // every pending reason: the user wins over the heuristic.
+    private val autoCollapseReasons = mutableSetOf<String>()
+    private var autoCollapsed = false
+
+    // Fallback when no guest menu signal arrives: Android cannot
+    // see taps inside the guest desktop (they go to the viewer
+    // window below this overlay), so a guest Start/explorer menu
+    // opening is invisible from here. If no key is pressed for
+    // INACTIVITY_COLLAPSE_MS the keyboard shrinks to its header
+    // strip, uncovering whatever menu opened underneath; one
+    // header tap brings the keys back. Heuristic, not detection.
+    private val inactivityHandler = Handler(Looper.getMainLooper())
+    private val inactivityCollapse = Runnable { autoCollapse(REASON_INACTIVITY) }
+
+    private fun armInactivityCollapse() {
+        inactivityHandler.removeCallbacks(inactivityCollapse)
+        if (shown && body?.visibility == View.VISIBLE) {
+            inactivityHandler.postDelayed(inactivityCollapse, INACTIVITY_COLLAPSE_MS)
+        }
+    }
+
+    /** Collapse to the header strip because [reason] needs the
+     *  screen (guest menu open, overlay panel open, inactivity).
+     *  No-op when hidden or already collapsed by the user. */
+    fun autoCollapse(reason: String) {
+        if (!shown) return
+        autoCollapseReasons.add(reason)
+        if (body?.visibility == View.VISIBLE) {
+            autoCollapsed = true
+            setCollapsed(true)
+        }
+    }
+
+    /** [reason] ended; re-expand only when no reason remains and
+     *  the collapse was ours, never the user's manual one. */
+    fun endAutoCollapse(reason: String) {
+        autoCollapseReasons.remove(reason)
+        if (autoCollapseReasons.isEmpty() && autoCollapsed) {
+            autoCollapsed = false
+            if (shown && body?.visibility == View.GONE) setCollapsed(false)
+        }
+    }
 
     // The overlay window survives rotation with its old params:
     // a landscape width retained into portrait clips the right
@@ -166,6 +222,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
         // Clamp AFTER the saved size is applied and laid out:
         // saved/retained size must never exceed this screen.
         root?.post { clampToScreen() }
+        armInactivityCollapse()
         // Rotation while shown: the activity handles orientation
         // itself, so also clamp from layout whenever the window
         // is wider than the current screen allows.
@@ -176,16 +233,30 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     }
 
     fun hide() {
+        inactivityHandler.removeCallbacks(inactivityCollapse)
+        autoCollapseReasons.clear()
+        autoCollapsed = false
         save()
         try { context.unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) {}
         try { root?.let { wm.removeView(it) } } catch (_: Exception) {}
         root = null; body = null; params = null
     }
 
+    private fun setCollapsed(collapsed: Boolean) {
+        val b = body ?: return
+        b.visibility = if (collapsed) View.GONE else View.VISIBLE
+        params?.let { it.height = if (collapsed) dp(36) else dp(exactHeightDp()); try { wm.updateViewLayout(root, it) } catch (_: Exception) {} }
+        if (collapsed) inactivityHandler.removeCallbacks(inactivityCollapse)
+        else armInactivityCollapse()
+    }
+
     private fun collapseToggle() {
         val b = body ?: return
-        b.visibility = if (b.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        params?.let { it.height = if (b.visibility == View.GONE) dp(36) else dp(exactHeightDp()); try { wm.updateViewLayout(root, it) } catch (_: Exception) {} }
+        // Manual tap wins: drop every auto-collapse reason so a
+        // later menu-close/panel-close cannot fight the user.
+        autoCollapseReasons.clear()
+        autoCollapsed = false
+        setCollapsed(b.visibility == View.VISIBLE)
     }
 
     private fun drag(v: View) {
@@ -234,6 +305,7 @@ class FloatingPcKeyboard(private val context: Context) : MudifKeyboardView.Liste
     private fun highlights() = keys.setHighlights(shift, shift == ShiftState.LOCKED, ctrl, alt, fn)
 
     override fun onKeyPressed(key: Key) {
+        armInactivityCollapse()
         when (key.action) {
             Action.SHIFT -> { shift = if (shift == ShiftState.OFF) ShiftState.ONCE else if (shift == ShiftState.ONCE) ShiftState.LOCKED else ShiftState.OFF; applyState(); return }
             Action.CAPS -> { shift = if (shift == ShiftState.LOCKED) ShiftState.OFF else ShiftState.LOCKED; applyState(); return }

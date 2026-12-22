@@ -72,7 +72,28 @@ def is_protected(path):
 class Explorer(Gtk.Window):
     def __init__(self, start=None):
         super().__init__(title=APP_NAME)
-        self.set_default_size(1180, 700)
+        self._active_menu = None
+        self._menu_signal_sent = False
+        self._menu_signal_pending = None
+        self._menu_signal_source = None
+        self._press = None
+        self.set_resizable(True)
+        # Default size must fit the real work area: a fixed
+        # 1180x700 on a smaller viewer made openbox place /
+        # maximize the window against a size it could never
+        # show, leaving dead width after maximize (audit p285).
+        dw, dh = 1180, 700
+        try:
+            disp = Gdk.Display.get_default()
+            mon = disp.get_primary_monitor() or disp.get_monitor(0)
+            wa = mon.get_workarea()
+            if wa.width > 0 and wa.height > 0:
+                dw = min(dw, max(640, int(wa.width * 0.94)))
+                dh = min(dh, max(420, int(wa.height * 0.94)))
+        except Exception:
+            pass
+        self.set_default_size(dw, dh)
+        self.connect("window-state-event", self._window_state)
         # Sample B: white client header, no blue WM titlebar.
         hb = Gtk.HeaderBar(title=APP_NAME, show_close_button=True)
         hb.set_decoration_layout(":minimize,maximize,close")
@@ -171,12 +192,59 @@ class Explorer(Gtk.Window):
             return Gtk.Image.new_from_pixbuf(
                 self.theme.load_icon("text-x-generic", size, 0))
 
+    def _fit_label(self, lab, tooltip=True):
+        # Long Arabic labels were clipped on the LEFT: the
+        # label kept its natural width inside a fixed-width
+        # box, and RTL text overflows toward the left, so the
+        # end of the name vanished with no ellipsis. Give the
+        # label the box width (hexpand) and ellipsize at the
+        # logical end; the full name stays in the tooltip.
+        lab.set_ellipsize(Pango.EllipsizeMode.END)
+        lab.set_hexpand(True)
+        lab.set_xalign(0)
+        if tooltip and lab.get_text():
+            lab.set_tooltip_text(lab.get_text())
+        return lab
+
+    def _window_state(self, _w, event):
+        # Maximize must fill the work area (taskbar strut
+        # excluded). If the WM left the maximized window
+        # narrower than the work area, correct it once per
+        # maximize transition instead of leaving dead space.
+        try:
+            if not (event.new_window_state
+                    & Gdk.WindowState.MAXIMIZED):
+                return False
+            if not (event.changed_mask
+                    & Gdk.WindowState.MAXIMIZED):
+                return False
+            def fill():
+                try:
+                    disp = Gdk.Display.get_default()
+                    mon = disp.get_monitor_at_window(
+                        self.get_window())
+                    wa = mon.get_workarea()
+                    alloc = self.get_allocation()
+                    if wa.width - alloc.width > 8 or \
+                            wa.height - alloc.height > 8:
+                        self.move(wa.x, wa.y)
+                        self.resize(wa.width, wa.height)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(fill)
+        except Exception:
+            pass
+        return False
+
     def _btn(self, icon, label, cb, tip=None):
         b = Gtk.Button()
         box = Gtk.Box(spacing=5)
         box.pack_start(self._icon(icon, 18), False, False, 0)
         if label:
-            box.pack_start(Gtk.Label(label=label), False, False, 0)
+            lab = Gtk.Label(label=label)
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            box.pack_start(lab, False, False, 0)
         b.add(box)
         b.set_tooltip_text(tip or label or icon)
         b.connect("clicked", lambda *_: cb())
@@ -194,6 +262,10 @@ class Explorer(Gtk.Window):
         box.pack_start(img, False, False, 0)
         lab = Gtk.Label(label=label)
         lab.set_justify(Gtk.Justification.CENTER)
+        lab.set_line_wrap(True)
+        lab.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        lab.set_max_width_chars(14)
+        lab.set_ellipsize(Pango.EllipsizeMode.END)
         box.pack_start(lab, False, False, 0)
         b.add(box)
         b.set_tooltip_text(label)
@@ -453,11 +525,15 @@ class Explorer(Gtk.Window):
         self.fwd = self._btn("go-next", "", self._fwd, "تقدم")
         self.up = self._btn("go-up", "", self._up, "فوق")
         self.crumb = Gtk.Box(spacing=2)
+        self.crumb.set_hexpand(False)
         self.addr = Gtk.Entry()
         self.addr.connect("activate", self._addr_go)
         self.search = Gtk.SearchEntry()
         self.search.set_placeholder_text("ابحث في: هذا الكمبيوتر")
-        self.search.set_size_request(260, -1)
+        # 260px fixed + crumbs + address forced a minimum
+        # window width wider than small viewers.
+        self.search.set_size_request(170, -1)
+        self.search.set_max_width_chars(24)
         self.search.connect("search-changed", lambda *_: self._render())
         for w in (self.back, self.fwd, self.up):
             bar.pack_start(w, False, False, 0)
@@ -478,6 +554,19 @@ class Explorer(Gtk.Window):
         self.iconview = Gtk.IconView(model=self.store)
         self.iconview.set_pixbuf_column(0); self.iconview.set_text_column(1)
         self.iconview.set_item_width(128)
+        self.iconview.set_columns(-1)  # as many as fit width
+        self.iconview.set_hexpand(True); self.iconview.set_vexpand(True)
+        for cell in self.iconview.get_cells():
+            if isinstance(cell, Gtk.CellRendererText):
+                # Long Arabic file names: wrap inside the tile,
+                # then ellipsize; never clip at the tile edge.
+                cell.set_property("wrap-mode",
+                                  Pango.WrapMode.WORD_CHAR)
+                cell.set_property("wrap-width", 116)
+                cell.set_property("ellipsize",
+                                  Pango.EllipsizeMode.END)
+                cell.set_property("alignment",
+                                  Pango.Alignment.CENTER)
         self.iconview.set_column_spacing(10)
         self.iconview.set_row_spacing(14)
         self.iconview.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
@@ -496,11 +585,31 @@ class Explorer(Gtk.Window):
             else:
                 r = Gtk.CellRendererText(); c.pack_start(r, True)
                 c.add_attribute(r, "text", col)
+                r.set_property("ellipsize", Pango.EllipsizeMode.END)
                 c.set_resizable(True); c.set_sort_column_id(col)
+                if col == 1:  # name takes the spare width
+                    c.set_expand(True); c.set_min_width(160)
             self.tree.append_column(c)
         self.tree.connect("row-activated", self._tree_activated)
         self.tree.get_selection().connect("changed", lambda *_: self._preview())
         self.tree.connect("button-press-event", self._button_press)
+        self.tree.set_hexpand(True); self.tree.set_vexpand(True)
+        for view in (self.iconview, self.tree):
+            view.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK
+                            | Gdk.EventMask.POINTER_MOTION_MASK)
+            view.connect("button-release-event",
+                         self._button_release)
+            view.connect("motion-notify-event", self._press_motion)
+            try:
+                gesture = Gtk.GestureLongPress.new(view)
+                gesture.connect(
+                    "pressed",
+                    lambda _g, x, y, v=view:
+                        self._long_press(v, x, y))
+                # Keep the gesture alive with the view.
+                view._mudif_long_press = gesture
+            except Exception:
+                pass
         for view in (self.iconview, self.tree):
             view.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
                                  [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
@@ -511,15 +620,27 @@ class Explorer(Gtk.Window):
                                Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
             view.connect("drag-data-received", self._drag_received)
         self.scroll = Gtk.ScrolledWindow()
+        self.scroll.set_hexpand(True); self.scroll.set_vexpand(True)
+        self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC,
+                               Gtk.PolicyType.AUTOMATIC)
         self.this_pc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.this_pc_box.set_margin_top(6); self.this_pc_box.set_margin_start(16)
         self.this_pc_box.set_margin_end(16); self.this_pc_box.set_margin_bottom(6)
         self.this_pc_event = Gtk.EventBox()
         self.this_pc_event.add(self.this_pc_box)
+        self.this_pc_event.set_hexpand(True)
+        self.this_pc_event.set_vexpand(True)
+        self.this_pc_box.set_hexpand(True)
+        self.this_pc_event.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK)
         self.this_pc_event.connect(
-            "button-press-event",
-            lambda _w, e: self._context_menu(e) or True
-            if e.button == 3 else False)
+            "button-press-event", self._this_pc_press)
+        self.this_pc_event.connect(
+            "button-release-event", self._button_release)
+        self.this_pc_event.connect(
+            "motion-notify-event", self._press_motion)
         right.pack1(self.scroll, True, False)
         self.preview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.preview.set_size_request(250, -1)
@@ -530,6 +651,8 @@ class Explorer(Gtk.Window):
         side_scroll.set_policy(Gtk.PolicyType.NEVER,
                                Gtk.PolicyType.AUTOMATIC)
         side_scroll.add(self.side)
+        paned.set_hexpand(True); paned.set_vexpand(True)
+        right.set_hexpand(True); right.set_vexpand(True)
         paned.pack1(side_scroll, False, False)
         paned.pack2(right, True, False)
         root.pack_start(paned, True, True, 0)
@@ -538,6 +661,12 @@ class Explorer(Gtk.Window):
         self.status = Gtk.Label(xalign=0)
         self.status.get_style_context().add_class("status")
         status_bar.pack_start(self.status, True, True, 0)
+        # Visible fallback: if right-click / long-press is
+        # swallowed by the viewer, the menu is one tap away.
+        menu_btn = self._btn("open-menu-symbolic", "القائمة",
+                             lambda: self._context_menu(None),
+                             "قائمة السياق")
+        status_bar.pack_start(menu_btn, False, False, 0)
         for icon, mode, tip in (("view-list-details", "details", "تفاصيل"),
                                 ("view-grid", "icons", "أيقونات كبيرة")):
             vb = self._btn(icon, "", lambda m=mode: self._set_view(m), tip)
@@ -602,9 +731,10 @@ class Explorer(Gtk.Window):
         hb = Gtk.Box(spacing=8)
         hb.set_margin_start(indent)
         hb.pack_start(self._icon(icon, 18), False, False, 0)
-        lab = Gtk.Label(label=label, xalign=0)
-        hb.pack_start(lab, False, False, 0)
+        lab = self._fit_label(Gtk.Label(label=label, xalign=0))
+        hb.pack_start(lab, True, True, 0)
         b.add(hb)
+        b.set_tooltip_text(label)
         b.connect("clicked", lambda _b, p=path: self.go(p))
         return b
 
@@ -645,11 +775,20 @@ class Explorer(Gtk.Window):
         else:
             self.status.set_text(f"المسار غير موجود: {p}")
 
+    def _crumb_label(self, btn):
+        lab = btn.get_child()
+        if isinstance(lab, Gtk.Label):
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            lab.set_max_width_chars(18)
+            if lab.get_text():
+                btn.set_tooltip_text(lab.get_text())
+
     def _breadcrumbs(self):
         for c in self.crumb.get_children():
             self.crumb.remove(c)
         if not self.current or self.current == "recent:":
             b = Gtk.Button(label="هذا الكمبيوتر" if not self.current else "الأخيرة")
+            self._crumb_label(b)
             b.connect("clicked", lambda *_: self.go(self.current))
             self.crumb.pack_start(b, False, False, 0)
             self.crumb.show_all()
@@ -664,6 +803,7 @@ class Explorer(Gtk.Window):
             acc += "/" + part
             target = acc
             b = Gtk.Button(label="المنزل" if target == HOME else part)
+            self._crumb_label(b)
             b.connect("clicked", lambda _b, p=target: self.go(p))
             self.crumb.pack_start(b, False, False, 0)
         self.crumb.show_all()
@@ -776,14 +916,17 @@ class Explorer(Gtk.Window):
             card.get_style_context().add_class("tile-compact")
             hb = Gtk.Box(spacing=10)
             hb.pack_start(self._icon(icon, 36), False, False, 0)
-            name = Gtk.Label(label=label, xalign=0)
+            name = self._fit_label(
+                Gtk.Label(label=label, xalign=0))
             name.set_valign(Gtk.Align.CENTER)
-            hb.pack_start(name, False, False, 0)
+            hb.pack_start(name, True, True, 0)
+            card.set_hexpand(True)
             card.add(hb)
             card.connect("clicked", lambda _b, p=path: self.go(p))
             card.connect("button-press-event",
                          lambda _b, e, p=path: self._folder_menu(e, p))
             fgrid.add(card)
+        fgrid.set_hexpand(True); fgrid.set_halign(Gtk.Align.FILL)
         self.this_pc_box.pack_start(fgrid, False, False, 0)
 
         drives = []
@@ -810,22 +953,23 @@ class Explorer(Gtk.Window):
             hb = Gtk.Box(spacing=10)
             hb.pack_start(self._icon(icon, 36), False, False, 0)
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            name = Gtk.Label(xalign=0, label=label)
+            name = self._fit_label(Gtk.Label(xalign=0, label=label))
             vb.pack_start(name, False, False, 0)
             frac = (du.total - du.free) / du.total if du.total else 0
             pb = Gtk.ProgressBar(fraction=frac)
-            pb.set_size_request(240, -1)
+            pb.set_size_request(150, -1); pb.set_hexpand(True)
             if frac > 0.9:
                 pb.get_style_context().add_class("full")
             vb.pack_start(pb, False, False, 0)
-            vb.pack_start(Gtk.Label(xalign=0, label=
-                f"{human(du.free)} متاح من {human(du.total)}"),
+            vb.pack_start(self._fit_label(Gtk.Label(xalign=0, label=
+                f"{human(du.free)} متاح من {human(du.total)}")),
                 False, False, 0)
             hb.pack_start(vb, True, True, 0); card.add(hb)
             card.connect("clicked", lambda _b, p=path: self.go(p))
             card.connect("button-press-event",
                          lambda _b, e, p=path, l=label: self._drive_menu(e, p, l))
             grid.add(card)
+        grid.set_hexpand(True); grid.set_halign(Gtk.Align.FILL)
         self.this_pc_box.pack_start(grid, False, False, 0)
         self.status.set_text(f"{len(folders) + len(drives)} عنصر")
         self.this_pc_box.show_all()
@@ -1081,38 +1225,168 @@ class Explorer(Gtk.Window):
         self.preview.show_all()
 
     # ---------- context menu / commands ----------
-    def _button_press(self, view, event):
-        if event.button != 3:
+    def _this_pc_press(self, _w, event):
+        if event.button == 3:
+            self._context_menu(event)
+            return True
+        if event.button == 1:
+            self._arm_long_press(self.this_pc_event, event)
+        return False
+
+    def _arm_long_press(self, view, event):
+        # Touch long-press arrives through the viewer as a
+        # held button-1 (no button-3 ever fires), and the
+        # drag source can claim a Gtk gesture, so arm a plain
+        # timer: still held + barely moved after 550 ms =
+        # context menu. Release / real motion cancels, so
+        # normal clicks and drags are untouched.
+        self._press = {"view": view, "x": event.x, "y": event.y,
+                       "id": None}
+        def fire():
+            press, self._press = self._press, None
+            if press is not None:
+                self._long_press(press["view"],
+                                 press["x"], press["y"])
             return False
-        # Select item under pointer when possible.
+        self._press["id"] = GLib.timeout_add(550, fire)
+
+    def _button_release(self, _w, event):
+        if event.button == 1 and self._press is not None:
+            if self._press.get("id"):
+                GLib.source_remove(self._press["id"])
+            self._press = None
+        return False
+
+    def _press_motion(self, _w, event):
+        if self._press is not None and (
+                abs(event.x - self._press["x"]) > 12
+                or abs(event.y - self._press["y"]) > 12):
+            if self._press.get("id"):
+                GLib.source_remove(self._press["id"])
+            self._press = None
+        return False
+
+    def _long_press(self, view, x, y):
+        # Gesture and timer can both fire for one hold:
+        # open once, and cancel the pending timer.
+        if self._press is not None and self._press.get("id"):
+            GLib.source_remove(self._press["id"])
+        self._press = None
+        now = GLib.get_monotonic_time()
+        if now - getattr(self, "_menu_opened_at", 0) < 800000:
+            return
+        self._menu_opened_at = now
+        if view in (self.iconview, self.tree):
+            self._select_at(view, x, y)
+        self._context_menu(None)
+
+    def _select_at(self, view, x, y):
         try:
             if view is self.tree:
-                info = self.tree.get_path_at_pos(int(event.x), int(event.y))
-                if info and not self.tree.get_selection().path_is_selected(info[0]):
+                info = self.tree.get_path_at_pos(int(x), int(y))
+                if info and not self.tree.get_selection(
+                        ).path_is_selected(info[0]):
                     self.tree.get_selection().unselect_all()
                     self.tree.get_selection().select_path(info[0])
             else:
-                tp = self.iconview.get_path_at_pos(int(event.x), int(event.y))
+                tp = self.iconview.get_path_at_pos(int(x), int(y))
                 if tp and tp not in self.iconview.get_selected_items():
-                    self.iconview.unselect_all(); self.iconview.select_path(tp)
+                    self.iconview.unselect_all()
+                    self.iconview.select_path(tp)
         except Exception:
             pass
+
+    def _button_press(self, view, event):
+        if event.button == 1:
+            self._arm_long_press(view, event)
+            return False
+        if event.button != 3:
+            return False
+        self._select_at(view, event.x, event.y)
         self._context_menu(event)
         return True
 
+
+    # Guest-menu signal for the Android PC keyboard (same bridge
+    # as mudif-shell.py): ViewerOverlay polls the shared tmp bind
+    # for mudif-menu-open.request / mudif-menu-close.request every
+    # 500 ms, open BEFORE close, deleting each before acting.
+    # Transitions are coalesced for 120 ms and only the NET state
+    # is written, deduped against the last state actually sent --
+    # replacing one menu with another (old hide + new popup in the
+    # same tick) therefore emits nothing. The opposite file is
+    # removed first so at most one request is pending. IO errors
+    # are swallowed: a menu must never crash on this signal.
+    def _menu_signal(self, is_open):
+        try:
+            self._menu_signal_pending = bool(is_open)
+            if getattr(self, "_menu_signal_source", None) is None:
+                self._menu_signal_source = GLib.timeout_add(
+                    120, self._flush_menu_signal)
+        except Exception:
+            self._menu_signal_source = None
+
+    def _flush_menu_signal(self):
+        self._menu_signal_source = None
+        pending = getattr(self, "_menu_signal_pending", None)
+        self._menu_signal_pending = None
+        if pending is None or pending == getattr(
+                self, "_menu_signal_sent", False):
+            return False
+        name = "menu-open" if pending else "menu-close"
+        opposite = "menu-close" if pending else "menu-open"
+        try:
+            try:
+                os.remove("/tmp/mudif-%s.request" % opposite)
+            except OSError:
+                pass
+            with open("/tmp/mudif-%s.request" % name, "w") as f:
+                f.write(("open" if pending else "close") + "\n")
+        except OSError:
+            return False
+        self._menu_signal_sent = pending
+        return False
+
     def _popup_menu(self, menu, event=None):
-        # Keep a Python reference until the next menu replaces it:
-        # an unreferenced Gtk.Menu is collected as soon as the
-        # button-press handler returns and never becomes visible.
+        # Keep a Python reference until the next menu replaces
+        # it: an unreferenced Gtk.Menu is collected as soon as
+        # the button-press handler returns and never becomes
+        # visible (the p285 GC fix; verified still in place).
+        old = getattr(self, "_active_menu", None)
+        if old is not None and old is not menu:
+            try:
+                old.popdown(); old.destroy()
+            except Exception:
+                pass
         self._active_menu = menu
         menu.attach_to_widget(self, None)
-        menu.connect("hide", lambda m: m.detach())
+        def hidden(m):
+            try:
+                m.detach()
+            except Exception:
+                pass
+            if getattr(self, "_active_menu", None) is m:
+                self._active_menu = None
+                self._menu_signal(False)
+        menu.connect("hide", hidden)
         menu.show_all()
-        if event is not None:
-            menu.popup_at_pointer(event)
-        else:
-            menu.popup(None, None, None, None, 0,
-                       Gtk.get_current_event_time())
+        try:
+            if event is not None:
+                menu.popup_at_pointer(event)
+            else:
+                # Long-press / menu button / Menu key: no
+                # button-3 event exists, popup at the pointer
+                # position the viewer last reported.
+                menu.popup_at_pointer(None)
+        except Exception:
+            try:
+                menu.popup_at_widget(
+                    self, Gdk.Gravity.SOUTH_WEST,
+                    Gdk.Gravity.NORTH_WEST, event)
+            except Exception:
+                menu.popup(None, None, None, None, 0,
+                           Gtk.get_current_event_time())
+        self._menu_signal(True)
 
     def _menu_item(self, menu, label, cb, sensitive=True):
         item = Gtk.MenuItem(label=label)
@@ -1628,9 +1902,28 @@ class Explorer(Gtk.Window):
                     safe = name.replace("\n", " ")
                     f.write(f"Name={safe}\nURL={Gio.File.new_for_path(p).get_uri()}\n")
                 os.chmod(link, 0o755)
+                self._trust_desktop_file(link)
             except OSError as e:
                 self._error(f"الإرسال فشل: {e.strerror}")
         self.status.set_text("تم الإرسال إلى سطح المكتب")
+
+    def _trust_desktop_file(self, path):
+        # Red "!" badge = untrusted .desktop. libfm-qt reads
+        # metadata::trust from the gvfs-metadata store, NOT
+        # the user xattr (rig-proven p29/p30), so set it
+        # through Gio; xattr kept only as a fallback.
+        try:
+            Gio.File.new_for_path(path).set_attribute_string(
+                "metadata::trust", "true",
+                Gio.FileQueryInfoFlags.NONE, None)
+        except Exception:
+            pass
+        for key in ("user.metadata::trust",
+                    "user.metadata::trusted"):
+            try:
+                os.setxattr(path, key, b"true")
+            except OSError:
+                pass
 
     def _pin(self):
         for p in self._selected_paths():
@@ -2007,6 +2300,8 @@ class Explorer(Gtk.Window):
             self._render(); return True
         if key == "backspace":
             self._up(); return True
+        if key == "menu" or (shift and key == "f10"):
+            self._context_menu(None); return True
         return False
 
 # ---------- Photo viewer (dark, like the owner's picture) ----------

@@ -185,7 +185,8 @@ class ViewerOverlay(private val context: Context) {
 
     // Guest tray bridge: mudif-shell.py writes mudif-<name>.request
     // files into the shared /tmp bind (bluetooth, wifi, airplane,
-    // hotspot, battery). Poll while shown, consume each request
+    // hotspot, battery; menu-open/menu-close for the PC keyboard
+    // auto-collapse below). Poll while shown, consume each request
     // once (delete BEFORE acting, so a crash or a slow settings
     // screen can never replay it), then open the real native
     // screen. Android gives a normal app no way to toggle Wi-Fi
@@ -197,7 +198,8 @@ class ViewerOverlay(private val context: Context) {
     private val requestPoll = object : Runnable {
         override fun run() {
             if (!shown) return
-            for (name in listOf("bluetooth", "wifi", "airplane", "hotspot", "battery")) {
+            for (name in listOf("bluetooth", "wifi", "airplane", "hotspot", "battery",
+                    "menu-open", "menu-close")) {
                 try {
                     val request = File(context.filesDir, "tmp/mudif-$name.request")
                     if (request.exists()) {
@@ -218,6 +220,22 @@ class ViewerOverlay(private val context: Context) {
 
     private fun onGuestRequest(name: String) {
         when (name) {
+            // PC keyboard vs guest menus (Start / explorer / tray):
+            // the guest shell writes mudif-menu-open.request when a
+            // guest menu opens and mudif-menu-close.request when it
+            // closes; the keyboard shrinks to its header strip so
+            // the menu is never covered, then re-expands on close
+            // (only if the user did not collapse/expand it by hand
+            // meanwhile). HONEST LIMIT: this Android side only
+            // CONSUMES the signal -- until the guest shell writes
+            // those two files, this branch never fires and the
+            // fallbacks carry the fix: overlay-panel auto-collapse
+            // (showPanel) plus the keyboard's own 30 s inactivity
+            // auto-collapse. Android alone cannot see guest taps.
+            "menu-open" -> pcKeyboard.autoCollapse(
+                FloatingPcKeyboard.REASON_GUEST_MENU)
+            "menu-close" -> pcKeyboard.endAutoCollapse(
+                FloatingPcKeyboard.REASON_GUEST_MENU)
             "bluetooth" -> context.startActivity(
                 Intent(context, BluetoothActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1010,6 +1028,10 @@ class ViewerOverlay(private val context: Context) {
             stalePanel = panel
             panelParams = params
             expanded = true
+            // This menu must not fight the PC keyboard for the
+            // screen: shrink the keys to the header strip while
+            // the panel is open, restore on hidePanel.
+            pcKeyboard.autoCollapse(FloatingPcKeyboard.REASON_OVERLAY_PANEL)
             panel.animate().alpha(1f).translationX(0f)
                 .setDuration(220)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
@@ -1030,6 +1052,7 @@ class ViewerOverlay(private val context: Context) {
         panelView = null
         panelParams = null
         expanded = false
+        pcKeyboard.endAutoCollapse(FloatingPcKeyboard.REASON_OVERLAY_PANEL)
         if (panel == null) return
         panel.animate().alpha(0f).translationX(-dp(24).toFloat())
             .setDuration(160)

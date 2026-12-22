@@ -8,7 +8,13 @@
          user's order: "ايقونات ماشي كتبة"). Two rows of large circular
          icon buttons; state (record/audio) is shown by the icon/tint,
          never by text. IDs are unchanged so the Kotlin listeners
-         attach as before. -->
+         attach as before.
+         Back-clarity fix: BACK from the viewer lands here, and the
+         two actions the user must find again, open-viewer (the
+         dot-grid icon) and TV cast (the monitor icon), were
+         unlabelled and confusing. Those two now carry a short
+         Arabic label under the icon; the record button keeps an
+         empty spacer of the same height so the row stays aligned. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -32,35 +38,79 @@
             android:orientation="horizontal"
             android:gravity="center">
 
-            <ImageButton
-                android:id="@+id/btn_open_viewer"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_apps"
-                android:padding="14dp"
-                android:contentDescription="@string/ui_vnc_diag_open_viewer" />
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
 
-            <ImageButton
-                android:id="@+id/btn_record"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_record"
-                android:padding="14dp"
-                android:contentDescription="@string/record_start" />
+                <ImageButton
+                    android:id="@+id/btn_open_viewer"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_margin="8dp"
+                    android:background="@drawable/overlay_icon_bg"
+                    android:src="@drawable/ic_apps"
+                    android:padding="14dp"
+                    android:contentDescription="@string/ui_vnc_diag_open_viewer" />
 
-            <ImageButton
-                android:id="@+id/btn_tv"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_tv"
-                android:padding="14dp"
-                android:contentDescription="@string/tv_title" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_open_viewer_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_record"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_margin="8dp"
+                    android:background="@drawable/overlay_icon_bg"
+                    android:src="@drawable/ic_record"
+                    android:padding="14dp"
+                    android:contentDescription="@string/record_start" />
+
+                <!-- Alignment spacer: same height as the two labels. -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_open_viewer_label"
+                    android:textColor="#00000000"
+                    android:textSize="13sp"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_tv"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_margin="8dp"
+                    android:background="@drawable/overlay_icon_bg"
+                    android:src="@drawable/ic_tv"
+                    android:padding="14dp"
+                    android:contentDescription="@string/tv_title" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_tv_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout

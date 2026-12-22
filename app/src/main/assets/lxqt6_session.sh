@@ -34,10 +34,20 @@ DBUS_DIR=/usr/share/dbus-1/services
 # C/C2: the bus daemon ignores /root/.local/share/dbus-1/services,
 # gvfsd respawned twice), so the system files are renamed, which is
 # deterministic: no file, no activation. The rename IS the backup.
-MUDIF_DBUS_SERVICES="org.a11y.Bus.service org.gtk.vfs.Daemon.service org.gtk.vfs.AfcVolumeMonitor.service org.gtk.vfs.GoaVolumeMonitor.service org.gtk.vfs.GPhoto2VolumeMonitor.service org.gtk.vfs.Metadata.service org.gtk.vfs.MTPVolumeMonitor.service org.gtk.vfs.UDisks2VolumeMonitor.service"
+# org.gtk.vfs.Metadata.service is deliberately NOT in this
+# list: it owns the gvfs-metadata store where metadata::trust
+# lives, and libfm-qt reads THAT (not the user xattr) to
+# decide the red "!" untrusted badge on desktop icons
+# (rig-proven p29/p30). Disabling it in minimal sessions
+# made every gio set fail silently and the badge permanent.
+MUDIF_DBUS_SERVICES="org.a11y.Bus.service org.gtk.vfs.Daemon.service org.gtk.vfs.AfcVolumeMonitor.service org.gtk.vfs.GoaVolumeMonitor.service org.gtk.vfs.GPhoto2VolumeMonitor.service org.gtk.vfs.MTPVolumeMonitor.service org.gtk.vfs.UDisks2VolumeMonitor.service"
 # XDG autostart entries (Hidden=true in ~/.config/autostart shadows
 # the system entry per the XDG spec, no system file touched).
 MUDIF_AUTOSTART="at-spi-dbus-bus.desktop lxqt-qlipper-autostart.desktop pulseaudio.desktop xiccd.desktop"
+# Undo an earlier minimal build renaming Metadata away.
+if [ -f "$DBUS_DIR/org.gtk.vfs.Metadata.service.mudif-disabled" ] && [ ! -f "$DBUS_DIR/org.gtk.vfs.Metadata.service" ]; then
+  mv "$DBUS_DIR/org.gtk.vfs.Metadata.service.mudif-disabled" "$DBUS_DIR/org.gtk.vfs.Metadata.service"
+fi
 if [ "$MINIMAL" = "1" ]; then
   echo "minimal session: preventing daemons"
   export NO_AT_BRIDGE=1
@@ -221,11 +231,41 @@ PYEOF
 if [ -f /root/Desktop/pcmanfm-qt.desktop ]; then
   sed -i 's|^Exec=pcmanfm-qt.*|Exec=mudif-explorer|' /root/Desktop/pcmanfm-qt.desktop
 fi
-# Internal Terminal like the owner's picture (tabs, +, dropdown,
-# black window, real prompt): mudif-terminal, real PTY per tab.
-if [ -f /root/Desktop/qterminal.desktop ]; then
-  sed -i 's|^Exec=qterminal.*|Exec=mudif-terminal|' /root/Desktop/qterminal.desktop
-fi
+# Dev apps do not belong on the desktop (audit p285: the Qt
+# terminal icon sat there; Start already hides these, the
+# desktop did not). qterminal.desktop kept QTerminal's own
+# name/icon even after its Exec was rewritten to
+# mudif-terminal, so it read as a Qt dev leftover. Remove
+# the staged launchers (the programs stay installed and in
+# Start/search; الطرفية there is mudif's own) and prune
+# their saved icon positions so no ghost cell remains.
+python3 - <<'PYEOF'
+import glob, os, re
+DEV = {"qterminal", "com.github.lxqt.qterminal", "assistant",
+       "designer", "linguist", "fluid", "qdbusviewer", "vim",
+       "gvim", "nvim", "imagemagick", "display-im6",
+       "display-im6.q16", "display-im7.q16",
+       "org.qtproject.qtdesigner", "org.qtproject.qtlinguist",
+       "org.qtproject.qtassistant"}
+removed = []
+for f in glob.glob("/root/Desktop/*.desktop"):
+    if os.path.basename(f)[:-8] in DEV:
+        try:
+            os.remove(f); removed.append(os.path.basename(f))
+        except OSError as e:
+            print("desktop dev icon remove failed:", f, e)
+if removed:
+    print("removed dev desktop icons:", " ".join(sorted(removed)))
+    items = "/root/.config/pcmanfm-qt/lxqt/desktop-items-0.conf"
+    try:
+        old = open(items, encoding="utf-8").read()
+        for name in removed:
+            old = re.sub(r"^\[%s\]\s*\npos=@Point\([^)]*\)\s*\n?"
+                         % re.escape(name), "", old, flags=re.M)
+        open(items, "w", encoding="utf-8").write(old)
+    except OSError:
+        pass
+PYEOF
 # Recycle Bin on the desktop, bottom-right like the owner's
 # Windows picture (2026-12-21). A real launcher into Explorer's
 # real Trash folder; pcmanfm's own ShowTrash item has no
@@ -248,7 +288,21 @@ chmod +x /root/Desktop/*.desktop 2>/dev/null
 # Both names: guest libfm-qt reads metadata::trust via gvfs,
 # other builds read metadata::trusted (local proof 2026-12-21:
 # trust-only still showed the Execute dialog, trusted launched).
-python3 -c "import glob,os; [os.setxattr(p,k,b'true') for p in glob.glob('/root/Desktop/*.desktop') for k in ('user.metadata::trust','user.metadata::trusted')]" 2>/dev/null
+# Per-file with logging: the old one-liner list comprehension
+# aborted on the first setxattr failure (proot/Android FS can
+# refuse user xattrs) and silently left every later icon
+# untrusted. NOTE: xattr alone never cleared the badge
+# (p29/p30); the gio loop after startlxqt below is the fix,
+# this stays as belt-and-suspenders.
+python3 - <<'PYEOF'
+import glob, os
+for p in sorted(glob.glob("/root/Desktop/*.desktop")):
+    for k in ("user.metadata::trust", "user.metadata::trusted"):
+        try:
+            os.setxattr(p, k, b"true")
+        except OSError as e:
+            print("trust xattr failed:", p, k, e)
+PYEOF
 # Old desktop, improved only: do not force icon size, font,
 # terminal, prompt, panel QSS or lxqt.conf on every boot.
 # LxqtLook owns first staging; the user's later choices stay.
@@ -397,6 +451,44 @@ rm -f /tmp/mudif-shell.ready /tmp/mudif-openbox.spawn /tmp/mudif-lxqt-session.sp
 XDG_DESKTOP_DIR=/root/Desktop DISPLAY=127.0.0.1:6 startlxqt > "/root/lxqt6-session-$(date +%s).log" 2>&1 &
 LXQT_PID=$!
 echo "$LXQT_PID" > /tmp/mudif-lxqt6.pid
+# Red "!" badge root fix: libfm-qt reads metadata::trust from
+# the gvfs-metadata store, settable only via gio on the LIVE
+# session bus, and a set while pcmanfm-qt runs does not clear
+# the badge live (p30). So: wait for the bus, check each
+# desktop launcher, gio-set the untrusted ones, then restart
+# the desktop process ONCE so icons re-read trusted in this
+# same session (not "next launch"). All trusted = no restart,
+# no flicker. Logged to /root/icon-trust.log, never silent.
+( for i in $(seq 1 60); do
+    bus=""
+    for pid in $(pgrep -f '[l]xqt-session'); do
+      bus=$(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | grep '^DBUS_SESSION_BUS_ADDRESS=' | cut -d= -f2-)
+      [ -n "$bus" ] && break
+    done
+    [ -z "$bus" ] && [ -S /run/user/0/bus ] && bus="unix:path=/run/user/0/bus"
+    if [ -n "$bus" ]; then
+      changed=0; failed=0
+      for f in /root/Desktop/*.desktop; do
+        [ -f "$f" ] || continue
+        if DBUS_SESSION_BUS_ADDRESS="$bus" gio info -a metadata::trust "$f" 2>/dev/null | grep -q 'metadata::trust: true'; then
+          echo "trusted: $f"
+        elif DBUS_SESSION_BUS_ADDRESS="$bus" gio set "$f" metadata::trust true 2>/dev/null; then
+          echo "gio trust set: $f"; changed=1
+        else
+          echo "gio trust FAILED: $f"; failed=1
+        fi
+      done
+      if [ "$changed" = "1" ] && pgrep -f 'pcmanfm-qt --desktop' >/dev/null 2>&1; then
+        echo "restarting desktop once so badges clear now"
+        pkill -f 'pcmanfm-qt --desktop'; sleep 0.4
+        DISPLAY=127.0.0.1:6 HOME=/root XDG_RUNTIME_DIR=/run/user/0 \
+          XDG_DESKTOP_DIR=/root/Desktop \
+          setsid pcmanfm-qt --desktop --profile=lxqt >>/tmp/mudif-session.log 2>&1 &
+      fi
+      [ "$failed" = "0" ] && break
+    fi
+    sleep 0.5
+  done ) > /root/icon-trust.log 2>&1 &
 # System as in the owner's pictures (2026-12-21): pcmanfm-qt =
 # wallpaper + desktop icons only, openbox = windows,
 # mudif-shell = dark taskbar + Start Tiles + search + tray +

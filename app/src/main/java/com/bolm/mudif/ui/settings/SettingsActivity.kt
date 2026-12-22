@@ -501,12 +501,24 @@ class SettingsActivity : MudifActivity() {
                         if (setting.key == "enableAccessibilityServiceAutomatically" && checked
                             && !KeyInterceptor.isLaunched()
                         ) {
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            Toast.makeText(
+                            // Arabic rationale before the system
+                            // accessibility page (never a surprise jump).
+                            MudifDialog.info(
                                 this@SettingsActivity,
-                                getString(R.string.vp_accessibility_manual_toast),
-                                Toast.LENGTH_LONG
-                            ).show()
+                                getString(R.string.perm_accessibility_title),
+                                getString(R.string.perm_accessibility_body),
+                                getString(R.string.perm_continue),
+                                onPositive = {
+                                    startActivity(Intent(
+                                        Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    Toast.makeText(
+                                        this@SettingsActivity,
+                                        getString(R.string.vp_accessibility_manual_toast),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                },
+                                negative = getString(R.string.cancel)
+                            )
                         }
                     }
                 }
@@ -651,7 +663,17 @@ class SettingsActivity : MudifActivity() {
     private fun runAction(key: String) {
         when (key) {
             "enableAccessibilityService" -> {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                // Arabic rationale before the system accessibility page.
+                MudifDialog.info(
+                    this,
+                    getString(R.string.perm_accessibility_title),
+                    getString(R.string.perm_accessibility_body),
+                    getString(R.string.perm_continue),
+                    onPositive = {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    negative = getString(R.string.cancel)
+                )
             }
             "requestNotificationPermission" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -661,7 +683,18 @@ class SettingsActivity : MudifActivity() {
                     ) {
                         Toast.makeText(this, getString(R.string.ui_settings_notif_already), Toast.LENGTH_SHORT).show()
                     } else {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        // Arabic rationale before the system dialog.
+                        MudifDialog.info(
+                            this,
+                            getString(R.string.perm_notif_title),
+                            getString(R.string.perm_notif_body),
+                            getString(R.string.perm_continue),
+                            onPositive = {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            negative = getString(R.string.cancel)
+                        )
                     }
                 } else {
                     Toast.makeText(this, getString(R.string.ui_settings_notif_not_needed), Toast.LENGTH_SHORT).show()

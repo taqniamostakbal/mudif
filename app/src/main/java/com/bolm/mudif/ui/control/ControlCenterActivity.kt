@@ -26,6 +26,7 @@ import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.bolm.mudif.ui.MudifActivity
+import com.bolm.mudif.ui.MudifDialog
 import com.bolm.mudif.R
 import com.bolm.mudif.databinding.ActivityControlCenterBinding
 import com.bolm.mudif.engine.RemoteControlService
@@ -137,11 +138,21 @@ class ControlCenterActivity : MudifActivity() {
             binding.brightnessSlider.isEnabled = false
             binding.btnBrightnessPermission.visibility = View.VISIBLE
             binding.btnBrightnessPermission.setOnClickListener {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                        Uri.parse("package:$packageName")
-                    )
+                // Arabic rationale before the system settings page.
+                MudifDialog.info(
+                    this,
+                    getString(R.string.perm_brightness_title),
+                    getString(R.string.perm_brightness_body),
+                    getString(R.string.perm_continue),
+                    onPositive = {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    },
+                    negative = getString(R.string.cancel)
                 )
             }
             return
@@ -276,7 +287,18 @@ class ControlCenterActivity : MudifActivity() {
 
     private fun requestBluetoothPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            // Arabic rationale before the system permission dialog.
+            MudifDialog.info(
+                this,
+                getString(R.string.perm_bt_title),
+                getString(R.string.perm_bt_body),
+                getString(R.string.perm_continue),
+                onPositive = {
+                    bluetoothPermissionLauncher.launch(
+                        Manifest.permission.BLUETOOTH_CONNECT)
+                },
+                negative = getString(R.string.cancel)
+            )
         } else {
             // API 30 and below: BLUETOOTH is an install-time
             // permission, so reaching here means the manifest
