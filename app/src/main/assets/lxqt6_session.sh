@@ -34,20 +34,26 @@ DBUS_DIR=/usr/share/dbus-1/services
 # C/C2: the bus daemon ignores /root/.local/share/dbus-1/services,
 # gvfsd respawned twice), so the system files are renamed, which is
 # deterministic: no file, no activation. The rename IS the backup.
-# org.gtk.vfs.Metadata.service is deliberately NOT in this
-# list: it owns the gvfs-metadata store where metadata::trust
-# lives, and libfm-qt reads THAT (not the user xattr) to
-# decide the red "!" untrusted badge on desktop icons
-# (rig-proven p29/p30). Disabling it in minimal sessions
-# made every gio set fail silently and the badge permanent.
-MUDIF_DBUS_SERVICES="org.a11y.Bus.service org.gtk.vfs.Daemon.service org.gtk.vfs.AfcVolumeMonitor.service org.gtk.vfs.GoaVolumeMonitor.service org.gtk.vfs.GPhoto2VolumeMonitor.service org.gtk.vfs.MTPVolumeMonitor.service org.gtk.vfs.UDisks2VolumeMonitor.service"
+# org.gtk.vfs.Metadata.service AND org.gtk.vfs.Daemon.service
+# are deliberately NOT in this list: Metadata owns the
+# gvfs-metadata store where metadata::trust lives (libfm-qt
+# reads THAT, not the user xattr, for the red "!" badge,
+# rig-proven p29/p30), and Daemon is what makes gvfs the
+# default GIO VFS at all. p287 proof: with Daemon disabled,
+# gio fell back to the local VFS and every set failed with
+# "setting attribute metadata::trust not supported", even
+# with gvfsd-metadata started by hand. Volume monitors stay
+# disabled; gvfsd itself only starts on demand.
+MUDIF_DBUS_SERVICES="org.a11y.Bus.service org.gtk.vfs.AfcVolumeMonitor.service org.gtk.vfs.GoaVolumeMonitor.service org.gtk.vfs.GPhoto2VolumeMonitor.service org.gtk.vfs.MTPVolumeMonitor.service org.gtk.vfs.UDisks2VolumeMonitor.service"
 # XDG autostart entries (Hidden=true in ~/.config/autostart shadows
 # the system entry per the XDG spec, no system file touched).
 MUDIF_AUTOSTART="at-spi-dbus-bus.desktop lxqt-qlipper-autostart.desktop pulseaudio.desktop xiccd.desktop"
-# Undo an earlier minimal build renaming Metadata away.
-if [ -f "$DBUS_DIR/org.gtk.vfs.Metadata.service.mudif-disabled" ] && [ ! -f "$DBUS_DIR/org.gtk.vfs.Metadata.service" ]; then
-  mv "$DBUS_DIR/org.gtk.vfs.Metadata.service.mudif-disabled" "$DBUS_DIR/org.gtk.vfs.Metadata.service"
-fi
+# Undo an earlier minimal build renaming Metadata/Daemon away.
+for s in org.gtk.vfs.Metadata.service org.gtk.vfs.Daemon.service; do
+  if [ -f "$DBUS_DIR/$s.mudif-disabled" ] && [ ! -f "$DBUS_DIR/$s" ]; then
+    mv "$DBUS_DIR/$s.mudif-disabled" "$DBUS_DIR/$s"
+  fi
+done
 if [ "$MINIMAL" = "1" ]; then
   echo "minimal session: preventing daemons"
   export NO_AT_BRIDGE=1

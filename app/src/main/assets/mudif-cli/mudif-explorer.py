@@ -267,7 +267,9 @@ class Explorer(Gtk.Window):
         # p286 crashed explorer at startup on this line.
         lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         lab.set_max_width_chars(14)
-        lab.set_ellipsize(Pango.EllipsizeMode.END)
+        # No ellipsize here: with wrap on, ellipsize still
+        # truncated small ribbon labels to "..." (p287 shot).
+        lab.set_ellipsize(Pango.EllipsizeMode.NONE)
         box.pack_start(lab, False, False, 0)
         b.add(box)
         b.set_tooltip_text(label)
