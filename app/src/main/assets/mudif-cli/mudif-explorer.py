@@ -32,8 +32,8 @@ def ltr(text):
     return "\u2066" + str(text) + "\u2069"
 
 DRIVES = [(f"نظام مضيف {ltr('(C:)')}", "/", "drive-harddisk"),
-          (f"ملفاتي {ltr('(D:)')}", HOME, "user-home"),
-          (f"المجلد المشترك {ltr('(E:)')}", "/mnt/mudif-shared", "folder-remote"),
+          (f"ملفاتي {ltr('(D:)')}", HOME, "drive-harddisk"),
+          (f"المجلد المشترك {ltr('(E:)')}", "/mnt/mudif-shared", "drive-harddisk"),
           (f"تخزين أندرويد {ltr('(F:)')}", "/data", "drive-harddisk")]
 PLACES = [("هذا الكمبيوتر", None, "computer"), ("المنزل", HOME, "user-home"),
           ("سطح المكتب", f"{HOME}/Desktop", "user-desktop"),
@@ -129,15 +129,15 @@ class Explorer(Gtk.Window):
         *{font-family:Cairo,sans-serif} label{padding-top:2px;padding-bottom:3px}
         window{background:#fff}
         .ribbon-tabs{background:#fff;border-bottom:1px solid #E7E3FF;padding:0 4px}
-        .ribbon-tabs button.tab{background:transparent;border:none;box-shadow:none;border-radius:0;padding:7px 16px;color:#1E1B3A}
+        .ribbon-tabs button.tab{background:transparent;border:none;box-shadow:none;border-radius:0;padding:7px 12px;color:#1E1B3A}
         .ribbon-tabs button.tab:hover{background:#F6F4FF}
         .ribbon-tabs button.tab-active{background:#F6F4FF;border-bottom:3px solid #593BFE;font-weight:bold}
-        .ribbon-tabs button.tab-file{background:#593BFE;color:#fff;border:none;box-shadow:none;border-radius:0;padding:7px 20px;font-weight:bold}
+        .ribbon-tabs button.tab-file{background:#593BFE;color:#fff;border:none;box-shadow:none;border-radius:0;padding:7px 14px;font-weight:bold}
         .ribbon-body{background:#fff;border-bottom:1px solid #E7E3FF;padding:2px 6px}
-        .ribbon-group{padding:0 8px}
+        .ribbon-group{padding:0 4px}
         .ribbon-caption{color:#64748B;font-size:10px}
-        .ribbon-big{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:8px;padding:2px 6px;min-width:56px}
-        .ribbon-small{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:6px;padding:2px 7px}
+        .ribbon-big{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:8px;padding:2px 4px;min-width:48px}
+        .ribbon-small{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:6px;padding:2px 5px}
         .ribbon-big:hover,.ribbon-small:hover{background:#F6F4FF;border-color:#E7E3FF}
         .ribbon-big:active,.ribbon-small:active{background:#E7E3FF}
         .nav-bar button{background:transparent;border:none;box-shadow:none;border-radius:8px;padding:4px 7px}
@@ -276,7 +276,7 @@ class Explorer(Gtk.Window):
             if name == tab:
                 ctx.add_class("tab-active")
         groups = []
-        if tab == "Fichier":
+        if tab == "ملف":
             groups = [("جديد", [[("window-new", "نافذة\nجديدة",
                                    self._new_window, True)],
                                   [("folder-new", "مجلد جديد",
@@ -287,7 +287,7 @@ class Explorer(Gtk.Window):
                               self._properties, True)],
                              [("window-close", "إغلاق النافذة",
                                self.destroy, False)]])]
-        elif tab == "Partage":
+        elif tab == "مشاركة":
             groups = [("إرسال", [[("document-send", "مشاركة",
                                     self._share, True)],
                                    [("mail-message-new", "بريد إلكتروني",
@@ -300,7 +300,7 @@ class Explorer(Gtk.Window):
                                self._send_desktop, False),
                               ("document-properties", "خصائص",
                                self._properties, False)]])]
-        elif tab == "Affichage":
+        elif tab == "عرض":
             groups = [("اللوحات", [[("view-list-details", "لوحة\nالمعاينة",
                                       self._toggle_preview, True)],
                                      [("view-sort-ascending", "فرز",
@@ -320,7 +320,7 @@ class Explorer(Gtk.Window):
                                          ("document-properties",
                                           "الامتدادات",
                                           self._toggle_ext, False)]])]
-        elif tab in ("Ordinateur", "Gérer"):
+        elif tab in ("الكمبيوتر", "إدارة"):
             groups = [("الموضع", [[("document-properties", "خصائص",
                                      lambda: self._properties(
                                          self._selected_paths() or
@@ -339,8 +339,8 @@ class Explorer(Gtk.Window):
                                     [("computer", "خصائص النظام",
                                       lambda: self._properties(["/"]),
                                       False)]])]
-        else:  # Accueil, exactly the Windows Home ribbon groups
-            groups = [("Presse-papiers",
+        else:  # الرئيسية (Home ribbon groups)
+            groups = [("الحافظة",
                        [[("edit-paste", "لصق", self._paste, True)],
                         [("edit-cut", "قص", lambda: self._clip(True), False),
                          ("edit-copy", "نسخ", lambda: self._clip(False),
@@ -348,7 +348,7 @@ class Explorer(Gtk.Window):
                         [("edit-copy", "نسخ المسار", self._copy_path, False),
                          ("user-desktop", "اختصار لسطح المكتب",
                           self._send_desktop, False)]]),
-                      ("Organiser",
+                      ("تنظيم",
                        [[("edit-delete", "حذف", self._trash_selected, True)],
                         [("edit-rename", "إعادة\nتسمية", self._rename,
                           False)],
@@ -356,14 +356,14 @@ class Explorer(Gtk.Window):
                           False),
                          ("edit-copy", "نسخ إلى",
                           lambda: self._clip(False), False)]]),
-                      ("Nouveau",
+                      ("جديد",
                        [[("folder-new", "مجلد\nجديد",
                           lambda: self._new_item(True), True)],
                         [("document-new", "عنصر جديد",
                           lambda: self._new_item(False), False),
                          ("starred", "تثبيت في الوصول السريع",
                           self._pin, False)]]),
-                      ("Ouvrir",
+                      ("فتح",
                        [[("document-properties", "خصائص",
                           self._properties, True)],
                         [("document-open", "فتح", self._open_selected,
@@ -371,7 +371,7 @@ class Explorer(Gtk.Window):
                          ("system-run", "فتح بـ",
                           self._open_with_selected, False)],
                         [("edit-undo", "تراجع", self._undo, False)]]),
-                      ("Sélection",
+                      ("التحديد",
                        [[("edit-select-all", "تحديد الكل",
                           self._select_all, False),
                          ("edit-clear", "إلغاء التحديد",
@@ -383,7 +383,7 @@ class Explorer(Gtk.Window):
                 self._ribbon_group(caption, rows), False, False, 0)
             sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
             self.ribbon_body.pack_start(sep, False, False, 0)
-        if tab == "Affichage":
+        if tab == "عرض":
             # Search filters live in the ribbon, not a stray row.
             self.ribbon_body.pack_start(self.filt, False, False, 6)
         self.ribbon_body.show_all()
@@ -393,7 +393,7 @@ class Explorer(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(root)
         # Filter widgets are created once and packed into the
-        # Affichage ribbon; _matches_filters reads them.
+        # عرض ribbon; _matches_filters reads them.
         self.filt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.type_filter = Gtk.ComboBoxText()
         for t in ("كل الأنواع", "مجلدات", "صور", "مستندات", "صوت", "فيديو", "أرشيف"):
@@ -416,17 +416,17 @@ class Explorer(Gtk.Window):
             self, "deep_search", b.get_active()) or self._render())
         self.filt.pack_start(self.deep_btn, False, False, 0)
 
-        # Ribbon tabs exactly as the Windows pics: Fichier filled,
-        # then Accueil / Partage / Affichage + contextual tab.
+        # Ribbon tabs: ملف filled,
+        # then الرئيسية / مشاركة / عرض + contextual tab.
         tabs = Gtk.Box(spacing=0)
         tabs.get_style_context().add_class("ribbon-tabs")
         self.tab_btns = {}
-        self.ribbon_tab = "Accueil"
-        for name in ("Fichier", "Accueil", "Partage", "Affichage",
-                     "Ordinateur"):
+        self.ribbon_tab = "الرئيسية"
+        for name in ("ملف", "الرئيسية", "مشاركة", "عرض",
+                     "الكمبيوتر"):
             btn = Gtk.Button(label=name)
             btn.get_style_context().add_class(
-                "tab-file" if name == "Fichier" else "tab")
+                "tab-file" if name == "ملف" else "tab")
             btn.connect("clicked", lambda _b, n=name: self._set_tab(n))
             self.tab_btns[name] = btn
             tabs.pack_start(btn, False, False, 0)
@@ -434,7 +434,15 @@ class Explorer(Gtk.Window):
         self.ribbon_body = Gtk.Box(spacing=4)
         self.ribbon_body.get_style_context().add_class("ribbon-body")
         self.ribbon_body.set_size_request(-1, 104)
-        root.pack_start(self.ribbon_body, False, False, 0)
+        # Scrollable ribbon: the groups' natural width exceeds a
+        # 1280px screen; as a plain box it forced the whole window
+        # wider than the display and the right side was clipped.
+        ribbon_scroll = Gtk.ScrolledWindow()
+        ribbon_scroll.set_policy(Gtk.PolicyType.AUTOMATIC,
+                                 Gtk.PolicyType.NEVER)
+        ribbon_scroll.set_propagate_natural_height(True)
+        ribbon_scroll.add(self.ribbon_body)
+        root.pack_start(ribbon_scroll, False, False, 0)
 
         # Navigation bar: back / forward / up, address, search.
         bar = Gtk.Box(spacing=4)
@@ -448,7 +456,7 @@ class Explorer(Gtk.Window):
         self.addr = Gtk.Entry()
         self.addr.connect("activate", self._addr_go)
         self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Rechercher dans : Ce PC")
+        self.search.set_placeholder_text("ابحث في: هذا الكمبيوتر")
         self.search.set_size_request(260, -1)
         self.search.connect("search-changed", lambda *_: self._render())
         for w in (self.back, self.fwd, self.up):
@@ -506,6 +514,12 @@ class Explorer(Gtk.Window):
         self.this_pc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.this_pc_box.set_margin_top(6); self.this_pc_box.set_margin_start(16)
         self.this_pc_box.set_margin_end(16); self.this_pc_box.set_margin_bottom(6)
+        self.this_pc_event = Gtk.EventBox()
+        self.this_pc_event.add(self.this_pc_box)
+        self.this_pc_event.connect(
+            "button-press-event",
+            lambda _w, e: self._context_menu(e) or True
+            if e.button == 3 else False)
         right.pack1(self.scroll, True, False)
         self.preview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.preview.set_size_request(250, -1)
@@ -530,13 +544,13 @@ class Explorer(Gtk.Window):
             status_bar.pack_start(vb, False, False, 0)
         root.pack_start(status_bar, False, False, 0)
         self._build_sidebar()
-        self._set_tab("Accueil")
+        self._set_tab("الرئيسية")
 
     def _build_sidebar(self):
         for c in self.side.get_children():
             self.side.remove(c)
         # Windows navigation pane, left, tree order from the pics:
-        # Accès rapide, Ce PC (expanded children), drives, network.
+        # الوصول السريع, هذا الكمبيوتر (expanded children), drives, network.
         self.side.pack_start(
             self._side_btn("الوصول السريع", "recent:",
                            "document-open-recent"), False, False, 0)
@@ -635,7 +649,7 @@ class Explorer(Gtk.Window):
         for c in self.crumb.get_children():
             self.crumb.remove(c)
         if not self.current or self.current == "recent:":
-            b = Gtk.Button(label="Ce PC" if not self.current else "الأخيرة")
+            b = Gtk.Button(label="هذا الكمبيوتر" if not self.current else "الأخيرة")
             b.connect("clicked", lambda *_: self.go(self.current))
             self.crumb.pack_start(b, False, False, 0)
             self.crumb.show_all()
@@ -697,25 +711,25 @@ class Explorer(Gtk.Window):
         self.fwd.set_sensitive(self.hpos < len(self.history) - 1)
         self.up.set_sensitive(bool(self.current and self.current != "/"))
         self._breadcrumbs()
-        title = ("Ce PC" if self.current is None else
+        title = ("هذا الكمبيوتر" if self.current is None else
                  "الأخيرة" if self.current == "recent:" else
                  "المنزل" if self.current == HOME else
                  os.path.basename(self.current.rstrip("/")) or self.current)
         self._header.set_title("%s — %s" % (APP_NAME, title))
         self.set_title("%s — %s" % (APP_NAME, title))
-        self.search.set_placeholder_text(f"Rechercher dans : {title}")
+        self.search.set_placeholder_text(f"ابحث في: {title}")
         if hasattr(self, "tab_btns"):
-            ctx = self.tab_btns["Ordinateur"]
-            ctx.set_label("Ordinateur" if self.current is None else "Gérer")
-            if self.ribbon_tab in ("Ordinateur", "Gérer"):
-                self.ribbon_tab = "Ordinateur"
+            ctx = self.tab_btns["الكمبيوتر"]
+            ctx.set_label("الكمبيوتر" if self.current is None else "إدارة")
+            if self.ribbon_tab in ("الكمبيوتر", "إدارة"):
+                self.ribbon_tab = "الكمبيوتر"
         self._build_sidebar()
         for c in self.scroll.get_children():
             self.scroll.remove(c)
         if self.current is None:
             self.addr.set_text("هذا الكمبيوتر")
             self._this_pc()
-            self.scroll.add(self.this_pc_box)
+            self.scroll.add(self.this_pc_event)
         else:
             self.addr.set_text("الأخيرة" if self.current == "recent:" else display_path(self.current))
             self._folder()
@@ -743,7 +757,7 @@ class Explorer(Gtk.Window):
     def _this_pc(self):
         for c in self.this_pc_box.get_children():
             self.this_pc_box.remove(c)
-        # Ce PC exactly as the pic: Dossiers tiles first (icon
+        # هذا الكمبيوتر: folder tiles first (icon
         # left, name right, 3 per row, flat), then drives with
         # storage bars (2 per row). Real folders, real numbers.
         folders = [(label, path, icon) for label, path, icon in PLACES[2:8]
@@ -821,24 +835,24 @@ class Explorer(Gtk.Window):
         if event.button != 3:
             return False
         menu = Gtk.Menu()
-        self._menu_item(menu, "Ouvrir", lambda: self.go(path))
-        self._menu_item(menu, "Ouvrir dans une nouvelle fenêtre",
+        self._menu_item(menu, "فتح", lambda: self.go(path))
+        self._menu_item(menu, "فتح في نافذة جديدة",
                         lambda: subprocess.Popen(
                             [sys.argv[0], path],
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL))
-        self._menu_item(menu, "Épingler à l'Accès rapide",
+        self._menu_item(menu, "تثبيت في الوصول السريع",
                         lambda: self._pin_path(path))
         menu.append(Gtk.SeparatorMenuItem())
-        self._menu_item(menu, "Copier le chemin d'accès",
+        self._menu_item(menu, "نسخ المسار",
                         lambda: Gtk.Clipboard.get(
                             Gdk.SELECTION_CLIPBOARD).set_text(path, -1))
-        self._menu_item(menu, "Envoyer vers le Bureau",
+        self._menu_item(menu, "إرسال إلى سطح المكتب",
                         lambda: self._send_path_desktop(path))
         menu.append(Gtk.SeparatorMenuItem())
-        self._menu_item(menu, "Propriétés",
+        self._menu_item(menu, "خصائص",
                         lambda: self._properties([path]))
-        menu.show_all(); menu.popup_at_pointer(event)
+        self._popup_menu(menu, event)
         return True
 
     def _send_path_desktop(self, path):
@@ -1086,6 +1100,20 @@ class Explorer(Gtk.Window):
         self._context_menu(event)
         return True
 
+    def _popup_menu(self, menu, event=None):
+        # Keep a Python reference until the next menu replaces it:
+        # an unreferenced Gtk.Menu is collected as soon as the
+        # button-press handler returns and never becomes visible.
+        self._active_menu = menu
+        menu.attach_to_widget(self, None)
+        menu.connect("hide", lambda m: m.detach())
+        menu.show_all()
+        if event is not None:
+            menu.popup_at_pointer(event)
+        else:
+            menu.popup(None, None, None, None, 0,
+                       Gtk.get_current_event_time())
+
     def _menu_item(self, menu, label, cb, sensitive=True):
         item = Gtk.MenuItem(label=label)
         item.set_sensitive(sensitive)
@@ -1130,19 +1158,13 @@ class Explorer(Gtk.Window):
         self._menu_item(menu, "تحديد الكل", self._select_all)
         self._menu_item(menu, "ربط قرص شبكة...", self._map_drive)
         self._menu_item(menu, "تحديث", self._render)
-        menu.show_all()
-        if event:
-            menu.popup_at_pointer(event)
-        else:
-            menu.popup_at_widget(self, Gdk.Gravity.SOUTH_WEST,
-                                 Gdk.Gravity.NORTH_WEST, None)
+        self._popup_menu(menu, event)
 
     def _new_menu(self):
         menu = Gtk.Menu()
         self._menu_item(menu, "مجلد جديد", lambda: self._new_item(True))
         self._menu_item(menu, "ملف جديد", lambda: self._new_item(False))
-        menu.show_all()
-        menu.popup(None, None, None, None, 0, Gtk.get_current_event_time())
+        self._popup_menu(menu)
 
     def _view_menu(self):
         menu = Gtk.Menu()
@@ -1157,8 +1179,7 @@ class Explorer(Gtk.Window):
         for label, size in (("أيقونات كبيرة جدا", 96), ("أيقونات كبيرة", 64),
                             ("أيقونات متوسطة", 48), ("أيقونات صغيرة", 32)):
             self._menu_item(menu, label, lambda z=size: self._set_icon_size(z))
-        menu.show_all()
-        menu.popup(None, None, None, None, 0, Gtk.get_current_event_time())
+        self._popup_menu(menu)
 
     def _sort_menu(self):
         menu = Gtk.Menu()
@@ -1170,8 +1191,7 @@ class Explorer(Gtk.Window):
         for label, key in (("بلا تجميع", "none"), ("تجميع بالنوع", "type"),
                            ("تجميع بالتاريخ", "date")):
             self._menu_item(menu, label, lambda k=key: self._set_group(k))
-        menu.show_all()
-        menu.popup(None, None, None, None, 0, Gtk.get_current_event_time())
+        self._popup_menu(menu)
 
     def _set_view(self, mode):
         self.view_mode = mode if mode in ("icons", "list", "details") else "icons"
@@ -1650,26 +1670,26 @@ class Explorer(Gtk.Window):
         if event.button != 3:
             return False
         menu = Gtk.Menu()
-        self._menu_item(menu, "Ouvrir", lambda: self.go(path))
-        self._menu_item(menu, "Ouvrir dans une nouvelle fenêtre",
+        self._menu_item(menu, "فتح", lambda: self.go(path))
+        self._menu_item(menu, "فتح في نافذة جديدة",
                         lambda: subprocess.Popen(
                             [sys.argv[0], path],
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL))
-        self._menu_item(menu, "Épingler à l'Accès rapide",
+        self._menu_item(menu, "تثبيت في الوصول السريع",
                         lambda: self._pin_path(path))
         menu.append(Gtk.SeparatorMenuItem())
-        self._menu_item(menu, "Formater...",
+        self._menu_item(menu, "تهيئة...",
                         lambda: self._error(
                             "التهيئة ما كتدارش من هنا باش ما يضيعش النظام"),
                         path not in ("/", HOME))
-        self._menu_item(menu, "Éjecter", lambda: self._eject(path),
+        self._menu_item(menu, "إخراج", lambda: self._eject(path),
                         path not in ("/", HOME, "/data",
                                      "/mnt/mudif-shared"))
         menu.append(Gtk.SeparatorMenuItem())
-        self._menu_item(menu, "Propriétés",
+        self._menu_item(menu, "خصائص",
                         lambda: self._properties([path]))
-        menu.show_all(); menu.popup_at_pointer(event)
+        self._popup_menu(menu, event)
         return True
 
     def _pin_path(self, path):
@@ -1708,10 +1728,10 @@ class Explorer(Gtk.Window):
         name = os.path.basename(p.rstrip("/")) or p
         if p == HOME:
             name = "المنزل"
-        d = Gtk.Dialog(title="Propriétés de %s" % name,
+        d = Gtk.Dialog(title="خصائص %s" % name,
                        transient_for=self, modal=True)
         d.set_default_size(520, 560)
-        d.add_buttons("Fermer", Gtk.ResponseType.CLOSE)
+        d.add_buttons("إغلاق", Gtk.ResponseType.CLOSE)
         nb = Gtk.Notebook()
         d.get_content_area().pack_start(nb, True, True, 0)
 
@@ -1733,14 +1753,14 @@ class Explorer(Gtk.Window):
             hb.pack_start(val, True, True, 0)
             box.pack_start(hb, False, False, 0)
 
-        # Général + donut of used/free (real disk numbers)
-        g = page("Général")
-        row(g, "Nom", name)
-        row(g, "Type", self._type_text(p))
-        row(g, "Emplacement", display_path(os.path.dirname(
+        # General + donut of used/free (real disk numbers)
+        g = page("عام")
+        row(g, "الاسم", name)
+        row(g, "النوع", self._type_text(p))
+        row(g, "الموقع", display_path(os.path.dirname(
             p.rstrip("/")) or "/"))
         if du:
-            row(g, "Système de fichiers", fstype or "غير معروف")
+            row(g, "نظام الملفات", fstype or "غير معروف")
             area = Gtk.DrawingArea(); area.set_size_request(170, 170)
             frac = (du.total - du.free) / du.total if du.total else 0
             def draw(_a, cr, frac=frac):
@@ -1767,21 +1787,21 @@ class Explorer(Gtk.Window):
                          spacing=6)
             vb.set_valign(Gtk.Align.CENTER)
             for lab, val in (
-                    ("Espace utilisé", human(du.total - du.free)),
-                    ("Espace libre", human(du.free)),
-                    ("Capacité", human(du.total))):
+                    ("المساحة المستعملة", human(du.total - du.free)),
+                    ("المساحة الحرة", human(du.free)),
+                    ("السعة", human(du.total))):
                 vb.pack_start(Gtk.Label(
                     label="%s : %s" % (lab, val), xalign=0),
                     False, False, 0)
             hb.pack_start(vb, True, True, 0)
             g.pack_start(hb, False, False, 0)
         else:
-            row(g, "Taille", human(st.st_size))
-        row(g, "Modifié le", datetime.datetime.fromtimestamp(
+            row(g, "الحجم", human(st.st_size))
+        row(g, "تاريخ التعديل", datetime.datetime.fromtimestamp(
             st.st_mtime).strftime("%Y-%m-%d %H:%M"))
 
         # Outils: real maintenance actions, honest output
-        o = page("Outils")
+        o = page("أدوات")
         out_lab = Gtk.Label(xalign=0); out_lab.set_line_wrap(True)
         def run_tool(cmd):
             r = subprocess.run(cmd, shell=True, capture_output=True,
@@ -1789,35 +1809,35 @@ class Explorer(Gtk.Window):
             out_lab.set_text((r.stdout + r.stderr).strip()[:600]
                              or "تم")
         for label, cmd in (
-                ("Vérification des erreurs",
+                ("فحص الأخطاء",
                  "fsck -n %s 2>&1 | head -5" % shlex.quote(dev or p)),
-                ("Optimiser (TRIM)",
+                ("تحسين (TRIM)",
                  "fstrim -v %s 2>&1" % shlex.quote(mount or p)),
-                ("Nettoyage (corbeille)",
+                ("تنظيف (سلة المهملات)",
                  "du -sh %s 2>/dev/null" % shlex.quote(TRASH_FILES))):
             b = Gtk.Button(label=label)
             b.connect("clicked", lambda _b, c=cmd: run_tool(c))
             o.pack_start(b, False, False, 0)
         o.pack_start(out_lab, False, False, 6)
 
-        # Matériel
-        m = page("Matériel")
-        row(m, "Périphérique", dev or "غير معروف")
-        row(m, "Point de montage", mount or display_path(p))
-        row(m, "Système de fichiers", fstype or "غير معروف")
+        # Hardware
+        m = page("العتاد")
+        row(m, "الجهاز", dev or "غير معروف")
+        row(m, "نقطة التركيب", mount or display_path(p))
+        row(m, "نظام الملفات", fstype or "غير معروف")
         model = ""
         base = os.path.basename(dev or "")
         for cand in ("/sys/class/block/%s/device/model" % base,
                      "/sys/block/%s/device/model" % base):
             if os.path.exists(cand):
                 model = open(cand).read().strip(); break
-        row(m, "Modèle", model or "غير منشور في هاد الجهاز")
+        row(m, "الطراز", model or "غير منشور في هاد الجهاز")
 
-        # Partage: real symlink into the shared folder
-        sh = page("Partage")
+        # Sharing: real symlink into the shared folder
+        sh = page("مشاركة")
         shared_link = "/mnt/mudif-shared/" + name
         shared = os.path.islink(shared_link)
-        row(sh, "Dossier partagé",
+        row(sh, "المجلد المشترك",
             "مشترك" if shared else "ماشي مشترك")
         def toggle_share(_b):
             try:
@@ -1829,26 +1849,26 @@ class Explorer(Gtk.Window):
                 d.destroy(); self._properties([p])
             except OSError as e:
                 self._error("المشاركة فشلات: %s" % e.strerror)
-        b = Gtk.Button(label="Arrêter le partage" if shared
-                       else "Partager ce dossier")
+        b = Gtk.Button(label="إيقاف المشاركة" if shared
+                       else "مشاركة هذا المجلد")
         b.connect("clicked", toggle_share)
         sh.pack_start(b, False, False, 0)
 
-        # Sécurité: real permissions grid
-        sec = page("Sécurité")
-        row(sec, "Permissions", stat.filemode(st.st_mode))
+        # Security: real permissions grid
+        sec = page("الأمان")
+        row(sec, "الأذونات", stat.filemode(st.st_mode))
         checks = {}
         grid = Gtk.Grid(column_spacing=12, row_spacing=6)
         for r, (label, bits) in enumerate(
-                (("Propriétaire", (stat.S_IRUSR, stat.S_IWUSR,
+                (("المالك", (stat.S_IRUSR, stat.S_IWUSR,
                                    stat.S_IXUSR)),
-                 ("Groupe", (stat.S_IRGRP, stat.S_IWGRP,
+                 ("المجموعة", (stat.S_IRGRP, stat.S_IWGRP,
                              stat.S_IXGRP)),
-                 ("Autres", (stat.S_IROTH, stat.S_IWOTH,
+                 ("الآخرون", (stat.S_IROTH, stat.S_IWOTH,
                              stat.S_IXOTH)))):
             grid.attach(Gtk.Label(label=label), 0, r, 1, 1)
             for c, (nm, bit) in enumerate(
-                    zip(("Lecture", "Écriture", "Exécution"), bits),
+                    zip(("قراءة", "كتابة", "تنفيذ"), bits),
                     start=1):
                 cb = Gtk.CheckButton(label=nm)
                 cb.set_active(bool(st.st_mode & bit))
@@ -1867,12 +1887,12 @@ class Explorer(Gtk.Window):
                 os.chmod(p, mode)
             except OSError as e:
                 self._error("الأذونات فشلات: %s" % e.strerror)
-        b = Gtk.Button(label="Appliquer")
+        b = Gtk.Button(label="تطبيق")
         b.connect("clicked", apply_perms)
         sec.pack_start(b, False, False, 0)
 
         # Versions: real previous copies in Trash, honest if none
-        v = page("Versions précédentes")
+        v = page("الإصدارات السابقة")
         versions = []
         if os.path.isdir(TRASH_FILES):
             versions = [f for f in os.listdir(TRASH_FILES)
@@ -1883,21 +1903,21 @@ class Explorer(Gtk.Window):
                     os.path.join(TRASH_FILES, f))))
         else:
             v.pack_start(Gtk.Label(
-                label="Aucune version précédente disponible.",
+                label="لا توجد إصدارات سابقة.",
                 xalign=0), False, False, 0)
 
         # Quota: real usage vs a saved limit
-        q = page("Quota")
+        q = page("الحصة")
         cfg = os.path.expanduser("~/.config/mudif-quota.json")
         try:
             quotas = json.load(open(cfg, encoding="utf-8"))
         except Exception:
             quotas = {}
         used = du.total - du.free if du else st.st_size
-        row(q, "Utilisé", human(used))
+        row(q, "المستعمل", human(used))
         entry = Gtk.Entry()
         entry.set_text(str(quotas.get(p, "")))
-        entry.set_placeholder_text("Limite en Go (vide = aucune)")
+        entry.set_placeholder_text("الحد بالجيجابايت (فارغ = بلا حد)")
         q.pack_start(entry, False, False, 0)
         def save_quota(_b):
             try:
@@ -1907,13 +1927,13 @@ class Explorer(Gtk.Window):
             os.makedirs(os.path.dirname(cfg), exist_ok=True)
             json.dump(quotas, open(cfg, "w", encoding="utf-8"))
             d.destroy(); self._properties([p])
-        b = Gtk.Button(label="Enregistrer le quota")
+        b = Gtk.Button(label="حفظ الحصة")
         b.connect("clicked", save_quota)
         q.pack_start(b, False, False, 0)
         if quotas.get(p):
             frac = min(1.0, used / (quotas[p] * 1024 ** 3))
             pb = Gtk.ProgressBar(fraction=frac)
-            pb.set_text("%d%% du quota" % round(frac * 100))
+            pb.set_text("%d%% من الحصة" % round(frac * 100))
             pb.set_show_text(True)
             q.pack_start(pb, False, False, 0)
         d.show_all()

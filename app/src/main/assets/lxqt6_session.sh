@@ -166,6 +166,46 @@ for pair in "pcmanfm-qt:system-file-manager" "firefox-esr:firefox-esr" "qtermina
     sed -i "s|^Icon=/usr/share/icons/mudif-sample/.*|Icon=$real|" "$f"
   fi
 done
+# Calculator/browser desktop icons fell back to a pale generic
+# document/cloud glyph, near-invisible on the purple wallpaper
+# text (p284). Repair only a launcher whose Icon= resolves to
+# no file in any guest theme, and only to a candidate icon
+# that really exists in the guest; a working user icon stays.
+python3 - <<'PYEOF'
+import glob, os, re
+def icon_exists(name):
+    if not name:
+        return False
+    if name.startswith("/"):
+        return os.path.exists(name)
+    pats = ["/usr/share/icons/*/%s/*/%s.*" % (ctx, name)
+            for ctx in ("apps", "places")]
+    pats += ["/usr/share/icons/*/*/apps/%s.*" % name,
+             "/usr/share/icons/*/scalable/apps/%s.*" % name,
+             "/usr/share/pixmaps/%s.*" % name]
+    return any(glob.glob(p) for p in pats)
+for launcher, candidates in (
+        ("galculator", ("galculator", "accessories-calculator",
+                        "org.gnome.Calculator")),
+        ("firefox-esr", ("firefox-esr-desktop", "firefox-esr",
+                         "applications-internet"))):
+    f = "/root/Desktop/%s.desktop" % launcher
+    try:
+        t = open(f, encoding="utf-8").read()
+    except OSError:
+        continue
+    m = re.search(r"^Icon=(.*)$", t, re.M)
+    if m and icon_exists(m.group(1).strip()):
+        continue
+    for cand in candidates:
+        if icon_exists(cand):
+            t = re.sub(r"^Icon=.*$", "Icon=" + cand, t,
+                       count=1, flags=re.M) if m else \
+                t.replace("[Desktop Entry]",
+                          "[Desktop Entry]\nIcon=" + cand, 1)
+            open(f, "w", encoding="utf-8").write(t)
+            break
+PYEOF
 # B calm desktop: trust every desktop launcher (red ! badge = untrusted .desktop)
 # p213: do NOT symlink Desktop copies to /usr/share/applications. The
 # absolute guest target dangles on the Android host side, so the next
@@ -335,6 +375,22 @@ if get("BgColor").lower() in ("", "#000000", "black"):
 # it at an uncontrollable position.
 if get("ShowTrash").lower() != "false":
     put("ShowTrash","false")
+# Desktop label contrast (p284): the staged FgColor=#241B4D
+# with a white shadow was picked for the light gradient
+# wallpaper; on the dark premium wallpaper the calculator/
+# browser labels sit on the big purple text and vanish.
+# Repair only the known staged pair, matched to the actual
+# wallpaper: dark wallpaper -> white label, dark shadow
+# (pcmanfm-qt draws ShadowColor offset behind FgColor);
+# light wallpaper -> the staged pair back. A user-picked
+# colour pair is never touched.
+fg, shadow = get("FgColor").lower(), get("ShadowColor").lower()
+wp = get("Wallpaper")  # refresh: repair above may have set it
+dark_wp = any(k in wp.lower() for k in ("premium", "dark"))
+if dark_wp and fg in ("", "#241b4d", "#000000", "black"):
+    put("FgColor", "#FFFFFF"); put("ShadowColor", "#14092E")
+elif not dark_wp and fg == "#ffffff" and shadow == "#14092e":
+    put("FgColor", "#241B4D"); put("ShadowColor", "#FFFFFF")
 open(f,"w").write(t)
 PYEOF3
 rm -f /tmp/mudif-shell.ready /tmp/mudif-openbox.spawn /tmp/mudif-lxqt-session.spawn /tmp/mudif-shell.spawn /tmp/mudif-pcmanfm.spawn

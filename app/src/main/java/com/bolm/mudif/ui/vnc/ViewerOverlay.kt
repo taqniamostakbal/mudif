@@ -183,30 +183,98 @@ class ViewerOverlay(private val context: Context) {
             }
         }
 
-    // Guest tray Bluetooth bridge: mudif-shell.py writes this
-    // request into the shared /tmp bind. Poll while shown, consume
-    // it once, open the real native Bluetooth menu.
-    private val bluetoothHandler = Handler(Looper.getMainLooper())
-    private val bluetoothPoll = object : Runnable {
+    // Guest tray bridge: mudif-shell.py writes mudif-<name>.request
+    // files into the shared /tmp bind (bluetooth, wifi, airplane,
+    // hotspot, battery). Poll while shown, consume each request
+    // once (delete BEFORE acting, so a crash or a slow settings
+    // screen can never replay it), then open the real native
+    // screen. Android gives a normal app no way to toggle Wi-Fi
+    // (setWifiEnabled is dead since API 29), airplane mode
+    // (WRITE_SECURE_SETTINGS is signature-only) or the system
+    // hotspot directly, so the honest route is the system panel /
+    // settings page where the user flips the real switch.
+    private val requestHandler = Handler(Looper.getMainLooper())
+    private val requestPoll = object : Runnable {
         override fun run() {
             if (!shown) return
-            try {
-                val request = File(context.filesDir, "tmp/mudif-bluetooth.request")
-                if (request.exists()) {
-                    request.delete()
-                    Log.i("MudifOverlay", "bluetooth request consumed")
-                    context.startActivity(
-                        Intent(context, BluetoothActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            for (name in listOf("bluetooth", "wifi", "airplane", "hotspot", "battery")) {
+                try {
+                    val request = File(context.filesDir, "tmp/mudif-$name.request")
+                    if (request.exists()) {
+                        request.delete()
+                        Log.i("MudifOverlay", "$name request consumed")
+                        onGuestRequest(name)
+                    }
+                } catch (e: Exception) {
+                    // Rig 2026-12-21: tray tap showed nothing and the
+                    // silent catch hid why (activity missing in the
+                    // installed APK vs request never arriving).
+                    Log.e("MudifOverlay", "$name open failed", e)
                 }
-            } catch (e: Exception) {
-                // Rig 2026-12-21: tray tap showed nothing and the
-                // silent catch hid why (activity missing in the
-                // installed APK vs request never arriving).
-                Log.e("MudifOverlay", "bluetooth open failed", e)
             }
-            bluetoothHandler.postDelayed(this, 500)
+            requestHandler.postDelayed(this, 500)
         }
+    }
+
+    private fun onGuestRequest(name: String) {
+        when (name) {
+            "bluetooth" -> context.startActivity(
+                Intent(context, BluetoothActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Settings.Panel (API 29+) is the in-context Wi-Fi
+            // picker with the real toggle; older Android and any
+            // OEM that rejects the panel fall back to full settings.
+            "wifi" -> openSettings(
+                if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI
+                else Settings.ACTION_WIFI_SETTINGS,
+                Settings.ACTION_WIFI_SETTINGS)
+            "airplane" -> openSettings(
+                Settings.ACTION_AIRPLANE_MODE_SETTINGS,
+                Settings.ACTION_WIRELESS_SETTINGS)
+            // No public constant for the tethering page; the
+            // action string is what AOSP Settings registers.
+            "hotspot" -> openSettings(
+                "android.settings.TETHER_SETTINGS",
+                Settings.ACTION_WIRELESS_SETTINGS)
+            "battery" -> {
+                showBatteryToast()
+                openSettings(
+                    Intent.ACTION_POWER_USAGE_SUMMARY,
+                    Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            }
+        }
+    }
+
+    /** Open a system settings action, falling back once. Throws
+     *  only when both fail, so the poll logs the real cause. */
+    private fun openSettings(action: String, fallbackAction: String) {
+        try {
+            context.startActivity(Intent(action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.w("MudifOverlay", "settings $action failed, trying $fallbackAction", e)
+            context.startActivity(Intent(fallbackAction)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** Real phone battery % from the sticky broadcast (no
+     *  permission needed); the guest cannot read it itself. */
+    private fun showBatteryToast() {
+        val battery = context.registerReceiver(
+            null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val text = if (level >= 0 && scale > 0) {
+            val pct = level * 100 / scale
+            "بطارية الهاتف: $pct%" + if (charging) " (كيشحن)" else ""
+        } else {
+            "بطارية الهاتف: ما معروفاش"
+        }
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     }
 
     // p255 deterministic visibility, one source of truth:
@@ -809,8 +877,8 @@ class ViewerOverlay(private val context: Context) {
             // lifecycle callbacks), never over other screens
             // or the waiting card.
             applyOverlayVisibility()
-            bluetoothHandler.removeCallbacks(bluetoothPoll)
-            bluetoothHandler.post(bluetoothPoll)
+            requestHandler.removeCallbacks(requestPoll)
+            requestHandler.post(requestPoll)
             // F8 half A: notice a presentation display appearing or
             // disappearing while the viewer is open (plug / unplug,
             // Smart View connect / disconnect). Best-effort: a
@@ -844,7 +912,7 @@ class ViewerOverlay(private val context: Context) {
         suspended = false
         startedViewers.clear()
         hideWaiting()
-        bluetoothHandler.removeCallbacks(bluetoothPoll)
+        requestHandler.removeCallbacks(requestPoll)
         pillParams = null
         pcKeyboard.hide()
         hideHud()

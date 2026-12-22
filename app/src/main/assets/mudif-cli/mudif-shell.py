@@ -52,6 +52,26 @@ PREFER = [
     'geany', 'ai.storyteller.craft-anything',
 ]
 
+# Start-menu pinned/recommended are CURATED user apps in this
+# order (only ones actually installed are shown), never the
+# first N alphabetical .desktop files: that filled the pinned
+# row with rootfs dev junk (FLUID, Qt tools, Vim) in English
+# on the Arabic desktop (p284). Remaining slots fill only
+# with other apps that already have an Arabic name.
+PINNED_IDS = [
+    'pcmanfm-qt', 'firefox-esr', 'firefox', 'chromium',
+    'chromium-browser', 'qterminal', 'com.github.lxqt.qterminal',
+    'lxqt-config', 'galculator', 'lximage-qt',
+    'libreoffice-writer', 'libreoffice-calc', 'libreoffice-impress',
+    'vlc', 'org.kde.okular', 'okular', 'l3afpad',
+    'org.xfce.mousepad', 'lxqt-archiver', 'org.gnome.FileRoller',
+    'pavucontrol-qt', 'pavucontrol', 'org.pulseaudio.pavucontrol',
+    'qlipper', 'gimp', 'blender', 'krita', 'qbittorrent',
+    'org.qbittorrent.qBittorrent', 'geany', 'mudif-launcher',
+    'mudif-settings', 'ai.storyteller.craft-anything',
+    'mudif-about', 'lxqt-about',
+]
+
 HIDE_IDS = {
     "libreoffice-startcenter", "libreoffice-xsltfilter",
     "lxqt-hibernate", "lxqt-leave", "lxqt-lockscreen", "lxqt-logout",
@@ -62,6 +82,15 @@ HIDE_IDS = {
     "xfce4-web-browser", "xfce4-file-manager", "xfce4-mail-reader",
     "xfce4-terminal-emulator", "pcmanfm-qt-desktop-pref",
     "thunar-bulk-rename", "gcr-prompter", "gcr-viewer",
+    # Dev-tool junk that ships in the guest rootfs but is not a
+    # user app (p284 start menu: FLUID, Qt Assistant/Designer/
+    # Linguist, Vim, ImageMagick filled the pinned row). Hidden
+    # from every shell list; still installed and runnable from
+    # the terminal, only not presented as user programs.
+    "fluid", "assistant", "designer", "linguist", "qdbusviewer",
+    "vim", "gvim", "nvim", "imagemagick", "display-im6.q16",
+    "display-im6", "display-im7.q16", "org.qtproject.qtdesigner",
+    "org.qtproject.qtlinguist", "org.qtproject.qtassistant",
 }
 
 HIDE_PREFIXES = ("lxqt-config-", "okularApplication_",
@@ -97,7 +126,8 @@ AR_NAMES = {
     "blender": "بلندر", "krita": "كريتا", "qbittorrent": "كيو بت تورنت",
     "org.qbittorrent.qBittorrent": "كيو بت تورنت",
     "lxqt-config": "الإعدادات", "lxqt-runner": "تشغيل",
-    "pavucontrol-qt": "الصوت", "qps": "مراقب النظام",
+    "pavucontrol-qt": "الصوت", "pavucontrol": "الصوت",
+    "qps": "مراقب النظام",
     "lximage-qt": "عارض الصور", "lxqt-archiver": "الأرشيف",
     "com.github.lxqt.qterminal": "الطرفية",
     "ai.storyteller.craft-anything": "كرافت",
@@ -217,6 +247,16 @@ scale slider { min-width: 22px; min-height: 22px; border-radius: 999px; backgrou
   border-radius: 9px; color: #1E1B3A; font-weight: bold;
   padding: 2px 12px; box-shadow: none; }
 .cal-nav:active { background: #593BFE; color: white; }
+menu.desktop-menu { background: #FFFFFF; background-image: none;
+  border: 2px solid #E7E3FF; border-radius: 14px; padding: 6px;
+  box-shadow: none; }
+menu.desktop-menu menuitem { background: transparent;
+  color: #1E1B3A; border-radius: 9px; padding: 6px 14px; }
+menu.desktop-menu menuitem label { color: #1E1B3A; font-size: 12px; }
+menu.desktop-menu menuitem:hover { background: rgba(89,59,254,0.12); }
+menu.desktop-menu menuitem:disabled label { color: #94A3B8; }
+menu.desktop-menu separator { background: #E7E3FF;
+  margin: 4px 8px; min-height: 1px; }
 """
 
 
@@ -670,6 +710,81 @@ def shell_log(message):
         pass
 
 
+# Rounded window corners WITHOUT cairo: the guest has no
+# pycairo/gi-cairo (see circular_pixbuf), so the old
+# cairo-surface shape in Shell.window raised ImportError,
+# was swallowed, and every panel showed black square corners
+# outside its CSS border-radius (p284 calendar/start). Shape
+# the X window directly with libXext XShapeCombineRectangles
+# (scanline rectangles), same ctypes pattern as the strut and
+# desktop-menu grab. No compositor needed: the X server clips.
+_SHAPE_X = {"disp": None, "lib": None, "failed": False}
+
+
+def apply_rounded_shape(widget, radius):
+    """Clip widget's X window to a rounded rect of `radius`.
+
+    Call on size-allocate and map; a no-op until the widget is
+    realized. Radius must match the CSS border-radius, else
+    the band between the two radii paints window background.
+    """
+    try:
+        alloc = widget.get_allocation()
+        w, h = alloc.width, alloc.height
+        gdk_win = widget.get_window()
+        if gdk_win is None or w <= 2 * radius or h <= 2 * radius:
+            return False
+        import ctypes, math
+        if _SHAPE_X["disp"] is None and not _SHAPE_X["failed"]:
+            x11 = ctypes.CDLL("libX11.so.6")
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            disp = x11.XOpenDisplay(
+                os.environ.get("DISPLAY", ":6").encode())
+            if not disp:
+                _SHAPE_X["failed"] = True
+                shell_log("rounded shape: cannot open display")
+                return False
+            _SHAPE_X["disp"] = disp
+            _SHAPE_X["lib"] = ctypes.CDLL("libXext.so.6")
+        if _SHAPE_X["failed"]:
+            return False
+
+        class XRectangle(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short),
+                        ("width", ctypes.c_ushort),
+                        ("height", ctypes.c_ushort)]
+
+        rects = []
+        for y in range(h):
+            if y < radius:
+                dy = radius - y - 0.5
+            elif y >= h - radius:
+                dy = y - (h - radius) + 0.5
+            else:
+                dy = 0.0
+            inset = 0
+            if dy:
+                inset = int(math.ceil(
+                    radius - math.sqrt(max(0.0, radius * radius
+                                           - dy * dy))))
+            rects.append(XRectangle(inset, y, w - 2 * inset, 1))
+        arr = (XRectangle * len(rects))(*rects)
+        xext = _SHAPE_X["lib"]
+        # ShapeBounding=0, ShapeSet=0, Unsorted=0.
+        xext.XShapeCombineRectangles(
+            ctypes.c_void_p(_SHAPE_X["disp"]),
+            ctypes.c_ulong(gdk_win.get_xid()), 0, 0, 0,
+            arr, len(rects), 0, 0)
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XFlush(ctypes.c_void_p(_SHAPE_X["disp"]))
+    except Exception as exc:
+        if not _SHAPE_X["failed"]:
+            _SHAPE_X["failed"] = True
+            shell_log("rounded shape failed: %r" % (exc,))
+    return False
+
+
 # One process-global X error handler, kept alive for the whole
 # process. XSetErrorHandler is global in Xlib: installing a
 # fresh ctypes callback inside a function (ewmh_windows did,
@@ -831,25 +946,13 @@ class Shell:
             win.set_type_hint(Gdk.WindowTypeHint.DOCK)
         win.set_app_paintable(False)
         if rounded:
-            def _shape(widget, alloc):
-                try:
-                    import cairo
-                    r = 12
-                    surf = cairo.ImageSurface(cairo.FORMAT_A8,
-                                              alloc.width, alloc.height)
-                    ctx = cairo.Context(surf)
-                    ctx.new_sub_path()
-                    ctx.arc(alloc.width - r, r, r, -1.5708, 0)
-                    ctx.arc(alloc.width - r, alloc.height - r, r, 0, 1.5708)
-                    ctx.arc(r, alloc.height - r, r, 1.5708, 3.1416)
-                    ctx.arc(r, r, r, 3.1416, 4.7124)
-                    ctx.close_path()
-                    ctx.fill()
-                    widget.shape_combine_region(
-                        Gdk.cairo_region_create_from_surface(surf))
-                except Exception:
-                    return
-            win.connect("size-allocate", _shape)
+            # Radius 18 = .panel border-radius. XShape, not
+            # cairo: the guest has no pycairo, so the old shape
+            # never applied and panels had black corners (p284).
+            win.connect("size-allocate",
+                        lambda w, _a: apply_rounded_shape(w, 18))
+            win.connect("map-event",
+                        lambda w, _e: apply_rounded_shape(w, 18))
         return win
 
     def build_taskbar(self):
@@ -1430,7 +1533,11 @@ class Shell:
             lay.show_all()
         render()
         w = min(350, self.W - 24)
-        h = min(430, max(340, self.H - 116))
+        # Size to content: time + date + nav + weekday head +
+        # 6 week rows (reserve the tallest month so navigating
+        # never clips) + margins. The old fixed 430 left the
+        # bottom ~40% empty white (p284).
+        h = min(308, max(248, self.H - 124))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
@@ -2425,12 +2532,25 @@ class Shell:
         all_btn.set_size_request(150, 32)
         header.pack_end(all_btn, False, False, 0)
         lay.pack_start(header, False, False, 0)
+        # Curated user apps only (PINNED_IDS order, installed
+        # ones), then other Arabic-named apps as filler. Never
+        # the first alphabetical .desktop files: that pinned
+        # FLUID/Qt tools/Vim in English (p284).
+        by_id = {a["id"]: a for a in self.apps}
+        curated = [by_id[i] for i in PINNED_IDS if i in by_id]
+        seen_ids = {a["id"] for a in curated}
+        arabic = [a for a in self.apps
+                  if a["id"] not in seen_ids
+                  and any("\u0600" <= ch <= "\u06ff"
+                          for ch in a["name"])]
+        ordered = curated + arabic
+        pinned, recommended = ordered[:8], ordered[8:12]
         grid = Gtk.Grid()
         grid.set_column_spacing(4)
         grid.set_row_spacing(4)
         grid.set_column_homogeneous(True)
         cols = 4
-        for i, a in enumerate(self.apps[:8]):
+        for i, a in enumerate(pinned):
             grid.attach(cell(a, 28, dark=True, on_click=self.close_start,
                              tile=i,
                              should_click=lambda: not drag["moved"]),
@@ -2439,16 +2559,20 @@ class Shell:
         title2 = Gtk.Label(label="موصى به")
         title2.get_style_context().add_class("title")
         title2.set_xalign(1.0)
-        lay.pack_start(title2, False, False, 0)
         row = Gtk.Grid()
         row.set_column_spacing(4)
         row.set_column_homogeneous(True)
-        for i, a in enumerate(self.apps[8:12] or self.apps[:4]):
-            row.attach(cell(a, 20, dark=True,
+        # One row of 4 tiles like the pinned grid, not a 2x2
+        # block floating in empty space (p284).
+        for i, a in enumerate(recommended):
+            row.attach(cell(a, 28, dark=True,
                             on_click=self.close_start,
+                            tile=i,
                             should_click=lambda: not drag["moved"]),
-                       i % 2, i // 2, 1, 1)
-        lay.pack_start(row, False, False, 0)
+                       i % cols, i // cols, 1, 1)
+        if recommended:
+            lay.pack_start(title2, False, False, 0)
+            lay.pack_start(row, False, False, 0)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         for child in list(lay.get_children()):
             lay.remove(child)
@@ -2667,7 +2791,14 @@ class Shell:
         lay.pack_start(foot, False, False, 0)
         panel.add(lay)
         w = min(560, max(300, self.W - 32))
-        h = min(520, max(320, self.H - 124))
+        # Height fits the home content (search + header +
+        # pinned rows + recommended row + footer) instead of a
+        # fixed 520 that left the bottom ~40% empty (p284).
+        # All-apps/account scroll inside the same height.
+        pin_rows = max(1, (len(pinned) + cols - 1) // cols)
+        content_h = (36 + 32 + pin_rows * 64
+                     + (88 if recommended else 0) + 36 + 74)
+        h = min(content_h, max(300, self.H - 124))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
@@ -3036,26 +3167,27 @@ class DesktopMenu:
 
     def _new_folder(self):
         os.makedirs(self.DESKTOP, exist_ok=True)
-        os.makedirs(self._unique("Nouveau dossier"), exist_ok=True)
+        os.makedirs(self._unique("مجلد جديد"), exist_ok=True)
         self._restart_desktop()
 
     def _new_text(self):
         os.makedirs(self.DESKTOP, exist_ok=True)
-        open(self._unique("Nouveau document texte.txt"), "w").close()
+        open(self._unique("مستند نصي جديد.txt"), "w").close()
         self._restart_desktop()
 
     def _new_shortcut(self):
-        dlg = Gtk.Dialog(title="Créer un raccourci", modal=True)
-        dlg.add_buttons("Annuler", Gtk.ResponseType.CANCEL,
-                        "Créer", Gtk.ResponseType.OK)
+        dlg = Gtk.Dialog(title="إنشاء اختصار", modal=True)
+        dlg.add_buttons("إلغاء", Gtk.ResponseType.CANCEL,
+                        "إنشاء", Gtk.ResponseType.OK)
         box = dlg.get_content_area(); box.set_spacing(6)
-        name_e = Gtk.Entry(placeholder_text="Nom du raccourci")
-        cmd_e = Gtk.Entry(placeholder_text="Commande (ex. firefox-esr)")
+        name_e = Gtk.Entry(placeholder_text="اسم الاختصار")
+        cmd_e = Gtk.Entry(
+            placeholder_text="الأمر (مثال: firefox-esr)")
         box.pack_start(name_e, False, False, 0)
         box.pack_start(cmd_e, False, False, 0)
         dlg.show_all()
         if dlg.run() == Gtk.ResponseType.OK:
-            name = name_e.get_text().strip() or "Nouveau raccourci"
+            name = name_e.get_text().strip() or "اختصار جديد"
             cmd = cmd_e.get_text().strip()
             if cmd:
                 os.makedirs(self.DESKTOP, exist_ok=True)
@@ -3091,6 +3223,19 @@ class DesktopMenu:
         menu.append(item)
         return item
 
+    def _style_menu(self, menu):
+        # Arabic RTL menu, rounded like the panels: CSS class
+        # (menu.desktop-menu, radius 14) plus the same XShape
+        # clip, else the popup window corners stay square/
+        # black with no compositor (p284).
+        menu.get_style_context().add_class("desktop-menu")
+        menu.set_direction(Gtk.TextDirection.RTL)
+        menu.connect("size-allocate",
+                     lambda w, _a: apply_rounded_shape(w, 14))
+        menu.connect("map-event",
+                     lambda w, _e: apply_rounded_shape(w, 14))
+        return menu
+
     def _show(self, x, y, source="?"):
         # Socket + grab can both fire for one press: never
         # stack two menus.
@@ -3107,61 +3252,60 @@ class DesktopMenu:
         size = self._get("DesktopIconSize", "48")
         hidden = self._get("HideDesktopItems", "false") == "true"
         sort = self._get("SortColumn", "name")
-        menu = Gtk.Menu()
-        menu.get_style_context().add_class("desktop-menu")
+        menu = self._style_menu(Gtk.Menu())
 
-        aff = Gtk.Menu()
-        for label, px in (("Grandes icônes", 64),
-                          ("Icônes moyennes", 48),
-                          ("Petites icônes", 32)):
+        aff = self._style_menu(Gtk.Menu())
+        for label, px in (("أيقونات كبيرة", 64),
+                          ("أيقونات متوسطة", 48),
+                          ("أيقونات صغيرة", 32)):
             self._item(aff, label,
                        lambda p=px: self._icon_size(p),
                        check=(size == str(px)))
         aff.append(Gtk.SeparatorMenuItem())
         auto = Gtk.CheckMenuItem(
-            label="Réorganiser automatiquement les icônes")
+            label="ترتيب الأيقونات تلقائيًا")
         auto.set_active(bool(st.get("auto_arrange")))
         auto.connect("toggled", self._auto_arrange); aff.append(auto)
         align = Gtk.CheckMenuItem(
-            label="Aligner les icônes sur la grille")
+            label="محاذاة الأيقونات على الشبكة")
         align.set_active(bool(st.get("align_grid", True)))
         align.connect("toggled", self._align_grid); aff.append(align)
         show = Gtk.CheckMenuItem(
-            label="Afficher les éléments du Bureau")
+            label="إظهار عناصر سطح المكتب")
         show.set_active(not hidden)
         show.connect("toggled", self._show_items); aff.append(show)
-        top = Gtk.MenuItem(label="Affichage"); top.set_submenu(aff)
+        top = Gtk.MenuItem(label="العرض"); top.set_submenu(aff)
         menu.append(top)
 
-        tri = Gtk.Menu()
-        for label, col in (("Nom", "name"), ("Taille", "size"),
-                           ("Type", "type"),
-                           ("Date de modification", "mtime")):
+        tri = self._style_menu(Gtk.Menu())
+        for label, col in (("الاسم", "name"), ("الحجم", "size"),
+                           ("النوع", "type"),
+                           ("تاريخ التعديل", "mtime")):
             self._item(tri, label, lambda c=col: self._sort(c),
                        check=(sort == col))
-        top = Gtk.MenuItem(label="Trier par"); top.set_submenu(tri)
+        top = Gtk.MenuItem(label="فرز حسب"); top.set_submenu(tri)
         menu.append(top)
 
-        self._item(menu, "Actualiser", self._restart_desktop)
+        self._item(menu, "تحديث", self._restart_desktop)
         menu.append(Gtk.SeparatorMenuItem())
-        self._item(menu, "Open in Terminal", lambda: self._launch(
+        self._item(menu, "فتح في الطرفية", lambda: self._launch(
             "mudif-terminal %s" % self.DESKTOP))
         clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-        paste = self._item(menu, "Coller", self._paste)
+        paste = self._item(menu, "لصق", self._paste)
         paste.set_sensitive(bool(clip.wait_for_uris()))
         menu.append(Gtk.SeparatorMenuItem())
 
-        new = Gtk.Menu()
-        self._item(new, "Dossier", self._new_folder)
-        self._item(new, "Raccourci", self._new_shortcut)
+        new = self._style_menu(Gtk.Menu())
+        self._item(new, "مجلد", self._new_folder)
+        self._item(new, "اختصار", self._new_shortcut)
         new.append(Gtk.SeparatorMenuItem())
-        self._item(new, "Document texte", self._new_text)
-        top = Gtk.MenuItem(label="Nouveau"); top.set_submenu(new)
+        self._item(new, "مستند نصي", self._new_text)
+        top = Gtk.MenuItem(label="جديد"); top.set_submenu(new)
         menu.append(top)
         menu.append(Gtk.SeparatorMenuItem())
-        self._item(menu, "Paramètres d'affichage", lambda: self._launch(
+        self._item(menu, "إعدادات العرض", lambda: self._launch(
             "lxqt-config-monitor 2>/dev/null || lxqt-config"))
-        self._item(menu, "Personnaliser", lambda: self._launch(
+        self._item(menu, "تخصيص", lambda: self._launch(
             "pcmanfm-qt --desktop-pref"))
         menu.show_all()
         # Gdk.Rectangle(x=..., y=...) kwargs are silently

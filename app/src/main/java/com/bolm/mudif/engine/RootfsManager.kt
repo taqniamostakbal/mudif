@@ -2,6 +2,7 @@ package com.bolm.mudif.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.util.Log
 import com.bolm.mudif.R
 import android.os.Build
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -579,11 +580,30 @@ object RootfsManager {
      * Public resolvers are only the fallback when Android reports no
      * DNS at all, and a genuine non-loopback file is left alone then.
      */
+    /**
+     * p284: re-run ensureDns for every rootfs that exists on disk
+     * (Alpine "rootfs", Debian "debian-rootfs" — the dir name
+     * DebianSystem.debianRootfsDir uses), so a network change
+     * mid-session (Wi-Fi <-> mobile data, new router DNS) reaches
+     * the guest without waiting for the next proot invocation.
+     * Called from MudifApplication's NetworkCallback. A rootfs
+     * that was never installed is skipped, never created here.
+     */
+    fun refreshDns(context: Context) {
+        for (name in listOf("rootfs", "debian-rootfs")) {
+            val rootfs = File(context.filesDir, name)
+            if (rootfs.isDirectory) ensureDns(context, rootfs)
+        }
+    }
+
     private fun ensureDns(context: Context, rootfs: File) {
         val resolvConf = File(rootfs, "etc/resolv.conf")
         val current = try {
             if (resolvConf.exists()) resolvConf.readText() else ""
-        } catch (_: Exception) { "" }
+        } catch (e: Exception) {
+            Log.w("MudifDns", "resolv.conf unreadable, rewriting: ${resolvConf.path}", e)
+            ""
+        }
         val servers = current.lines()
             .map { it.trim() }
             .filter { it.startsWith("nameserver") }
@@ -604,7 +624,14 @@ object RootfsManager {
         val phone6 = phoneDns.filter { ':' in it }
         val wanted = (phone4 + listOf("8.8.8.8", "1.1.1.1") + phone6)
             .distinct().take(3)
-        if (servers == wanted) return
+        // p284: short timeout + one retry, so a dead first server
+        // costs ~2 s per lookup instead of glibc's 5 s x attempts
+        // stall that made guest browsing feel frozen on a network
+        // switch. The options line is part of the wanted state:
+        // a file with the right servers but no options is rewritten.
+        val optionsLine = "options timeout:2 attempts:2"
+        val hasOptions = current.lines().any { it.trim() == optionsLine }
+        if (servers == wanted && hasOptions) return
         try {
             resolvConf.parentFile?.mkdirs()
             // Debian ships resolv.conf as a symlink to the systemd
@@ -614,12 +641,21 @@ object RootfsManager {
                 if (java.nio.file.Files.isSymbolicLink(resolvConf.toPath())) {
                     android.system.Os.remove(resolvConf.absolutePath)
                 }
-            } catch (_: Exception) {
-                // not a symlink (the normal case for proot-distro)
+            } catch (e: Exception) {
+                // Not a symlink is the normal case and does not
+                // throw; reaching here means the stub link may
+                // survive and swallow the write below — say so.
+                Log.w("MudifDns", "resolv.conf symlink check/remove failed", e)
             }
-            resolvConf.writeText(wanted.joinToString("") { "nameserver $it\n" })
+            resolvConf.writeText(
+                wanted.joinToString("") { "nameserver $it\n" } + optionsLine + "\n")
             MudifLog.i("MudifDns", "resolv.conf written: $wanted (phone=$phoneDns)")
-        } catch (_: Exception) { /* non-fatal */ }
+        } catch (e: Exception) {
+            // Non-fatal for boot, but never silent: a swallowed
+            // failure here is exactly the "guest offline, no clue
+            // why" report this function exists to prevent.
+            Log.e("MudifDns", "resolv.conf write failed: ${resolvConf.path}", e)
+        }
     }
 
     /** DNS servers of the phone's active network, empty when none are reported. */
@@ -629,9 +665,19 @@ object RootfsManager {
                 .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val props = cm.activeNetwork?.let { cm.getLinkProperties(it) }
                 ?: return emptyList()
-            props.dnsServers.mapNotNull { it.hostAddress?.takeIf { h -> h.isNotBlank() } }
+            props.dnsServers
+                // p284: a loopback (127.0.0.53-style stub, ::1) or
+                // unspecified (0.0.0.0 / ::) server resolves nothing
+                // inside proot — the guest has no such listener.
+                // Some networks/VPNs report exactly those; drop
+                // them so the public fallback takes their place.
+                .filter { !it.isLoopbackAddress && !it.isAnyLocalAddress }
+                .mapNotNull { it.hostAddress?.takeIf { h -> h.isNotBlank() } }
                 .distinct().take(3)
-        } catch (_: Exception) { emptyList() }
+        } catch (e: Exception) {
+            Log.e("MudifDns", "reading phone DNS servers failed", e)
+            emptyList()
+        }
     }
 
     /**
