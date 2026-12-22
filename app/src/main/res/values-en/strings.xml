@@ -476,7 +476,7 @@
     <string name="perm_notif_title">Notifications permission</string>
     <string name="perm_notif_body">So Mudif notifications (such as screen recording and updates) can reach you while the desktop is open, it needs the system notifications permission. You can decline and keep using the rest of the app normally.</string>
     <string name="perm_brightness_title">Brightness permission</string>
-    <string name="perm_brightness_body">So the brightness slider in the control center can change the phone's real brightness, it needs the "modify system settings" permission. The system page will open so you can enable it yourself. You can decline and brightness stays as it is.</string>
+    <string name="perm_brightness_body">So the brightness slider in the control center can change the real phone brightness, it needs the «modify system settings» permission. The system page will open so you can enable it yourself. You can decline and brightness stays as it is.</string>
     <string name="perm_accessibility_title">Accessibility</string>
     <string name="perm_accessibility_body">So Mudif can intercept system shortcuts and pass them to the desktop, you need to enable its accessibility service yourself in Android settings. The accessibility page will open now. You can leave it off and the desktop keeps working normally.</string>
     <string name="ui_overlay_audio">Audio</string>
