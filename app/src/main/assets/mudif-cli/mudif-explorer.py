@@ -120,6 +120,9 @@ class Explorer(Gtk.Window):
         self.connect("key-press-event", self._keys)
         self.go(start if start and os.path.isdir(start) else None)
         self.show_all()
+        # p291: open maximized to the work area; the WM maximize
+        # tap left a dead strip on the right in p290/p291 shots.
+        self.maximize()
         self._sync_toggles()
 
     # ---------- state ----------

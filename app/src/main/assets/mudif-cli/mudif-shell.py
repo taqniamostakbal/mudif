@@ -2971,6 +2971,11 @@ class DesktopMenu:
         # _grab_loop existed but was never started (p284).
         threading.Thread(target=self._grab_loop,
                          daemon=True).start()
+        # p291: passive grab on button 1 gets BadAccess (the WM
+        # already grabs it), so long-press is detected by polling
+        # the pointer button mask instead — no grab needed.
+        threading.Thread(target=self._longpress_loop,
+                         daemon=True).start()
 
     def _socket_loop(self):
         import socket
@@ -3172,6 +3177,54 @@ class DesktopMenu:
                 if not find_desktop(root):
                     break
             time.sleep(1)
+
+    def _longpress_loop(self):
+        import ctypes, time
+        try:
+            x11 = ctypes.CDLL("libX11.so.6")
+        except Exception:
+            return
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        disp = x11.XOpenDisplay(
+            os.environ.get("DISPLAY", ":6").encode())
+        if not disp:
+            return
+        D = ctypes.c_void_p(disp)
+        root = x11.XDefaultRootWindow(D)
+        press_at = None; press_xy = None; fired = False
+        while True:
+            time.sleep(0.05)
+            rroot = ctypes.c_ulong(0); child = ctypes.c_ulong(0)
+            rx = ctypes.c_int(0); ry = ctypes.c_int(0)
+            wx = ctypes.c_int(0); wy = ctypes.c_int(0)
+            mask = ctypes.c_uint(0)
+            ok = x11.XQueryPointer(
+                D, ctypes.c_ulong(root), ctypes.byref(rroot),
+                ctypes.byref(child), ctypes.byref(rx),
+                ctypes.byref(ry), ctypes.byref(wx),
+                ctypes.byref(wy), ctypes.byref(mask))
+            if not ok:
+                continue
+            down = bool(mask.value & 0x100)  # Button1Mask
+            if down and press_at is None:
+                press_at = time.monotonic()
+                press_xy = (rx.value, ry.value); fired = False
+            elif down and press_at is not None and not fired:
+                moved = (abs(rx.value - press_xy[0]) > 12 or
+                         abs(ry.value - press_xy[1]) > 12)
+                if moved:
+                    press_at = None
+                elif time.monotonic() - press_at >= 0.55:
+                    fired = True
+                    # Only on the desktop itself: icon hit-test
+                    # decides; elsewhere _show_icon falls back to
+                    # the desktop menu, so require an icon here.
+                    if self._icon_at(press_xy[0], press_xy[1]):
+                        GLib.idle_add(self._show_icon,
+                                      press_xy[0], press_xy[1])
+            elif not down:
+                press_at = None; fired = False
 
     # ----- settings helpers -----
     def _get(self, key, default=""):
