@@ -3210,7 +3210,7 @@ class DesktopMenu:
             if down and press_at is None:
                 press_at = time.monotonic()
                 press_xy = (rx.value, ry.value); fired = False
-            elif down and press_at is not None and not fired:
+            elif down and isinstance(press_at, float) and not fired:
                 moved = (abs(rx.value - press_xy[0]) > 12 or
                          abs(ry.value - press_xy[1]) > 12)
                 if moved:
@@ -3220,10 +3220,14 @@ class DesktopMenu:
                     # Only on the desktop itself: icon hit-test
                     # decides; elsewhere _show_icon falls back to
                     # the desktop menu, so require an icon here.
-                    if self._icon_at(press_xy[0], press_xy[1]):
-                        GLib.idle_add(self._show_icon,
-                                      press_xy[0], press_xy[1])
+                    # Show on release: opening while held lets the
+                    # release click close the menu instantly.
+                    press_at = "held"
             elif not down:
+                if press_at == "held" and press_xy and \
+                        self._icon_at(press_xy[0], press_xy[1]):
+                    GLib.idle_add(self._show_icon,
+                                  press_xy[0], press_xy[1])
                 press_at = None; fired = False
 
     # ----- settings helpers -----

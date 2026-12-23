@@ -120,9 +120,17 @@ class Explorer(Gtk.Window):
         self.connect("key-press-event", self._keys)
         self.go(start if start and os.path.isdir(start) else None)
         self.show_all()
-        # p291: open maximized to the work area; the WM maximize
-        # tap left a dead strip on the right in p290/p291 shots.
-        self.maximize()
+        # p291: open filling the screen; WM maximize left a dead
+        # strip on the right in p290/p291 shots, so size directly
+        # to the monitor geometry minus the 48px taskbar.
+        try:
+            disp = Gdk.Display.get_default()
+            mon = disp.get_primary_monitor() or disp.get_monitor(0)
+            geo = mon.get_geometry()
+            self.move(geo.x, geo.y)
+            self.resize(geo.width, geo.height - 48)
+        except Exception:
+            self.maximize()
         self._sync_toggles()
 
     # ---------- state ----------
