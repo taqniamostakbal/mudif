@@ -863,6 +863,13 @@ Type=Fixed
                         "Categories=System;\n")
                 }
             } catch (_: Exception) { }
+            // p291: drop stale desktop-items positions; pcmanfm
+            // reflows cleanly and the shell maps the visual layout.
+            try {
+                File(rootfs,
+                    "root/.config/pcmanfm-qt/lxqt/desktop-items-0.conf")
+                    .delete()
+            } catch (_: Exception) { }
             // Old system, improved only: seed window rules when
             // absent, never overwrite the user's rc.xml each boot.
             val rc = File(rootfs, "root/.config/openbox/rc.xml")
