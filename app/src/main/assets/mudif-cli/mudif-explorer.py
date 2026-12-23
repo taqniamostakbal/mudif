@@ -262,20 +262,11 @@ class Explorer(Gtk.Window):
         box.pack_start(img, False, False, 0)
         lab = Gtk.Label(label=label)
         lab.set_justify(Gtk.Justification.CENTER)
-        if big:
-            # Big buttons: wrap on word boundaries only.
-            # WORD_CHAR shredded Arabic labels into vertical
-            # single letters (p288 shot); ellipsize+wrap
-            # truncated them to "..." (p287 shot).
-            lab.set_line_wrap(True)
-            lab.set_line_wrap_mode(Pango.WrapMode.WORD)
-            lab.set_max_width_chars(12)
-        else:
-            # Small buttons: one line, natural width; the
-            # tooltip carries the full name if space is tight.
-            lab.set_line_wrap(False)
-            lab.set_ellipsize(Pango.EllipsizeMode.END)
-            lab.set_max_width_chars(16)
+        # Plain label (p285 readable): wrap/ellipsize made Gtk
+        # shrink Arabic ribbon labels to "..." or shred them
+        # per-character (p287/p288 shots). The ribbon already
+        # sits in a horizontal scroller, so natural width is
+        # safe; tooltip carries the full name.
         box.pack_start(lab, False, False, 0)
         b.add(box)
         b.set_tooltip_text(label)
@@ -1265,6 +1256,13 @@ class Explorer(Gtk.Window):
             if self._press.get("id"):
                 GLib.source_remove(self._press["id"])
             self._press = None
+        if event.button == 1 and getattr(
+                self, "_pending_context", False):
+            # Long-press menu deferred to release (see
+            # _long_press): pop it now that button-1 is up.
+            self._pending_context = False
+            GLib.idle_add(lambda: self._context_menu(None)
+                          or False)
         return False
 
     def _press_motion(self, _w, event):
@@ -1288,7 +1286,12 @@ class Explorer(Gtk.Window):
         self._menu_opened_at = now
         if view in (self.iconview, self.tree):
             self._select_at(view, x, y)
-        self._context_menu(None)
+        # Do NOT popup while button-1 is still held: Gtk grabs
+        # the menu and the release that ends the long-press
+        # dismisses it instantly (p289: menu-open then
+        # menu-close 0.5 s later, nothing visible). Defer to
+        # _button_release.
+        self._pending_context = True
 
     def _select_at(self, view, x, y):
         try:
