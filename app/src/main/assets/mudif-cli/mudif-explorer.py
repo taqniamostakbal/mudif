@@ -262,14 +262,20 @@ class Explorer(Gtk.Window):
         box.pack_start(img, False, False, 0)
         lab = Gtk.Label(label=label)
         lab.set_justify(Gtk.Justification.CENTER)
-        lab.set_line_wrap(True)
-        # Gtk.Label has no set_wrap_mode (that is Gtk.TextView);
-        # p286 crashed explorer at startup on this line.
-        lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        lab.set_max_width_chars(14)
-        # No ellipsize here: with wrap on, ellipsize still
-        # truncated small ribbon labels to "..." (p287 shot).
-        lab.set_ellipsize(Pango.EllipsizeMode.NONE)
+        if big:
+            # Big buttons: wrap on word boundaries only.
+            # WORD_CHAR shredded Arabic labels into vertical
+            # single letters (p288 shot); ellipsize+wrap
+            # truncated them to "..." (p287 shot).
+            lab.set_line_wrap(True)
+            lab.set_line_wrap_mode(Pango.WrapMode.WORD)
+            lab.set_max_width_chars(12)
+        else:
+            # Small buttons: one line, natural width; the
+            # tooltip carries the full name if space is tight.
+            lab.set_line_wrap(False)
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            lab.set_max_width_chars(16)
         box.pack_start(lab, False, False, 0)
         b.add(box)
         b.set_tooltip_text(label)
@@ -1379,9 +1385,12 @@ class Explorer(Gtk.Window):
                 menu.popup_at_pointer(event)
             else:
                 # Long-press / menu button / Menu key: no
-                # button-3 event exists, popup at the pointer
-                # position the viewer last reported.
-                menu.popup_at_pointer(None)
+                # trigger event exists. popup_at_pointer(None)
+                # fails INSIDE Gtk (CRITICAL, no exception, menu
+                # never shows -- p288 log), so use the legacy
+                # popup which positions at the pointer.
+                menu.popup(None, None, None, None, 0,
+                           Gtk.get_current_event_time())
         except Exception:
             try:
                 menu.popup_at_widget(
