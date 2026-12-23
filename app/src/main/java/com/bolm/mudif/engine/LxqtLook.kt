@@ -848,14 +848,19 @@ Type=Fixed
             // p291: Modes Center + Settings desktop launchers.
             try {
                 val desk = File(rootfs, "root/Desktop").apply { mkdirs() }
+                val appsDir = File(rootfs, "usr/share/applications").apply { mkdirs() }
                 for ((file, name, exec, icon) in listOf(
                     arrayOf("mudif-hub.desktop", "مركز الأوضاع", "mudif-hub", "preferences-system"),
                     arrayOf("mudif-settings.desktop", "إعدادات مضيف", "mudif-settings", "preferences-system"),
                 )) {
                     File(desk, file).writeText(
                         "[Desktop Entry]\nType=Application\nName=$name\n" +
-                        "Exec=$exec\nIcon=$icon\nTerminal=false\n")
+                        "Exec=/usr/local/bin/$exec\nIcon=$icon\nTerminal=false\n")
                     File(desk, file).setExecutable(true, false)
+                    File(appsDir, file).writeText(
+                        "[Desktop Entry]\nType=Application\nName=$name\n" +
+                        "Exec=/usr/local/bin/$exec\nIcon=$icon\nTerminal=false\n" +
+                        "Categories=System;\n")
                 }
             } catch (_: Exception) { }
             // Old system, improved only: seed window rules when
