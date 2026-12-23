@@ -7,7 +7,6 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
-import org.tukaani.xz.LZMA2Options
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -102,8 +101,7 @@ object SystemBackup {
             // on the virtual phone (p290). Level 0 + tiny dict
             // keeps peak heap small; file is a bit larger.
             XZCompressorOutputStream(
-                BufferedOutputStream(outFile.outputStream(), 64 * 1024),
-                LZMA2Options().apply { setDictSize(1 shl 20) }
+                BufferedOutputStream(outFile.outputStream(), 64 * 1024), 0
             ).use { xz ->
                 TarArchiveOutputStream(xz).use { tar ->
                     tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
