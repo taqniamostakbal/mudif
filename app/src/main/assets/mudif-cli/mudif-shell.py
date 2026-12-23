@@ -3469,14 +3469,24 @@ class DesktopMenu:
         return menu
 
     def _icon_at(self, x, y):
-        # Positions are seeded by stageShell in pcmanfm logical
-        # coords (800 wide); the X screen is 1280, scale 1.6.
-        pos = self._positions()
+        # pcmanfm-qt mirrors/reflows conf positions (proven p291:
+        # seeded pos scattered icons), so map the known visual RTL
+        # layout directly: left column modes/settings/system,
+        # right column files/trash/launcher/firefox.
+        layout = [(215, ["mudif-hub.desktop",
+                          "mudif-settings.desktop",
+                          "lxqt-config.desktop"]),
+                  (1045, ["pcmanfm-qt.desktop",
+                           "mudif-trash.desktop",
+                           "mudif-launcher.desktop",
+                           "firefox-esr.desktop"])]
         best, best_d = None, 1e18
-        for name, (ix, iy) in pos.items():
-            d = ((ix + 32) * 1.6 - x) ** 2 + ((iy + 28) * 1.6 - y) ** 2
-            if d < best_d:
-                best, best_d = name, d
+        for vx, names in layout:
+            for row, name in enumerate(names):
+                vy = 45 + row * 145
+                d = (vx - x) ** 2 + (vy - y) ** 2
+                if d < best_d:
+                    best, best_d = name, d
         if best and best_d < 110 ** 2:
             path = os.path.join(self.DESKTOP, best)
             if os.path.exists(path):
