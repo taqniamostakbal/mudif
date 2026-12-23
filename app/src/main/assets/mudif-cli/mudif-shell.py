@@ -3469,13 +3469,35 @@ class DesktopMenu:
         return menu
 
     def _icon_at(self, x, y):
+        # pcmanfm-qt reflows icons RTL: conf x groups become visual
+        # columns (largest x = leftmost), items sort name-descending
+        # top-down (proven on the virtual phone, p291). Conf pos
+        # alone points at the wrong file.
         pos = self._positions()
-        best, best_d = None, 1e18
+        if not pos:
+            return None
+        try:
+            disp = Gdk.Display.get_default()
+            mon = disp.get_primary_monitor() or disp.get_monitor(0)
+            width = mon.get_geometry().width
+        except Exception:
+            width = 1280
+        cols = {}
         for name, (ix, iy) in pos.items():
-            d = (ix + 48 - x) ** 2 + (iy + 40 - y) ** 2
-            if d < best_d:
-                best, best_d = name, d
-        if best and best_d < 130 ** 2:
+            cols.setdefault(ix, []).append(name)
+        xs = sorted(cols, reverse=True)
+        best, best_d = None, 1e18
+        for ci, cx in enumerate(xs):
+            if len(xs) == 1:
+                vx = 215
+            else:
+                vx = 215 + ci * (width - 450) // (len(xs) - 1)
+            for row, name in enumerate(sorted(cols[cx], reverse=True)):
+                vy = 45 + row * 145
+                d = (vx - x) ** 2 + (vy - y) ** 2
+                if d < best_d:
+                    best, best_d = name, d
+        if best and best_d < 110 ** 2:
             path = os.path.join(self.DESKTOP, best)
             if os.path.exists(path):
                 return path
