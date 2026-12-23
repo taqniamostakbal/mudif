@@ -863,6 +863,23 @@ Type=Fixed
                         "Categories=System;\n")
                 }
             } catch (_: Exception) { }
+            // p291: seed desktop icon positions in pcmanfm logical
+            // coords so visual order is deterministic RTL: modes
+            // center + settings + system center on the left,
+            // files/trash/launcher/firefox on the right.
+            try {
+                val items = File(rootfs,
+                    "root/.config/pcmanfm-qt/lxqt/desktop-items-0.conf")
+                items.parentFile?.mkdirs()
+                items.writeText(
+                    "[mudif-hub.desktop]\npos=@Point(102 0)\n\n" +
+                    "[mudif-settings.desktop]\npos=@Point(102 87)\n\n" +
+                    "[lxqt-config.desktop]\npos=@Point(102 184)\n\n" +
+                    "[pcmanfm-qt.desktop]\npos=@Point(621 0)\n\n" +
+                    "[mudif-trash.desktop]\npos=@Point(621 87)\n\n" +
+                    "[mudif-launcher.desktop]\npos=@Point(621 184)\n\n" +
+                    "[firefox-esr.desktop]\npos=@Point(621 284)\n")
+            } catch (_: Exception) { }
             // Old system, improved only: seed window rules when
             // absent, never overwrite the user's rc.xml each boot.
             val rc = File(rootfs, "root/.config/openbox/rc.xml")
