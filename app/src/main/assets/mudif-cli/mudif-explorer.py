@@ -157,7 +157,7 @@ class Explorer(Gtk.Window):
         .ribbon-body{background:#fff;border-bottom:1px solid #E7E3FF;padding:2px 6px}
         .ribbon-group{padding:0 4px}
         .ribbon-caption{color:#64748B;font-size:10px}
-        .ribbon-big{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:8px;padding:2px 4px;min-width:48px}
+        .ribbon-big{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:10px;padding:2px 3px;min-width:40px}
         .ribbon-small{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:6px;padding:2px 5px}
         .ribbon-big:hover,.ribbon-small:hover{background:#F6F4FF;border-color:#E7E3FF}
         .ribbon-big:active,.ribbon-small:active{background:#E7E3FF}
@@ -232,7 +232,10 @@ class Explorer(Gtk.Window):
                 except Exception:
                     pass
                 return False
-            GLib.idle_add(fill)
+            # WM may apply its own size after the state event;
+            # retry so the right-hand dead strip cannot survive.
+            for delay in (0, 120, 350, 800):
+                GLib.timeout_add(delay, fill)
         except Exception:
             pass
         return False
@@ -460,6 +463,15 @@ class Explorer(Gtk.Window):
             # Search filters live in the ribbon, not a stray row.
             self.ribbon_body.pack_start(self.filt, False, False, 6)
         self.ribbon_body.show_all()
+        # First group must never start clipped on the left.
+        def _ribbon_home():
+            try:
+                adj = self._ribbon_scroll.get_hadjustment()
+                adj.set_value(adj.get_lower())
+            except Exception:
+                pass
+            return False
+        GLib.idle_add(_ribbon_home)
 
     def _build(self):
         self.set_direction(Gtk.TextDirection.LTR)
@@ -515,6 +527,7 @@ class Explorer(Gtk.Window):
                                  Gtk.PolicyType.NEVER)
         ribbon_scroll.set_propagate_natural_height(True)
         ribbon_scroll.add(self.ribbon_body)
+        self._ribbon_scroll = ribbon_scroll
         root.pack_start(ribbon_scroll, False, False, 0)
 
         # Navigation bar: back / forward / up, address, search.

@@ -19,6 +19,7 @@ Real installed programs only: parsed from
 icons via the icon theme / Icon path, launched by their Exec.
 """
 import os, re, subprocess, sys, glob, datetime, fcntl, json, shlex, shutil, urllib.parse
+from shlex import quote as _shlex_quote
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -2503,14 +2504,14 @@ class Shell:
 
     def _panel_settings(self, lay):
         cats = [
-            ("النظام", "العرض، الصوت، الإشعارات، الطاقة", "lxqt-config"),
+            ("النظام", "العرض، الصوت، الإشعارات، الطاقة", "mudif-settings"),
             ("الأجهزة", "Bluetooth، الطابعات، الفأرة", "bluetooth"),
             ("الشبكة والإنترنت", "Wi-Fi، وضع الطيران، VPN", "wifi"),
-            ("التخصيص", "الخلفية، شاشة القفل، الألوان", "lxqt-config"),
-            ("التطبيقات", "إلغاء التثبيت، الافتراضية", "lxqt-config"),
+            ("التخصيص", "الخلفية، شاشة القفل، الألوان", "mudif-settings"),
+            ("التطبيقات", "إلغاء التثبيت، الافتراضية", "mudif-settings"),
             ("الوقت واللغة", "الصوت، المنطقة، التاريخ", "language"),
-            ("الألعاب", "وضع اللعب والالتقاط", "lxqt-config"),
-            ("الخصوصية", "الموقع، الكاميرا، الميكروفون", "lxqt-config"),
+            ("الألعاب", "وضع اللعب والالتقاط", "mudif-hub"),
+            ("الخصوصية", "الموقع، الكاميرا، الميكروفون", "mudif-settings"),
         ]
         for name, desc, act in cats:
             def go(act=act):
@@ -3092,6 +3093,11 @@ class DesktopMenu:
             def grab_tree(w, depth=0):
                 x11.XGrabButton(D, 3, 0x8000, ctypes.c_ulong(w),
                                 False, 0x4, 1, 1, 0, 0)
+                # p291 long-press: synchronous grab on button 1.
+                # Short press is replayed to pcmanfm untouched;
+                # a 550 ms hold opens the icon menu instead.
+                x11.XGrabButton(D, 1, 0x8000, ctypes.c_ulong(w),
+                                False, 0x4 | 0x8, 0, 1, 0, 0)
                 if depth > 4:
                     return
                 rroot = ctypes.c_ulong(0); parent = ctypes.c_ulong(0)
@@ -3125,12 +3131,40 @@ class DesktopMenu:
             else:
                 shell_log("desktop menu: grab on desktop "
                           "window %s" % win)
+            import select as _select
+            x11.XConnectionNumber.restype = ctypes.c_int
+            x11.XPending.restype = ctypes.c_int
+            fd = x11.XConnectionNumber(D)
             while True:
                 ev = XEvent()
                 x11.XNextEvent(D, ctypes.byref(ev))
                 if ev.button.type == 4 and ev.button.button == 3:
                     x, y = ev.button.x_root, ev.button.y_root
                     GLib.idle_add(self._show, x, y, "grab")
+                elif ev.button.type == 4 and ev.button.button == 1:
+                    x, y = ev.button.x_root, ev.button.y_root
+                    held = True
+                    deadline = time.monotonic() + 0.55
+                    while time.monotonic() < deadline:
+                        if x11.XPending(D) > 0:
+                            ev2 = XEvent()
+                            x11.XNextEvent(D, ctypes.byref(ev2))
+                            if ev2.button.type == 5:
+                                held = False
+                                break
+                            continue
+                        r, _, _ = _select.select(
+                            [fd], [], [],
+                            max(0.0, deadline - time.monotonic()))
+                        if not r:
+                            break
+                    if held:
+                        # Swallow the press; icon menu instead.
+                        x11.XAllowEvents(D, 1, 0)  # AsyncPointer
+                        GLib.idle_add(self._show_icon, x, y)
+                    else:
+                        x11.XAllowEvents(D, 2, 0)  # ReplayPointer
+                    x11.XSync(D, False)
                 elif ev.button.type == 17:  # DestroyNotify
                     break
                 # If the desktop window died (restart), the grab
@@ -3376,6 +3410,74 @@ class DesktopMenu:
         menu.connect("map-event",
                      lambda w, _e: apply_rounded_shape(w, 14))
         return menu
+
+    def _icon_at(self, x, y):
+        pos = self._positions()
+        best, best_d = None, 1e18
+        for name, (ix, iy) in pos.items():
+            d = (ix + 48 - x) ** 2 + (iy + 40 - y) ** 2
+            if d < best_d:
+                best, best_d = name, d
+        if best and best_d < 130 ** 2:
+            path = os.path.join(self.DESKTOP, best)
+            if os.path.exists(path):
+                return path
+        return None
+
+    def _show_icon(self, x, y):
+        path = self._icon_at(x, y)
+        if not path:
+            return self._show(x, y, "long-press")
+        shell_log("desktop icon menu: %s" % path)
+        if self.menu is not None:
+            try:
+                self.menu.popdown(); self.menu.destroy()
+            except Exception:
+                pass
+            self.menu = None
+        menu = self._style_menu(Gtk.Menu())
+        self._item(menu, "فتح", lambda: self._launch(
+            "xdg-open %s" % _shlex_quote(path)))
+        self._item(menu, "فتح موقع الملف", lambda: self._launch(
+            "mudif-explorer %s" % _shlex_quote(self.DESKTOP)))
+        menu.append(Gtk.SeparatorMenuItem())
+        self._item(menu, "إعادة تسمية", lambda: self._rename_icon(path))
+        self._item(menu, "نقل إلى المهملات", lambda: self._trash_icon(path))
+        menu.append(Gtk.SeparatorMenuItem())
+        self._item(menu, "خصائص", lambda: self._launch(
+            "mudif-explorer %s" % _shlex_quote(self.DESKTOP)))
+        menu.show_all()
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = x, y, 1, 1
+        menu.popup_at_rect(Gdk.get_default_root_window(), rect,
+                           Gdk.Gravity.NORTH_WEST,
+                           Gdk.Gravity.NORTH_WEST, None)
+        self.menu = menu
+        return False
+
+    def _rename_icon(self, path):
+        dlg = Gtk.Dialog(title="إعادة تسمية", modal=True)
+        dlg.add_buttons("إلغاء", Gtk.ResponseType.CANCEL,
+                        "حفظ", Gtk.ResponseType.OK)
+        entry = Gtk.Entry(text=os.path.basename(path))
+        dlg.get_content_area().pack_start(entry, False, False, 6)
+        dlg.show_all()
+        if dlg.run() == Gtk.ResponseType.OK:
+            name = entry.get_text().strip()
+            if name and "/" not in name:
+                try:
+                    os.rename(path, os.path.join(self.DESKTOP, name))
+                except OSError as exc:
+                    shell_log("rename icon failed: %r" % (exc,))
+                self._restart_desktop()
+        dlg.destroy()
+
+    def _trash_icon(self, path):
+        try:
+            subprocess.run(["gio", "trash", path], timeout=10)
+        except Exception as exc:
+            shell_log("trash icon failed: %r" % (exc,))
+        self._restart_desktop()
 
     def _show(self, x, y, source="?"):
         # Socket + grab can both fire for one press: never

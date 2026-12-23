@@ -7,6 +7,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import org.tukaani.xz.LZMA2Options
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -75,29 +76,38 @@ object SystemBackup {
         // Only TOP-LEVEL tmp/proc/sys/dev/run are pruned (bind mounts
         // and runtime state); a nested dir that happens to share one
         // of those names is a real system dir and must be kept.
+        // p291 OOM fix: never materialise the whole rootfs as a
+        // list of File objects (hundreds of thousands of entries
+        // blew the 256 MB heap before compression even started).
+        // Pass 1 only counts bytes; pass 2 walks again streaming.
         var totalBytes = 0L
-        val entries = ArrayList<File>()
-        rootfs.walkTopDown()
-            .onEnter { dir ->
-                if (dir == rootfs) true
-                else !(dir.parentFile == rootfs && dir.name in EXCLUDED_TOP)
-            }
-            .forEach { f ->
-                if (f == rootfs) return@forEach
-                entries.add(f)
-                if (f.isFile && !java.nio.file.Files.isSymbolicLink(f.toPath())) {
-                    totalBytes += f.length()
+        fun walk(action: (File) -> Unit) {
+            rootfs.walkTopDown()
+                .onEnter { dir ->
+                    if (dir == rootfs) true
+                    else !(dir.parentFile == rootfs && dir.name in EXCLUDED_TOP)
                 }
+                .forEach { f -> if (f != rootfs) action(f) }
+        }
+        walk { f ->
+            if (f.isFile && !java.nio.file.Files.isSymbolicLink(f.toPath())) {
+                totalBytes += f.length()
             }
+        }
 
         var doneBytes = 0L
         try {
+            // 1 MiB dictionary: the default XZ encoder memory
+            // plus the old entry list OOM-crashed backup creation
+            // on the virtual phone (p290). Level 0 + tiny dict
+            // keeps peak heap small; file is a bit larger.
             XZCompressorOutputStream(
-                BufferedOutputStream(outFile.outputStream()), 1
+                BufferedOutputStream(outFile.outputStream(), 64 * 1024),
+                LZMA2Options().apply { setDictSize(1 shl 20) }
             ).use { xz ->
                 TarArchiveOutputStream(xz).use { tar ->
                     tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
-                    for (f in entries) {
+                    walk { f ->
                         val rel = f.relativeTo(rootfs).path.replace(File.separatorChar, '/')
                         val isLink = try {
                             java.nio.file.Files.isSymbolicLink(f.toPath())
@@ -113,7 +123,7 @@ object SystemBackup {
                             }
                             f.isDirectory -> TarArchiveEntry(rel + "/")
                             f.isFile -> TarArchiveEntry(f, rel)
-                            else -> continue
+                            else -> return@walk
                         }
                         try {
                             val mode = android.system.Os.stat(f.absolutePath).st_mode
@@ -128,7 +138,9 @@ object SystemBackup {
                                     if (n < 0) break
                                     tar.write(buf, 0, n)
                                     doneBytes += n
-                                    onProgress(doneBytes, totalBytes)
+                                    if (doneBytes % (4L * 1024 * 1024) < n) {
+                                        onProgress(doneBytes, totalBytes)
+                                    }
                                 }
                             }
                         }

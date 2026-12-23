@@ -545,6 +545,9 @@ object LxqtLook {
     private const val EXPLORER_ASSET = "mudif-cli/mudif-explorer.py"
     private const val SHELL_ASSET = "mudif-cli/mudif-shell.py"
     private const val TERMINAL_ASSET = "mudif-cli/mudif-terminal.py"
+    private const val HUB_ASSET = "mudif-cli/mudif-hub.py"
+    private const val SETTINGS_PY_ASSET = "mudif-cli/mudif-settings.py"
+    private const val COMMON_ASSET = "mudif-cli/mudif-common.py"
     private const val WIN_ICON_INDEX_THEME = """[Icon Theme]
 Name=mudif
 Comment=Mudif icon theme (We10X Windows icons GPL-3.0, inherits WhiteSur-light, bloom-dark)
@@ -821,6 +824,9 @@ Type=Fixed
                 EXPLORER_ASSET to "mudif-explorer",
                 SHELL_ASSET to "mudif-shell",
                 TERMINAL_ASSET to "mudif-terminal",
+                HUB_ASSET to "mudif-hub",
+                SETTINGS_PY_ASSET to "mudif-settings",
+                COMMON_ASSET to "mudif_common.py",
                 PCMANFM_WRAPPER_ASSET to "pcmanfm-qt",
             )) {
                 context.assets.open(asset).use { input ->
@@ -830,6 +836,28 @@ Type=Fixed
                 }
                 File(binDir, name).setExecutable(true, false)
             }
+            // p291: guest language follows the Android choice;
+            // Darija only when the user picked ar-MA.
+            try {
+                val langDir = File(rootfs, "root/.config/mudif").apply { mkdirs() }
+                val tag = context.getSharedPreferences(
+                    "mudif_app_prefs", Context.MODE_PRIVATE)
+                    .getString("app_language", "ar") ?: "ar"
+                File(langDir, "language").writeText(tag + "\n")
+            } catch (_: Exception) { }
+            // p291: Modes Center + Settings desktop launchers.
+            try {
+                val desk = File(rootfs, "root/Desktop").apply { mkdirs() }
+                for ((file, name, exec, icon) in listOf(
+                    arrayOf("mudif-hub.desktop", "مركز الأوضاع", "mudif-hub", "preferences-system"),
+                    arrayOf("mudif-settings.desktop", "إعدادات مضيف", "mudif-settings", "preferences-system"),
+                )) {
+                    File(desk, file).writeText(
+                        "[Desktop Entry]\nType=Application\nName=$name\n" +
+                        "Exec=$exec\nIcon=$icon\nTerminal=false\n")
+                    File(desk, file).setExecutable(true, false)
+                }
+            } catch (_: Exception) { }
             // Old system, improved only: seed window rules when
             // absent, never overwrite the user's rc.xml each boot.
             val rc = File(rootfs, "root/.config/openbox/rc.xml")

@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black">
+    android:background="@drawable/mudif_screen_gradient">
 
     <FrameLayout
         android:id="@+id/frame"
@@ -29,7 +29,7 @@
             android:id="@+id/stub"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@android:color/black"
+            android:background="@drawable/mudif_screen_gradient"
             android:gravity="center_horizontal|center_vertical"
             android:orientation="vertical"
             android:visibility="visible">
@@ -40,7 +40,7 @@
                 android:layout_height="130dp"
                 android:scaleType="fitCenter"
                 app:srcCompat="@drawable/logo_mudif"
-                android:contentDescription="شعار مضيف"
+                android:contentDescription="@string/ui_stub_logo"
                 tools:ignore="HardcodedText" />
 
             <Space
@@ -53,7 +53,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal|center_vertical"
-                android:text="سطح المكتب غير متصل"
+                android:text="@string/ui_stub_title"
                 android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 tools:ignore="HardcodedText" />
@@ -68,7 +68,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal|center_vertical"
-                android:text="اضغط تشغيل سطح المكتب لبدء النظام"
+                android:text="@string/ui_stub_subtitle"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 tools:ignore="HardcodedText" />
@@ -82,8 +82,10 @@
                 android:id="@+id/mudif_start_button"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:backgroundTint="#593BFE"
-                android:text="تشغيل سطح المكتب"
+                android:background="@drawable/mudif_pill_button"
+                android:paddingLeft="36dp" android:paddingRight="36dp"
+                android:paddingTop="14dp" android:paddingBottom="14dp"
+                android:text="@string/ui_stub_start"
                 android:textColor="#FFFFFF"
                 tools:ignore="HardcodedText" />
 
@@ -96,7 +98,11 @@
                 android:id="@+id/mudif_back_button"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="رجوع"
+                android:background="@drawable/mudif_pill_ghost"
+                android:paddingLeft="36dp" android:paddingRight="36dp"
+                android:paddingTop="12dp" android:paddingBottom="12dp"
+                android:textColor="#FFFFFF"
+                android:text="@string/ui_stub_back"
                 tools:ignore="HardcodedText" />
         </LinearLayout>
 

@@ -26,7 +26,14 @@ W="${1:-848}"
 H="${2:-480}"
 MINIMAL="${MUDIF_MINIMAL_SESSION:-0}"
 export HOME=/root
-export LANG=ar_MA.UTF-8
+# p291: guest language follows the Android choice (language file
+# staged by LxqtLook.stageShell); Darija only when ar-MA picked.
+MUDIF_LANG="$(cat /root/.config/mudif/language 2>/dev/null || echo ar)"
+case "$MUDIF_LANG" in
+  en) export LANG=en_US.UTF-8 LANGUAGE=en ;;
+  ar-MA) export LANG=ar_MA.UTF-8 LANGUAGE=ar ;;
+  *) export LANG=ar_MA.UTF-8 LANGUAGE=ar ;;
+esac
 DBUS_DIR=/usr/share/dbus-1/services
 # D-Bus service files whose activation starts the daemons. Proven by
 # inspection (p123 probe 1): gvfs Daemon + 5 volume monitors +

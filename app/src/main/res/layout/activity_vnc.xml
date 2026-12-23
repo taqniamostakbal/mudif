@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#1A1A2E">
+    android:background="@drawable/mudif_screen_gradient">
 
     <!-- Status + icon actions (p22: icons, not text buttons, the
          user's order: "ايقونات ماشي كتبة"). Two rows of large circular
@@ -78,14 +78,12 @@
                     android:padding="14dp"
                     android:contentDescription="@string/record_start" />
 
-                <!-- Alignment spacer: same height as the two labels. -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ui_vnc_open_viewer_label"
-                    android:textColor="#00000000"
-                    android:textSize="13sp"
-                    android:importantForAccessibility="no" />
+                    android:text="@string/ui_vnc_record_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -120,36 +118,73 @@
             android:orientation="horizontal"
             android:gravity="center">
 
-            <ImageButton
-                android:id="@+id/btn_audio"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_audio"
-                android:padding="14dp"
-                android:contentDescription="@string/audio_off" />
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
 
-            <ImageButton
-                android:id="@+id/btn_show_logs"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_logs"
-                android:padding="14dp"
-                android:contentDescription="@string/ui_vnc_view_logs" />
+                <ImageButton
+                                android:id="@+id/btn_audio"
+                                android:layout_width="64dp"
+                                android:layout_height="64dp"
+                                android:layout_margin="8dp"
+                                android:background="@drawable/overlay_icon_bg"
+                                android:src="@drawable/ic_audio"
+                                android:padding="14dp"
+                                android:contentDescription="@string/audio_off" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_audio_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
 
-            <ImageButton
-                android:id="@+id/btn_show_diagnostics"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_margin="8dp"
-                android:background="@drawable/overlay_icon_bg"
-                android:src="@drawable/ic_info"
-                android:padding="14dp"
-                android:visibility="gone"
-                android:contentDescription="@string/ui_vnc_diagnostics" />
+                <ImageButton
+                                android:id="@+id/btn_show_logs"
+                                android:layout_width="64dp"
+                                android:layout_height="64dp"
+                                android:layout_margin="8dp"
+                                android:background="@drawable/overlay_icon_bg"
+                                android:src="@drawable/ic_logs"
+                                android:padding="14dp"
+                                android:contentDescription="@string/ui_vnc_view_logs" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_logs_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
+
+                <ImageButton
+                                android:id="@+id/btn_show_diagnostics"
+                                android:layout_width="64dp"
+                                android:layout_height="64dp"
+                                android:layout_margin="8dp"
+                                android:background="@drawable/overlay_icon_bg"
+                                android:src="@drawable/ic_info"
+                                android:padding="14dp"
+                                android:visibility="gone"
+                                android:contentDescription="@string/ui_vnc_diagnostics" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_vnc_logs_label"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

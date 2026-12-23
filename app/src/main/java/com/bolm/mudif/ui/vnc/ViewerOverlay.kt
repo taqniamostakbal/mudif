@@ -304,9 +304,11 @@ class ViewerOverlay(private val context: Context) {
             status == BatteryManager.BATTERY_STATUS_FULL
         val text = if (level >= 0 && scale > 0) {
             val pct = level * 100 / scale
-            "بطارية الهاتف: $pct%" + if (charging) " (كيشحن)" else ""
+            context.getString(
+                if (charging) com.bolm.mudif.R.string.ui_battery_charging
+                else com.bolm.mudif.R.string.ui_battery_pct, pct)
         } else {
-            "بطارية الهاتف: ما معروفاش"
+            context.getString(com.bolm.mudif.R.string.ui_battery_unknown)
         }
         Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     }
@@ -788,7 +790,7 @@ class ViewerOverlay(private val context: Context) {
                 gravity = Gravity.CENTER
             })
             addView(TextView(context).apply {
-                text = "كنجهز سطح المكتب…"
+                text = context.getString(com.bolm.mudif.R.string.ui_preparing_desktop)
                 textSize = 18f
                 setTextColor(0xFFD9D2FF.toInt())
                 gravity = Gravity.CENTER

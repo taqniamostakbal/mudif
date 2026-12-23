@@ -53,6 +53,10 @@ object MudifUpdater {
     private const val DIR = "updates"
     private const val PREFS = "mudif_updater"
     private const val KEY_FEED_URL = "feed_url"
+    // p291: production feed published by CI next to the APK in
+    // the rolling mudif-apk release. A user-set URL still wins.
+    const val DEFAULT_FEED_URL =
+        "https://github.com/taqniamostakbal/mudif/releases/download/mudif-apk/update.json"
 
     class UpdateException(val code: String, message: String) : Exception(message)
 
@@ -77,7 +81,7 @@ object MudifUpdater {
 
     fun feedUrl(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_FEED_URL, "") ?: ""
+            .getString(KEY_FEED_URL, "")?.takeIf { it.isNotBlank() } ?: DEFAULT_FEED_URL
 
     fun saveFeedUrl(context: Context, url: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

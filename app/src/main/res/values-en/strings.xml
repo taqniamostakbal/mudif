@@ -772,4 +772,16 @@
     <string name="brain_providers_vision_set">Vision model: %1$s</string>
     <string name="agent_vision_cloud_sent">Sent a screenshot to %1$s</string>
     <string name="agent_vision_key_missing">This model needs the %1$s key, add it on the provider screen</string>
+    <string name="ui_vnc_record_label">Record screen</string>
+    <string name="ui_vnc_audio_label">Audio</string>
+    <string name="ui_vnc_logs_label">Logs</string>
+    <string name="ui_stub_title">Desktop not connected</string>
+    <string name="ui_stub_subtitle">Tap Start desktop to boot the system</string>
+    <string name="ui_stub_start">Start desktop</string>
+    <string name="ui_stub_back">Back</string>
+    <string name="ui_stub_logo">Mudif logo</string>
+    <string name="ui_preparing_desktop">Preparing the desktop…</string>
+    <string name="ui_battery_pct">Phone battery: %1$d%%</string>
+    <string name="ui_battery_charging">Phone battery: %1$d%% (charging)</string>
+    <string name="ui_battery_unknown">Phone battery: unknown</string>
 </resources>
