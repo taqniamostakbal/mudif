@@ -98,6 +98,7 @@ class Settings(Gtk.Window):
         scroll_side.set_policy(Gtk.PolicyType.NEVER,
                                Gtk.PolicyType.AUTOMATIC)
         nav_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        nav_box.set_valign(Gtk.Align.START)
         for key, ar, en, icon in self.CATS:
             self.stack.add_named(builders[key](), key)
             b = Gtk.Button()
