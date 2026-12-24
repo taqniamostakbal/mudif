@@ -107,7 +107,7 @@ class Settings(Gtk.Window):
             lab = Gtk.Label(label=ar if lang() != "en" else en)
             lab.set_xalign(0)
             row.pack_start(lab, True, True, 0)
-            b.add(row)
+            b.add(row); b.set_size_request(-1, 46)
             b.connect("clicked", lambda _b, k=key: self._go(k))
             nav_box.pack_start(b, False, False, 0)
             self.nav[key] = b
@@ -221,6 +221,7 @@ class Settings(Gtk.Window):
     def _btn(self, label, cb, pill=True):
         b = Gtk.Button(label=label)
         b.get_style_context().add_class("pill" if pill else "ghost")
+        b.set_valign(Gtk.Align.CENTER)
         b.connect("clicked", lambda _b: cb())
         return b
 
