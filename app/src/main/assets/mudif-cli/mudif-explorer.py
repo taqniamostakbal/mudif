@@ -35,15 +35,16 @@ DRIVES = [(f"نظام مضيف {ltr('(C:)')}", "/", "drive-harddisk"),
           (f"ملفاتي {ltr('(D:)')}", HOME, "drive-harddisk"),
           (f"المجلد المشترك {ltr('(E:)')}", "/mnt/mudif-shared", "drive-harddisk"),
           (f"تخزين أندرويد {ltr('(F:)')}", "/data", "drive-harddisk")]
-PLACES = [("هذا الكمبيوتر", None, "computer"), ("المنزل", HOME, "user-home"),
+PLACES = [("الأخيرة", "recent:", "document-open-recent"),
+          ("المنزل", HOME, "user-home"),
           ("سطح المكتب", f"{HOME}/Desktop", "user-desktop"),
+          ("الفيديو", f"{HOME}/Videos", "folder-videos"),
+          ("الموسيقى", f"{HOME}/Music", "folder-music"),
+          ("الصور", f"{HOME}/Pictures", "folder-pictures"),
           ("المستندات", f"{HOME}/Documents", "folder-documents"),
           ("التنزيلات", f"{HOME}/Downloads", "folder-download"),
-          ("الصور", f"{HOME}/Pictures", "folder-pictures"),
-          ("الموسيقى", f"{HOME}/Music", "folder-music"),
-          ("الفيديو", f"{HOME}/Videos", "folder-videos"),
+          ("هذا الكمبيوتر", None, "computer"),
           ("المجلد المشترك", "/mnt/mudif-shared", "folder-remote"),
-          ("الأخيرة", "recent:", "document-open-recent"),
           ("سلة المهملات", TRASH_FILES, "user-trash")]
 
 def human(n):
@@ -160,35 +161,35 @@ class Explorer(Gtk.Window):
         css.load_from_data(b"""
         *{font-family:Cairo,sans-serif} label{padding-top:2px;padding-bottom:3px}
         window{background:#fff}
-        .ribbon-tabs{background:#fff;border-bottom:1px solid #E7E3FF;padding:0 4px}
+        .ribbon-tabs{background:#fff;border-bottom:1px solid #D6EBFF;padding:0 4px}
         .ribbon-tabs button.tab{background:transparent;border:none;box-shadow:none;border-radius:0;padding:7px 12px;color:#1E1B3A}
-        .ribbon-tabs button.tab:hover{background:#F6F4FF}
-        .ribbon-tabs button.tab-active{background:#F6F4FF;border-bottom:3px solid #593BFE;font-weight:bold}
-        .ribbon-tabs button.tab-file{background:#593BFE;color:#fff;border:none;box-shadow:none;border-radius:0;padding:7px 14px;font-weight:bold}
-        .ribbon-body{background:#fff;border-bottom:1px solid #E7E3FF;padding:2px 6px}
+        .ribbon-tabs button.tab:hover{background:#EEF6FF}
+        .ribbon-tabs button.tab-active{background:#EEF6FF;border-bottom:3px solid #0081FF;font-weight:bold}
+        .ribbon-tabs button.tab-file{background:#0081FF;color:#fff;border:none;box-shadow:none;border-radius:0;padding:7px 14px;font-weight:bold}
+        .ribbon-body{background:#fff;border-bottom:1px solid #D6EBFF;padding:2px 6px}
         .ribbon-group{padding:0 4px}
         .ribbon-caption{color:#64748B;font-size:10px}
         .ribbon-big{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:10px;padding:2px 3px;min-width:40px}
         .ribbon-small{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:6px;padding:2px 5px}
-        .ribbon-big:hover,.ribbon-small:hover{background:#F6F4FF;border-color:#E7E3FF}
-        .ribbon-big:active,.ribbon-small:active{background:#E7E3FF}
+        .ribbon-big:hover,.ribbon-small:hover{background:#EEF6FF;border-color:#D6EBFF}
+        .ribbon-big:active,.ribbon-small:active{background:#D6EBFF}
         .nav-bar button{background:transparent;border:none;box-shadow:none;border-radius:8px;padding:4px 7px}
-        .nav-bar button:hover{background:#F6F4FF}
-        .nav-bar entry{border:1px solid #E7E3FF;border-radius:6px;padding:3px 10px;box-shadow:none}
-        .sidebar{background:#fff;border-right:1px solid #E7E3FF;padding:8px 4px}
+        .nav-bar button:hover{background:#EEF6FF}
+        .nav-bar entry{border:1px solid #D6EBFF;border-radius:6px;padding:3px 10px;box-shadow:none}
+        .sidebar{background:#F7F7F7;border-right:1px solid #D6EBFF;padding:8px 4px}
         .side-btn{background:transparent;border:none;box-shadow:none;border-radius:6px;padding:5px 4px}
-        .side-btn:hover{background:#F6F4FF}
-        .side-active{background:#E7E3FF}
+        .side-btn:hover{background:#EEF6FF}
+        .side-active{background:#D6EBFF}
         .side-arrow{background:transparent;border:none;box-shadow:none;padding:5px 2px;color:#64748B}
-        .side-head{color:#593BFE;font-weight:bold;padding:6px 10px 2px 10px}
+        .side-head{color:#0081FF;font-weight:bold;padding:6px 10px 2px 10px}
         .tile{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:8px;padding:8px 10px}
-        .tile:hover{background:#F6F4FF;border-color:#E7E3FF}
+        .tile:hover{background:#EEF6FF;border-color:#D6EBFF}
         .tile-compact{padding:2px 10px}
         .section-head{font-size:14px;padding:4px 0}
         progressbar trough{min-height:12px;border-radius:2px;background:#E5E5E5}
-        progressbar progress{min-height:12px;border-radius:2px;background:#593BFE}
+        progressbar progress{min-height:12px;border-radius:2px;background:#0081FF}
         progressbar.full progress{background:#d32f2f}
-        .status-bar{border-top:1px solid #E7E3FF;padding:2px 8px}
+        .status-bar{border-top:1px solid #D6EBFF;padding:2px 8px}
         .status{color:#444;padding:4px 6px}
         headerbar{background:#fff;color:#1b1b1b;border-bottom:1px solid #e5e5e5;box-shadow:none}
         headerbar button{background:transparent;border:none;box-shadow:none}
@@ -929,7 +930,7 @@ class Explorer(Gtk.Window):
                    if os.path.isdir(path)]
         head = Gtk.Label(xalign=0)
         head.set_markup(
-            f"<span foreground='#593BFE'>▾ المجلدات ({len(folders)})</span>")
+            f"<span foreground='#0081FF'>▾ المجلدات ({len(folders)})</span>")
         head.get_style_context().add_class("section-head")
         self.this_pc_box.pack_start(head, False, False, 0)
         fgrid = Gtk.FlowBox(max_children_per_line=3, min_children_per_line=3,
@@ -964,7 +965,7 @@ class Explorer(Gtk.Window):
                 self.status.set_text(f"خطأ قراءة {path}: {e.strerror}")
         head2 = Gtk.Label(xalign=0)
         head2.set_markup(
-            "<span foreground='#593BFE'>▾ الأجهزة ومحركات الأقراص "
+            "<span foreground='#0081FF'>▾ الأجهزة ومحركات الأقراص "
             f"({len(drives)})</span>")
         head2.get_style_context().add_class("section-head")
         self.this_pc_box.pack_start(head2, False, False, 2)
@@ -2583,7 +2584,7 @@ class MediaPlayer(Gtk.Window):
         .bar{background:#1b1b1b;padding:6px}
         .bar button{background:transparent;border:none;box-shadow:none;color:#eee;padding:6px 10px}
         .bar button:hover{background:#333;border-radius:6px}
-        scale trough{background:#444} scale highlight{background:#593BFE}
+        scale trough{background:#444} scale highlight{background:#0081FF}
         """)
         Gtk.StyleContext.add_provider_for_screen(
             self.get_screen(), css,

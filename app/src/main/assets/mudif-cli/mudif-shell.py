@@ -38,7 +38,7 @@ try:
 except Exception:
     Wnck = None
 
-PURPLE = "#593BFE"
+PURPLE = "#0081FF"
 
 
 def ltr(text):
@@ -161,7 +161,7 @@ tooltip label { color: #1E1B3A; font-size: 11px; }
 window { background: #FFFFFF; background-image: none; }
 .col-label { color: white; font-size: 11px; font-weight: bold;
   text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
-.bar { background: #FFFFFF; border-top: 2px solid #593BFE; }
+.bar { background: rgba(247,247,247,0.92); border: 1px solid rgba(0,0,0,0.08); border-radius: 18px; }
 .bar label { color: #1B1B1B; }
 .bar button.search { background: #F3F3F3; background-image: none; color: #475569;
   border: 1px solid #E5E5E5; border-radius: 999px; padding: 3px 16px;
@@ -943,9 +943,9 @@ class Shell:
             self._running_signature = None
             self.refresh_running()
         elif self.bar is not None:
-            self.bar.set_size_request(self.W, 48)
-            self.bar.resize(self.W, 48)
-            self.bar.move(0, self.H - 48)
+            self.bar.set_size_request(self.W - 16, 56)
+            self.bar.resize(self.W - 16, 56)
+            self.bar.move(8, self.H - 64)
             set_strut(self.bar, [0, 0, 0, 48,
                                  0, 0, 0, 0, 0, 0, 0, max(0, self.W - 1)])
         self.tick()
@@ -1186,11 +1186,11 @@ class Shell:
         bar.add(lay)
         bar.set_gravity(Gdk.Gravity.STATIC)
         bar.set_resizable(False)
-        bar.set_size_request(self.W, 48)
+        bar.set_size_request(self.W - 16, 56)
         bar.show_all()
-        bar.resize(self.W, 48)
-        bar.move(0, self.H - 48)
-        set_strut(bar, [0, 0, 0, 48,
+        bar.resize(self.W - 16, 56)
+        bar.move(8, self.H - 64)
+        set_strut(bar, [0, 0, 0, 64,
                         0, 0, 0, 0, 0, 0, 0, max(0, self.W - 1)])
         self.bar = bar
 
@@ -2123,7 +2123,7 @@ class Shell:
         lay.set_direction(Gtk.TextDirection.LTR)
         lay.set_margin_start(16); lay.set_margin_end(16)
         lay.set_margin_top(14); lay.set_margin_bottom(12)
-        title = Gtk.Label(label="مركز الإجراءات")
+        title = Gtk.Label(label="مركز الإشعارات")
         title.get_style_context().add_class("title")
         title.set_direction(Gtk.TextDirection.RTL)
         title.set_xalign(0.0)
@@ -2281,8 +2281,8 @@ class Shell:
             grid.attach(btn, i % 3, i // 3, 1, 1)
         lay.pack_start(grid, False, False, 0)
         panel.add(lay)
-        w = min(380, self.W - 24)
-        h = min(520, max(360, self.H - 116))
+        w = min(340, self.W - 24)
+        h = min(self.H - 84, max(420, self.H - 116))
         panel.set_gravity(Gdk.Gravity.STATIC)
         panel.set_resizable(False)
         panel.set_size_request(w, h)
