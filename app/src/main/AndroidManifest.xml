@@ -220,5 +220,6 @@
                 android:name="android.view.im"
                 android:resource="@xml/mudif_keyboard_method" />
         </service>
-    </application>
+    <service android:name=".engine.MudifVpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false"><intent-filter><action android:name="android.net.VpnService"/></intent-filter></service>
+</application>
 </manifest>

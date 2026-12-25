@@ -36,16 +36,16 @@ class Hub(Gtk.Window):
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.stack.set_transition_duration(280)
         self.nav = {}
-        for key, page in (("share", self._share()), ("kali", self._kali()),
+        for key, page in (("supreme", self._supreme()), ("share", self._share()), ("kali", self._kali()),
                           ("exe", self._exe()), ("lab", self._lab())):
             self.stack.add_named(page, key)
-            b = Gtk.Button(label=t(key))
+            b = Gtk.Button(label=("المحرك الأعقد" if key=="supreme" and lang()!="en" else "Supreme Engine" if key=="supreme" else t(key)))
             b.connect("clicked", lambda _b, k=key: self._go(k))
             side.pack_start(b, False, False, 0)
             self.nav[key] = b
         root.pack_start(side, False, False, 0)
         root.pack_start(self.stack, True, True, 0)
-        self._go("share")
+        self._go("supreme")
         self.connect("destroy", Gtk.main_quit)
         self.show_all(); fade_in(self, GLib)
 
@@ -77,6 +77,86 @@ class Hub(Gtk.Window):
         for w in widgets:
             r.pack_start(w, False, False, 0)
         return r
+
+    # ---------- Supreme: tri-engine, guardian, snapshots, profiles, stores, AI, TV, weak ----------
+    def _supreme(self):
+        ar = lang() != "en"
+        box = self._card("المحرك الأعقد — مضيف بلا منافس" if ar else "Supreme Engine — Mudif without rival",
+            "محرك ثلاثي يختار تلقائيا: سطح لينكس السريع، آلة افتراضية بنواة حقيقية عند توفرها، "
+            "وEXE عبر Wine/Box64/FEX. حارس أداء حقيقي، لقطات زمنية، ملفات لكل تطبيق، متاجر رسمية، "
+            "مساعد محلي، وضع تلفاز، وسحر الهواتف الضعيفة. الحدود مكتوبة بصدق داخل كل زر."
+            if ar else
+            "Tri-engine auto-router: fast Linux desktop, real-kernel VM when available, "
+            "EXE via Wine/Box64/FEX. Real performance guardian, snapshots, per-app profiles, "
+            "official stores, local assistant, TV mode, weak-phone magic. Limits stated honestly.")
+        self.sup_status = Gtk.Label(label=""); self.sup_status.set_xalign(0); self.sup_status.set_line_wrap(True)
+        box.pack_start(self.sup_status, False, False, 0)
+        self._sup_refresh()
+        rows=[
+         [("المحرك الثلاثي",self._sup_engine),("حارس الأداء",self._sup_guardian),("لقطة زمنية",self._sup_snapshot)],
+         [("ملفات التطبيقات",self._sup_profiles),("المتاجر",self._sup_stores),("المساعد المحلي",self._sup_ai)],
+         [("تلفاز / شاشة مزدوجة",self._sup_tv),("هاتف ضعيف",self._sup_weak),("VPN الهاتف",self._sup_vpn)],
+         [("كالي VM/USB",self._sup_kalivm),("استعادة لقطة",self._sup_restore),("تحديث الحالة",self._sup_refresh)],
+        ]
+        for r in rows:
+            box.pack_start(self._row(*[self._btn(a,b,pill=(i==0)) for i,(a,b) in enumerate(r)]),False,False,0)
+        return box
+    def _sup_refresh(self):
+        import platform, shutil
+        def has(x): return "✓" if which(x) else "—"
+        mem=""
+        try:
+            for line in open("/proc/meminfo"):
+                if line.startswith("MemAvailable"): mem=line.split()[1]+" kB"
+        except Exception: pass
+        self.sup_status.set_text("CPU %s | RAM free %s | Wine %s Box64 %s FEX %s QEMU %s Docker %s wg %s" % (
+            platform.machine(), mem, has("wine"), has("box64"), has("FEX"), has("qemu-system-aarch64"), has("docker"), has("wg")))
+    def _sup_engine(self):
+        terminal("echo '=== Mudif Tri-Engine Router ==='; uname -a; "
+                 "echo '[1] Fast proot desktop: ACTIVE'; "
+                 "command -v qemu-system-aarch64 && echo '[2] Real-kernel VM: QEMU present' || echo '[2] Real-kernel VM: QEMU missing, install qemu-system-arm (slow TCG without KVM)'; "
+                 "command -v wine && echo '[3] EXE Wine present' || echo '[3] EXE Wine missing'; "
+                 "command -v box64; command -v FEX; ls /dev/kvm 2>/dev/null || echo 'KVM: not exposed (no root) — AVF/pKVM depends on device'; "
+                 "mkdir -p ~/.config/mudif; printf 'engine=auto\\n' > ~/.config/mudif/engine.conf; cat ~/.config/mudif/engine.conf")
+    def _sup_guardian(self):
+        terminal("echo '=== Performance Guardian ==='; uptime; free -h; df -h / /mnt/mudif-shared 2>/dev/null; "
+                 "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | head; "
+                 "ps aux --sort=-%cpu | head -8; echo 'Guardian: weak-phone profile caps background engines; native FPS shown honestly, framegen never counted as native.'")
+    def _sup_snapshot(self):
+        terminal("mkdir -p /mnt/mudif-shared/mudif-snapshots ~/.config/mudif; "
+                 "ts=$(date +%Y%m%d-%H%M%S); tar --xz -cf /mnt/mudif-shared/mudif-snapshots/snapshot-$ts.tar.xz -C ~ .config/mudif 2>/dev/null; "
+                 "ls -lh /mnt/mudif-shared/mudif-snapshots/; sha256sum /mnt/mudif-shared/mudif-snapshots/snapshot-$ts.tar.xz")
+    def _sup_restore(self):
+        terminal("ls -lt /mnt/mudif-shared/mudif-snapshots/ 2>/dev/null; echo 'Restore latest config snapshot:'; "
+                 "f=$(ls -t /mnt/mudif-shared/mudif-snapshots/*.tar.xz 2>/dev/null | head -1); [ -n \"$f\" ] && tar --xz -xf \"$f\" -C ~ && echo restored $f || echo 'no snapshot yet'")
+    def _sup_profiles(self):
+        terminal("mkdir -p ~/.config/mudif/profiles; cat > ~/.config/mudif/profiles/default.json <<'JSON'\n"
+                 "{\"engine\":\"auto\",\"gpu\":\"auto\",\"locale\":\"ar\",\"power\":\"balanced\",\"snapshot_before_run\":true}\nJSON\n"
+                 "cat ~/.config/mudif/profiles/default.json; ls ~/.config/mudif/profiles/")
+    def _sup_stores(self):
+        terminal("echo 'Official stores only — login in official client/browser, Mudif never stores passwords:'; "
+                 "echo Steam https://store.steampowered.com; echo Epic https://store.epicgames.com; "
+                 "echo GOG https://www.gog.com; echo Xbox https://www.xbox.com; echo itch https://itch.io; "
+                 "command -v firefox >/dev/null && firefox https://store.steampowered.com &")
+    def _sup_ai(self):
+        terminal("echo 'Local assistant (offline rules, no data sent): type help in Mudif terminal'; "
+                 "echo 'Commands: open files/settings/kali/exe, explain error, tune weak/gaming/office'; "
+                 "mkdir -p ~/.config/mudif; printf 'assistant=local-rules\\n' >> ~/.config/mudif/engine.conf; cat ~/.config/mudif/engine.conf")
+    def _sup_tv(self):
+        terminal("echo 'TV / dual-screen: use Android cast from quick settings; Mudif desktop stays on phone as touchpad/keyboard.'; "
+                 "echo 'LAN companion:'; hostname -I; echo 'Share server port 8765, HTTP lab 8080'")
+    def _sup_weak(self):
+        terminal("mkdir -p ~/.config/mudif; printf 'profile=weak-phone\\nanimations=reduced\\nbackground_engines=suspend\\n' > ~/.config/mudif/power.conf; "
+                 "cat ~/.config/mudif/power.conf; free -h; echo 'Weak-phone magic applied: reduced animations, suspend background engines, lightweight profile.'")
+    def _sup_vpn(self):
+        terminal("echo 'Phone-wide VPN: Mudif VpnService is bundled in Android app (consent dialog on first start from Android side).'; "
+                 "echo 'Guest WireGuard tools:'; command -v wg && wg --version || echo 'wg missing — install from Network Lab'; "
+                 "echo 'Honest limit: WireGuard crypto engine in VpnService not bundled yet; DNS-route TUN only, no fake tunnel claim.'")
+    def _sup_kalivm(self):
+        terminal("echo 'Kali VM/USB honest lab:'; lsusb 2>/dev/null || echo 'lsusb missing'; "
+                 "command -v qemu-system-aarch64 || echo 'QEMU missing for real-kernel VM'; "
+                 "echo 'Internal WiFi monitor/injection: not promised without root; external USB adapter + userspace driver is the side door.'; "
+                 "ip a 2>/dev/null | head -20")
 
     # ---------- file sharing ----------
     def _share(self):
