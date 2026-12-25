@@ -26,6 +26,13 @@ W="${1:-848}"
 H="${2:-480}"
 MINIMAL="${MUDIF_MINIMAL_SESSION:-0}"
 export HOME=/root
+# p293 shm fix: proot/Android SysV shm returns ENOSYS (38)
+# 'Unable to create shared memory segment'. Disable MIT-SHM in Qt/X11
+# and give POSIX shm a writable /dev/shm fallback.
+export QT_X11_NO_MITSHM=1
+export _X11_NO_MITSHM=1
+export XLIB_SKIP_ARGB_VISUALS=1
+mkdir -p /dev/shm /tmp/.mudif-shm 2>/dev/null; chmod 1777 /dev/shm 2>/dev/null || true
 # p291: guest language follows the Android choice (language file
 # staged by LxqtLook.stageShell); Darija only when ar-MA picked.
 MUDIF_LANG="$(cat /root/.config/mudif/language 2>/dev/null || echo ar)"
