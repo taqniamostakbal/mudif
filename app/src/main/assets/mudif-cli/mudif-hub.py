@@ -1,51 +1,89 @@
 #!/usr/bin/env python3
-# Mudif Modes Center (p291): real file sharing LAN server, Kali
-# tools (Debian packages, honest proot limits), Windows EXE via
-# Wine/Box64, network lab (HTTP/SSH/SOCKS/WireGuard tools).
-# Nothing here is cosmetic: every button runs a real command,
-# server or installer, and missing pieces say so plainly.
-import gi, os, secrets, subprocess, sys, threading
+# Mudif Center (p294). The old engine page is removed for good.
+# Real pages only: home pill panel, needs you inbox, clipboard
+# stash, screenshot, editable local memory, scheduled tasks,
+# phone and computer pairing on local WiFi, file sharing, Kali
+# tools, Windows EXE, network lab. Every button runs a real
+# command, server or file operation. Missing pieces say so.
+import gi, json, os, secrets, subprocess, sys, threading, time
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib
+from gi.repository import Gtk, GLib, Gdk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mudif_common import apply_css, fade_in, t, lang, which, terminal, lan_ip
 
 SHARED = "/mnt/mudif-shared"
+CFG = os.path.expanduser("~/.config/mudif")
 KALI_TOOLS = ["nmap", "wireshark", "hashcat", "hydra", "sqlmap",
               "aircrack-ng", "john", "nikto", "gobuster", "tcpdump",
               "netcat-openbsd", "whois", "dnsutils", "iproute2"]
 
+def ar():
+    return lang() != "en"
+
+def load_json(name, default):
+    try:
+        return json.load(open(os.path.join(CFG, name), encoding="utf-8"))
+    except Exception:
+        return default
+
+def save_json(name, data):
+    os.makedirs(CFG, exist_ok=True)
+    json.dump(data, open(os.path.join(CFG, name), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+
 class Hub(Gtk.Window):
     def __init__(self):
-        super().__init__(title=t("hub"))
-        self.set_default_size(980, 620)
+        super().__init__(title="مركز مضيف" if ar() else "Mudif Center")
+        # Fit the real screen. Close button must stay visible.
+        try:
+            mon = Gdk.Display.get_default().get_primary_monitor()
+            geo = mon.get_geometry()
+            w = min(940, geo.width - 24)
+            h = min(580, geo.height - 70)
+        except Exception:
+            w, h = 940, 580
+        self.set_default_size(w, h)
         apply_css(Gtk)
         self.server = None
         self.token = secrets.token_hex(3)
-        root = Gtk.Box(spacing=14)
-        root.set_margin_start(16); root.set_margin_end(16)
-        root.set_margin_top(16); root.set_margin_bottom(16)
+        root = Gtk.Box(spacing=0)
         self.add(root)
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         side.get_style_context().add_class("side")
-        side.set_size_request(220, -1)
-        title = Gtk.Label(label="مضيف" if lang() != "en" else "Mudif")
+        side.set_size_request(205, -1)
+        title = Gtk.Label(label="مضيف" if ar() else "Mudif")
         title.get_style_context().add_class("title")
-        side.pack_start(title, False, False, 6)
+        side.pack_start(title, False, False, 8)
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
-        self.stack.set_transition_duration(280)
+        self.stack.set_transition_duration(260)
         self.nav = {}
-        for key, page in (("supreme", self._supreme()), ("share", self._share()), ("kali", self._kali()),
-                          ("exe", self._exe()), ("lab", self._lab())):
-            self.stack.add_named(page, key)
-            b = Gtk.Button(label=("المحرك الأعقد" if key=="supreme" and lang()!="en" else "Supreme Engine" if key=="supreme" else t(key)))
+        pages = [
+            ("home", "الرئيسية" if ar() else "Home", self._home),
+            ("memory", "الذاكرة" if ar() else "Memory", self._memory),
+            ("tasks", "المهام" if ar() else "Tasks", self._tasks),
+            ("clip", "الحافظة" if ar() else "Clipboard", self._clip),
+            ("pair", "ربط الحاسوب" if ar() else "Pair computer", self._pair),
+            ("share", t("share"), self._share),
+            ("kali", t("kali"), self._kali),
+            ("exe", t("exe"), self._exe),
+            ("lab", t("lab"), self._lab),
+        ]
+        for key, label, maker in pages:
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            page = maker()
+            page.set_margin_start(14); page.set_margin_end(14)
+            page.set_margin_top(14); page.set_margin_bottom(14)
+            scroll.add(page)
+            self.stack.add_named(scroll, key)
+            b = Gtk.Button(label=label)
             b.connect("clicked", lambda _b, k=key: self._go(k))
             side.pack_start(b, False, False, 0)
             self.nav[key] = b
         root.pack_start(side, False, False, 0)
         root.pack_start(self.stack, True, True, 0)
-        self._go("supreme")
+        self._go("home")
         self.connect("destroy", Gtk.main_quit)
         self.show_all(); fade_in(self, GLib)
 
@@ -59,11 +97,12 @@ class Hub(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         box.get_style_context().add_class("card")
         lab = Gtk.Label(label=title); lab.get_style_context().add_class("title")
-        lab.set_xalign(0)
+        lab.set_xalign(0); lab.set_line_wrap(True)
         box.pack_start(lab, False, False, 0)
-        b = Gtk.Label(label=body); b.get_style_context().add_class("sub")
-        b.set_xalign(0); b.set_line_wrap(True)
-        box.pack_start(b, False, False, 0)
+        if body:
+            b = Gtk.Label(label=body); b.get_style_context().add_class("sub")
+            b.set_xalign(0); b.set_line_wrap(True)
+            box.pack_start(b, False, False, 0)
         return box
 
     def _btn(self, label, cb, pill=True):
@@ -78,98 +117,349 @@ class Hub(Gtk.Window):
             r.pack_start(w, False, False, 0)
         return r
 
-    # ---------- Supreme: tri-engine, guardian, snapshots, profiles, stores, AI, TV, weak ----------
-    def _supreme(self):
-        ar = lang() != "en"
-        box = self._card("المحرك الأعقد — مضيف بلا منافس" if ar else "Supreme Engine — Mudif without rival",
-            "محرك ثلاثي يختار تلقائيا: سطح لينكس السريع، آلة افتراضية بنواة حقيقية عند توفرها، "
-            "وEXE عبر Wine/Box64/FEX. حارس أداء حقيقي، لقطات زمنية، ملفات لكل تطبيق، متاجر رسمية، "
-            "مساعد محلي، وضع تلفاز، وسحر الهواتف الضعيفة. الحدود مكتوبة بصدق داخل كل زر."
-            if ar else
-            "Tri-engine auto-router: fast Linux desktop, real-kernel VM when available, "
-            "EXE via Wine/Box64/FEX. Real performance guardian, snapshots, per-app profiles, "
-            "official stores, local assistant, TV mode, weak-phone magic. Limits stated honestly.")
-        self.sup_status = Gtk.Label(label=""); self.sup_status.set_xalign(0); self.sup_status.set_line_wrap(True)
-        box.pack_start(self.sup_status, False, False, 0)
-        self._sup_refresh()
-        rows=[
-         [("المحرك الثلاثي",self._sup_engine),("حارس الأداء",self._sup_guardian),("لقطة زمنية",self._sup_snapshot)],
-         [("ملفات التطبيقات",self._sup_profiles),("المتاجر",self._sup_stores),("المساعد المحلي",self._sup_ai)],
-         [("تلفاز / شاشة مزدوجة",self._sup_tv),("هاتف ضعيف",self._sup_weak),("VPN الهاتف",self._sup_vpn)],
-         [("كالي VM/USB",self._sup_kalivm),("استعادة لقطة",self._sup_restore),("تحديث الحالة",self._sup_refresh)],
-        ]
-        for r in rows:
-            box.pack_start(self._row(*[self._btn(a,b,pill=(i==0)) for i,(a,b) in enumerate(r)]),False,False,0)
+    def _status(self, box):
+        lab = Gtk.Label(label=""); lab.set_xalign(0); lab.set_line_wrap(True)
+        box.pack_start(lab, False, False, 0)
+        return lab
+
+    # ---------- home pill panel ----------
+    def _home(self):
+        box = self._card(
+            "لوحة مضيف" if ar() else "Mudif panel",
+            "كل ما يحتاجك في مكان واحد. لقطة شاشة، حافظة، ذاكرة، مهام، وربط مع الحاسوب. "
+            "كل زر يخدم بصح، والحدود مكتوبة بصدق." if ar() else
+            "Everything that needs you in one place. Screenshot, clipboard, "
+            "memory, tasks and computer pairing. Every button is real.")
+        self.home_status = self._status(box)
+        box.pack_start(self._row(
+            self._btn("لقطة شاشة" if ar() else "Screenshot", self._screenshot),
+            self._btn("الحافظة" if ar() else "Clipboard",
+                      lambda: self._go("clip"), pill=False),
+            self._btn("الذاكرة" if ar() else "Memory",
+                      lambda: self._go("memory"), pill=False)), False, False, 0)
+        box.pack_start(self._row(
+            self._btn("مهمة جديدة" if ar() else "New task",
+                      lambda: self._go("tasks"), pill=False),
+            self._btn("ربط الحاسوب" if ar() else "Pair computer",
+                      lambda: self._go("pair"), pill=False),
+            self._btn("برامج ويندوز" if ar() else "Windows programs",
+                      lambda: self._go("exe"), pill=False)), False, False, 0)
+        inbox_title = Gtk.Label(
+            label="يحتاجك الآن" if ar() else "Needs you now")
+        inbox_title.get_style_context().add_class("title")
+        inbox_title.set_xalign(0)
+        box.pack_start(inbox_title, False, False, 4)
+        self.inbox_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(self.inbox_box, False, False, 0)
+        self._inbox_refresh()
+        box.pack_start(self._row(
+            self._btn("تحديث" if ar() else "Refresh",
+                      self._inbox_refresh, pill=False),
+            self._btn("استعادة سطح المكتب" if ar() else "Restore desktop",
+                      self._guard_restore, pill=False)), False, False, 0)
         return box
-    def _sup_refresh(self):
-        import platform, shutil
-        def has(x): return "✓" if which(x) else "—"
-        mem=""
+
+    def _inbox_refresh(self):
+        for child in list(self.inbox_box.get_children()):
+            self.inbox_box.remove(child)
+        items = load_json("inbox.json", [])
+        if not items:
+            lab = Gtk.Label(label="لا شيء يحتاجك الآن." if ar()
+                            else "Nothing needs you now.")
+            lab.set_xalign(0)
+            self.inbox_box.pack_start(lab, False, False, 0)
+        for it in items[-8:][::-1]:
+            lab = Gtk.Label(label="• " + str(it.get("text", "")))
+            lab.set_xalign(0); lab.set_line_wrap(True)
+            self.inbox_box.pack_start(lab, False, False, 0)
+        self.inbox_box.show_all()
+
+    def _guard_restore(self):
+        # Guard pattern: state was written before changes. Restart
+        # the shell so the desktop always comes back.
+        save_json("guard.json", {"restored_at": int(time.time())})
+        subprocess.Popen(["bash", "-lc",
+                          "pkill -f mudif-shell.py; sleep 1; "
+                          "nohup mudif-shell >/tmp/mudif-shell.log 2>&1 &"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.home_status.set_text(
+            "تمت استعادة سطح المكتب." if ar() else "Desktop restored.")
+
+    def _screenshot(self):
+        os.makedirs(SHARED, exist_ok=True)
+        name = "screenshot-%s.png" % time.strftime("%Y%m%d-%H%M%S")
+        path = os.path.join(SHARED, name)
+        def work():
+            ok = False
+            for cmd in (["scrot", path], ["import", "-window", "root", path],
+                        ["gnome-screenshot", "-f", path]):
+                if which(cmd[0]):
+                    ok = subprocess.call(cmd) == 0 and os.path.exists(path)
+                    if ok:
+                        break
+            def done():
+                self.home_status.set_text(
+                    ("حفظت اللقطة في المجلد المشترك: " + name) if ok and ar()
+                    else ("Saved to shared folder: " + name) if ok
+                    else ("أداة اللقطة غير مثبتة بعد. ثبت scrot من المتجر."
+                          if ar() else "Screenshot tool missing. Install scrot."))
+                if ok:
+                    items = load_json("inbox.json", [])
+                    items.append({"text": "لقطة شاشة جديدة: " + name,
+                                  "at": int(time.time())})
+                    save_json("inbox.json", items[-50:])
+                    self._inbox_refresh()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+        self.home_status.set_text("كنلتقط الشاشة…" if ar() else "Capturing…")
+
+    # ---------- editable local memory ----------
+    def _memory(self):
+        box = self._card(
+            "ذاكرة مضيف" if ar() else "Mudif memory",
+            "ذاكرة محلية على جهازك فقط. تقراها وتعدلها وتحذفها بنفسك. "
+            "لا ترسل لأي خادم." if ar() else
+            "Local memory on your device only. Read, edit and delete it "
+            "yourself. Nothing is sent to any server.")
+        self.mem_entry = Gtk.Entry()
+        self.mem_entry.set_placeholder_text(
+            "اكتب ما تريد أن يتذكره مضيف" if ar() else "Write what Mudif should remember")
+        box.pack_start(self.mem_entry, False, False, 0)
+        box.pack_start(self._row(
+            self._btn("احفظ في الذاكرة" if ar() else "Save to memory",
+                      self._mem_add),
+            self._btn("انس كل شيء" if ar() else "Forget everything",
+                      self._mem_clear, pill=False)), False, False, 0)
+        self.mem_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(self.mem_box, False, False, 0)
+        self._mem_refresh()
+        return box
+
+    def _mem_refresh(self):
+        for child in list(self.mem_box.get_children()):
+            self.mem_box.remove(child)
+        items = load_json("memory.json", [])
+        if not items:
+            lab = Gtk.Label(label="الذاكرة فارغة." if ar() else "Memory is empty.")
+            lab.set_xalign(0)
+            self.mem_box.pack_start(lab, False, False, 0)
+        for i, it in enumerate(items):
+            row = Gtk.Box(spacing=8)
+            lab = Gtk.Label(label="• " + str(it.get("text", "")))
+            lab.set_xalign(0); lab.set_line_wrap(True)
+            row.pack_start(lab, True, True, 0)
+            b = Gtk.Button(label="حذف" if ar() else "Delete")
+            b.get_style_context().add_class("ghost")
+            b.connect("clicked", lambda _b, idx=i: self._mem_delete(idx))
+            row.pack_start(b, False, False, 0)
+            self.mem_box.pack_start(row, False, False, 0)
+        self.mem_box.show_all()
+
+    def _mem_add(self):
+        text = self.mem_entry.get_text().strip()
+        if not text:
+            return
+        items = load_json("memory.json", [])
+        items.append({"text": text, "at": int(time.time())})
+        save_json("memory.json", items)
+        self.mem_entry.set_text("")
+        self._mem_refresh()
+
+    def _mem_delete(self, idx):
+        items = load_json("memory.json", [])
+        if 0 <= idx < len(items):
+            items.pop(idx)
+            save_json("memory.json", items)
+        self._mem_refresh()
+
+    def _mem_clear(self):
+        save_json("memory.json", [])
+        self._mem_refresh()
+
+    # ---------- scheduled tasks ----------
+    def _tasks(self):
+        box = self._card(
+            "المهام المجدولة" if ar() else "Scheduled tasks",
+            "اكتب مهمة وعدد الدقائق. عند الوقت تصل إلى صندوق يحتاجك "
+            "وتظهر إشعارا داخل النظام." if ar() else
+            "Write a task and minutes. At the time it lands in your "
+            "needs you inbox with a desktop notification.")
+        self.task_entry = Gtk.Entry()
+        self.task_entry.set_placeholder_text(
+            "مثال: ذكرني بالتسجيل" if ar() else "Example: remind me to record")
+        box.pack_start(self.task_entry, False, False, 0)
+        self.task_minutes = Gtk.Entry()
+        self.task_minutes.set_placeholder_text(
+            "بعد كم دقيقة؟ مثال 10" if ar() else "In how many minutes? Example 10")
+        box.pack_start(self.task_minutes, False, False, 0)
+        self.task_status = self._status(box)
+        box.pack_start(self._row(
+            self._btn("جدول المهمة" if ar() else "Schedule task",
+                      self._task_add)), False, False, 0)
+        self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(self.task_box, False, False, 0)
+        self._task_refresh()
+        return box
+
+    def _task_refresh(self):
+        for child in list(self.task_box.get_children()):
+            self.task_box.remove(child)
+        items = load_json("tasks.json", [])
+        if not items:
+            lab = Gtk.Label(label="لا مهام مجدولة." if ar() else "No scheduled tasks.")
+            lab.set_xalign(0)
+            self.task_box.pack_start(lab, False, False, 0)
+        for it in items[-10:][::-1]:
+            when = time.strftime("%H:%M", time.localtime(it.get("at", 0)))
+            lab = Gtk.Label(label="• %s  %s" % (when, it.get("text", "")))
+            lab.set_xalign(0); lab.set_line_wrap(True)
+            self.task_box.pack_start(lab, False, False, 0)
+        self.task_box.show_all()
+
+    def _task_add(self):
+        text = self.task_entry.get_text().strip()
         try:
-            for line in open("/proc/meminfo"):
-                if line.startswith("MemAvailable"): mem=line.split()[1]+" kB"
-        except Exception: pass
-        self.sup_status.set_text("CPU %s | RAM free %s | Wine %s Box64 %s FEX %s QEMU %s Docker %s wg %s" % (
-            platform.machine(), mem, has("wine"), has("box64"), has("FEX"), has("qemu-system-aarch64"), has("docker"), has("wg")))
-    def _sup_engine(self):
-        terminal("echo '=== Mudif Tri-Engine Router ==='; uname -a; "
-                 "echo '[1] Fast proot desktop: ACTIVE'; "
-                 "command -v qemu-system-aarch64 && echo '[2] Real-kernel VM: QEMU present' || echo '[2] Real-kernel VM: QEMU missing, install qemu-system-arm (slow TCG without KVM)'; "
-                 "command -v wine && echo '[3] EXE Wine present' || echo '[3] EXE Wine missing'; "
-                 "command -v box64; command -v FEX; ls /dev/kvm 2>/dev/null || echo 'KVM: not exposed (no root) — AVF/pKVM depends on device'; "
-                 "mkdir -p ~/.config/mudif; printf 'engine=auto\\n' > ~/.config/mudif/engine.conf; cat ~/.config/mudif/engine.conf")
-    def _sup_guardian(self):
-        terminal("echo '=== Performance Guardian ==='; uptime; free -h; df -h / /mnt/mudif-shared 2>/dev/null; "
-                 "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | head; "
-                 "ps aux --sort=-%cpu | head -8; echo 'Guardian: weak-phone profile caps background engines; native FPS shown honestly, framegen never counted as native.'")
-    def _sup_snapshot(self):
-        terminal("mkdir -p /mnt/mudif-shared/mudif-snapshots ~/.config/mudif; "
-                 "ts=$(date +%Y%m%d-%H%M%S); tar --xz -cf /mnt/mudif-shared/mudif-snapshots/snapshot-$ts.tar.xz -C ~ .config/mudif 2>/dev/null; "
-                 "ls -lh /mnt/mudif-shared/mudif-snapshots/; sha256sum /mnt/mudif-shared/mudif-snapshots/snapshot-$ts.tar.xz")
-    def _sup_restore(self):
-        terminal("ls -lt /mnt/mudif-shared/mudif-snapshots/ 2>/dev/null; echo 'Restore latest config snapshot:'; "
-                 "f=$(ls -t /mnt/mudif-shared/mudif-snapshots/*.tar.xz 2>/dev/null | head -1); [ -n \"$f\" ] && tar --xz -xf \"$f\" -C ~ && echo restored $f || echo 'no snapshot yet'")
-    def _sup_profiles(self):
-        terminal("mkdir -p ~/.config/mudif/profiles; cat > ~/.config/mudif/profiles/default.json <<'JSON'\n"
-                 "{\"engine\":\"auto\",\"gpu\":\"auto\",\"locale\":\"ar\",\"power\":\"balanced\",\"snapshot_before_run\":true}\nJSON\n"
-                 "cat ~/.config/mudif/profiles/default.json; ls ~/.config/mudif/profiles/")
-    def _sup_stores(self):
-        terminal("echo 'Official stores only — login in official client/browser, Mudif never stores passwords:'; "
-                 "echo Steam https://store.steampowered.com; echo Epic https://store.epicgames.com; "
-                 "echo GOG https://www.gog.com; echo Xbox https://www.xbox.com; echo itch https://itch.io; "
-                 "command -v firefox >/dev/null && firefox https://store.steampowered.com &")
-    def _sup_ai(self):
-        terminal("echo 'Local assistant (offline rules, no data sent): type help in Mudif terminal'; "
-                 "echo 'Commands: open files/settings/kali/exe, explain error, tune weak/gaming/office'; "
-                 "mkdir -p ~/.config/mudif; printf 'assistant=local-rules\\n' >> ~/.config/mudif/engine.conf; cat ~/.config/mudif/engine.conf")
-    def _sup_tv(self):
-        terminal("echo 'TV / dual-screen: use Android cast from quick settings; Mudif desktop stays on phone as touchpad/keyboard.'; "
-                 "echo 'LAN companion:'; hostname -I; echo 'Share server port 8765, HTTP lab 8080'")
-    def _sup_weak(self):
-        terminal("mkdir -p ~/.config/mudif; printf 'profile=weak-phone\\nanimations=reduced\\nbackground_engines=suspend\\n' > ~/.config/mudif/power.conf; "
-                 "cat ~/.config/mudif/power.conf; free -h; echo 'Weak-phone magic applied: reduced animations, suspend background engines, lightweight profile.'")
-    def _sup_vpn(self):
-        terminal("echo 'Phone-wide VPN: Mudif VpnService is bundled in Android app (consent dialog on first start from Android side).'; "
-                 "echo 'Guest WireGuard tools:'; command -v wg && wg --version || echo 'wg missing — install from Network Lab'; "
-                 "echo 'Honest limit: WireGuard crypto engine in VpnService not bundled yet; DNS-route TUN only, no fake tunnel claim.'")
-    def _sup_kalivm(self):
-        terminal("echo 'Kali VM/USB honest lab:'; lsusb 2>/dev/null || echo 'lsusb missing'; "
-                 "command -v qemu-system-aarch64 || echo 'QEMU missing for real-kernel VM'; "
-                 "echo 'Internal WiFi monitor/injection: not promised without root; external USB adapter + userspace driver is the side door.'; "
-                 "ip a 2>/dev/null | head -20")
+            minutes = max(1, int(self.task_minutes.get_text().strip()))
+        except ValueError:
+            minutes = 10
+        if not text:
+            self.task_status.set_text(
+                "اكتب المهمة أولا." if ar() else "Write the task first.")
+            return
+        at = int(time.time()) + minutes * 60
+        items = load_json("tasks.json", [])
+        items.append({"text": text, "at": at})
+        save_json("tasks.json", items)
+        # Real runner: detached sleeper writes the inbox and notifies.
+        script = (
+            "import json,os,subprocess,time\n"
+            "time.sleep(%d)\n"
+            "cfg=os.path.expanduser('~/.config/mudif')\n"
+            "p=os.path.join(cfg,'inbox.json')\n"
+            "try:\n items=json.load(open(p,encoding='utf-8'))\n"
+            "except Exception:\n items=[]\n"
+            "items.append({'text':%r,'at':int(time.time())})\n"
+            "json.dump(items[-50:],open(p,'w',encoding='utf-8'),ensure_ascii=False)\n"
+            "subprocess.call(['notify-send','مضيف',%r])\n"
+            % (minutes * 60, text, text))
+        subprocess.Popen([sys.executable, "-c", script],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        self.task_status.set_text(
+            "جدولت المهمة بعد %d دقيقة." % minutes if ar()
+            else "Scheduled in %d minutes." % minutes)
+        self.task_entry.set_text("")
+        self._task_refresh()
+
+    # ---------- clipboard stash ----------
+    def _clip(self):
+        box = self._card(
+            "حافظة مضيف" if ar() else "Mudif clipboard",
+            "احفظ ما نسخت هنا وارجع له في أي وقت. اضغط استرجاع "
+            "فيرجع النص إلى الحافظة." if ar() else
+            "Stash what you copied and return to it anytime. Restore "
+            "puts the text back on the clipboard.")
+        self.clip_status = self._status(box)
+        box.pack_start(self._row(
+            self._btn("احفظ الحافظة الآن" if ar() else "Stash clipboard now",
+                      self._clip_stash),
+            self._btn("امسح الكل" if ar() else "Clear all",
+                      self._clip_clear, pill=False)), False, False, 0)
+        self.clip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(self.clip_box, False, False, 0)
+        self._clip_refresh()
+        return box
+
+    def _clip_refresh(self):
+        for child in list(self.clip_box.get_children()):
+            self.clip_box.remove(child)
+        items = load_json("clipboard.json", [])
+        if not items:
+            lab = Gtk.Label(label="الحافظة فارغة." if ar() else "Stash is empty.")
+            lab.set_xalign(0)
+            self.clip_box.pack_start(lab, False, False, 0)
+        for i, it in enumerate(items[-12:][::-1]):
+            row = Gtk.Box(spacing=8)
+            text = str(it.get("text", ""))
+            lab = Gtk.Label(label="• " + text[:90])
+            lab.set_xalign(0); lab.set_line_wrap(True)
+            row.pack_start(lab, True, True, 0)
+            b = Gtk.Button(label="استرجاع" if ar() else "Restore")
+            b.get_style_context().add_class("ghost")
+            b.connect("clicked", lambda _b, txt=text: self._clip_restore(txt))
+            row.pack_start(b, False, False, 0)
+            self.clip_box.pack_start(row, False, False, 0)
+        self.clip_box.show_all()
+
+    def _clip_stash(self):
+        text = ""
+        for cmd in (["xclip", "-o", "-selection", "clipboard"],
+                    ["xsel", "--clipboard", "--output"]):
+            if which(cmd[0]):
+                try:
+                    text = subprocess.check_output(
+                        cmd, timeout=3).decode("utf-8", "ignore").strip()
+                except Exception:
+                    text = ""
+                if text:
+                    break
+        if not text:
+            self.clip_status.set_text(
+                "الحافظة فارغة أو أداة xclip غير مثبتة." if ar()
+                else "Clipboard empty or xclip missing.")
+            return
+        items = load_json("clipboard.json", [])
+        items.append({"text": text, "at": int(time.time())})
+        save_json("clipboard.json", items[-60:])
+        self.clip_status.set_text("حفظت في الحافظة." if ar() else "Stashed.")
+        self._clip_refresh()
+
+    def _clip_restore(self, text):
+        for cmd in (["xclip", "-i", "-selection", "clipboard"],
+                    ["xsel", "--clipboard", "--input"]):
+            if which(cmd[0]):
+                p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+                p.communicate(text.encode())
+                self.clip_status.set_text(
+                    "رجع النص إلى الحافظة." if ar() else "Restored to clipboard.")
+                return
+        self.clip_status.set_text(
+            "أداة xclip غير مثبتة." if ar() else "xclip missing.")
+
+    def _clip_clear(self):
+        save_json("clipboard.json", [])
+        self._clip_refresh()
+
+    # ---------- pairing ----------
+    def _pair(self):
+        box = self._card(
+            "ربط الهاتف بالحاسوب" if ar() else "Pair phone and computer",
+            "شغل الربط وافتح الرابط من حاسوبك على نفس WiFi. تنقل الملفات "
+            "بين الهاتف والحاسوب برمز سري. لا حساب ولا خادم خارجي." if ar() else
+            "Start pairing and open the link from your computer on the same "
+            "WiFi. Files move with a secret code. No account, no outside server.")
+        self.pair_status = self._status(box)
+        box.pack_start(self._row(
+            self._btn("شغل الربط" if ar() else "Start pairing",
+                      self._share_start_pair),
+            self._btn(t("stop"), self._share_stop, pill=False)), False, False, 0)
+        return box
+
+    def _share_start_pair(self):
+        self._share_start()
+        self.pair_status.set_text(self.share_status.get_text())
 
     # ---------- file sharing ----------
     def _share(self):
-        ar = lang() != "en"
         box = self._card(t("share"),
-            "خادم ملفات حقيقي على شبكتك المحلية: افتح الرابط من الحاسوب أو أي هاتف، "
-            "حمّل وارفع الملفات. الرابط فيه رمز سري، ويعمل فقط داخل نفس Wi-Fi."
-            if ar else
-            "A real LAN file server: open the link from your computer or any "
-            "phone to download and upload. The link carries a secret token "
-            "and works only on the same Wi-Fi.")
-        self.share_status = Gtk.Label(label="● " + ("متوقف" if ar else "Stopped"))
-        self.share_status.set_xalign(0)
+            "خادم ملفات حقيقي على شبكتك المحلية. افتح الرابط من الحاسوب أو أي هاتف "
+            "وحمّل وارفع الملفات. الرابط فيه رمز سري ويعمل فقط داخل نفس WiFi."
+            if ar() else
+            "A real LAN file server. Open the link from your computer or any "
+            "phone to download and upload. Secret token, same WiFi only.")
+        self.share_status = Gtk.Label(label="● " + ("متوقف" if ar() else "Stopped"))
+        self.share_status.set_xalign(0); self.share_status.set_line_wrap(True)
         box.pack_start(self.share_status, False, False, 0)
         box.pack_start(self._row(
             self._btn(t("start"), self._share_start),
@@ -180,39 +470,34 @@ class Hub(Gtk.Window):
         return box
 
     def _share_start(self):
-        if self.server:
-            return
-        os.makedirs(SHARED, exist_ok=True)
-        code = SHARE_SERVER.replace("__TOKEN__", self.token)
-        self.server = subprocess.Popen(
-            [sys.executable, "-c", code],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not self.server:
+            os.makedirs(SHARED, exist_ok=True)
+            code = SHARE_SERVER.replace("__TOKEN__", self.token)
+            self.server = subprocess.Popen(
+                [sys.executable, "-c", code],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         url = "http://%s:8765/?k=%s" % (lan_ip(), self.token)
         self.share_status.set_text("● %s" % url)
 
     def _share_stop(self):
         if self.server:
             self.server.terminate(); self.server = None
-        self.share_status.set_text("● " + ("متوقف" if lang() != "en" else "Stopped"))
+        self.share_status.set_text("● " + ("متوقف" if ar() else "Stopped"))
 
     # ---------- Kali ----------
     def _kali(self):
-        ar = lang() != "en"
         box = self._card(t("kali"),
-            "أدوات كالي الحقيقية من مستودعات Debian (لا نضيف مستودع كالي حتى لا ينكسر النظام). "
-            "أغلب الأدوات تعمل كاملة؛ أدوات راديو Wi-Fi (وضع المراقبة والحقن) تحتاج محول USB خارجي "
-            "أو روت، وWireshark للتحليل من ملفات، وhashcat على المعالج فقط."
-            if ar else
-            "Real Kali tools from Debian repositories (Kali's own repo is not "
-            "added, it would break the system). Most tools work fully; Wi-Fi "
-            "radio tools need an external USB adapter or root, Wireshark is "
-            "for file analysis, hashcat is CPU-only.")
-        self.kali_status = Gtk.Label(label="")
-        self.kali_status.set_xalign(0); self.kali_status.set_line_wrap(True)
-        box.pack_start(self.kali_status, False, False, 0)
+            "أدوات كالي الحقيقية من مستودعات Debian. لا نضيف مستودع كالي حتى لا ينكسر النظام. "
+            "أغلب الأدوات تعمل كاملة. أدوات راديو WiFi تحتاج محول USB خارجي أو روت. "
+            "Wireshark للتحليل من ملفات وhashcat على المعالج فقط."
+            if ar() else
+            "Real Kali tools from Debian repositories. Kali repo is not added, "
+            "it would break the system. WiFi radio tools need a USB adapter or "
+            "root. Wireshark is file analysis, hashcat is CPU only.")
+        self.kali_status = self._status(box)
         self._kali_refresh()
         box.pack_start(self._row(
-            self._btn(t("install") + " الكل" if ar else t("install") + " all",
+            self._btn(t("install") + (" الكل" if ar() else " all"),
                       lambda: terminal(
                           "apt-get update && DEBIAN_FRONTEND=noninteractive "
                           "apt-get install -y " + " ".join(KALI_TOOLS))),
@@ -223,27 +508,27 @@ class Hub(Gtk.Window):
 
     def _kali_refresh(self):
         have = [x for x in KALI_TOOLS if which(x.split("-")[0]) or which(x)]
-        self.kali_status.set_text("%s: %d/%d — %s" % (
-            t("installed"), len(have), len(KALI_TOOLS), "، ".join(have) or "—"))
+        self.kali_status.set_text("%s: %d/%d  %s" % (
+            t("installed"), len(have), len(KALI_TOOLS), "، ".join(have)))
 
     # ---------- Windows EXE ----------
     def _exe(self):
-        ar = lang() != "en"
         wine = which("wine"); box64 = which("box64")
         box = self._card(t("exe"),
-            ("Wine: %s — Box64: %s. على معالج الهاتف ARM يشغّل Box64 برامج x86_64 "
-             "وداخله Wine يشغّل EXE؛ على x86_64 يعمل Wine مباشرة. ليست كل برامج "
-             "ويندوز تعمل، خصوصا الألعاب الثقيلة وبرامج الحماية." % (
+            ("Wine %s وBox64 %s. على معالج الهاتف ARM يشغل Box64 برامج x86_64 "
+             "وداخله Wine يشغل EXE. على x86_64 يعمل Wine مباشرة. ليست كل برامج "
+             "ويندوز تعمل. الألعاب الثقيلة وبرامج الحماية هي الأصعب." % (
                  t("installed") if wine else t("missing"),
-                 t("installed") if box64 else t("missing"))) if ar else
-            ("Wine: %s — Box64: %s. On ARM phones Box64 runs x86_64 and Wine "
-             "runs the EXE inside it; on x86_64 Wine runs directly. Not every "
-             "Windows program works, especially heavy games and anti-cheat." % (
+                 t("installed") if box64 else t("missing"))) if ar() else
+            ("Wine %s, Box64 %s. On ARM Box64 runs x86_64 and Wine runs the "
+             "EXE inside it. On x86_64 Wine runs directly. Not every Windows "
+             "program works. Heavy games and anti cheat are hardest." % (
                  t("installed") if wine else t("missing"),
                  t("installed") if box64 else t("missing"))))
         self.exe_path = Gtk.Entry()
         self.exe_path.set_placeholder_text("/mnt/mudif-shared/program.exe")
         box.pack_start(self.exe_path, False, False, 0)
+        self.exe_status = self._status(box)
         box.pack_start(self._row(
             self._btn(t("choose"), self._exe_choose, pill=False),
             self._btn(t("run"), self._exe_run),
@@ -275,32 +560,31 @@ class Hub(Gtk.Window):
         elif which("wine"):
             cmd = "wine %s" % shlex.quote(path)
         else:
-            cmd = ("echo 'Wine غير مثبت — اضغط تثبيت Wine أولا'; "
-                   "echo 'Wine is not installed yet'")
+            self.exe_status.set_text(
+                "Wine غير مثبت بعد. اضغط تثبيت Wine أولا." if ar()
+                else "Wine is not installed yet. Install Wine first.")
+            return
         terminal(cmd)
 
     # ---------- network lab ----------
     def _lab(self):
-        ar = lang() != "en"
         box = self._card(t("lab"),
-            "خوادم محلية حقيقية على منافذ عالية: موقع HTTP، خادم SSH، بروكسي SOCKS "
-            "لتطبيقات الضيف، وأدوات WireGuard. VPN على مستوى الهاتف كامل يحتاج "
-            "خدمة VpnService من أندرويد، وهو غير موجود بعد — لا ندّعيه."
-            if ar else
-            "Real local servers on high ports: HTTP site, SSH server, SOCKS "
-            "proxy for guest apps, and WireGuard tools. A phone-wide VPN "
-            "needs Android VpnService, which does not exist yet — not claimed.")
+            "خوادم محلية حقيقية على منافذ عالية. موقع HTTP وخادم SSH وبروكسي SOCKS "
+            "وأدوات WireGuard. VPN الهاتف الكامل يشتغل من تطبيق أندرويد نفسه."
+            if ar() else
+            "Real local servers on high ports. HTTP site, SSH server, SOCKS "
+            "proxy and WireGuard tools. Phone wide VPN runs from the Android app.")
         ip = lan_ip()
         box.pack_start(self._row(
-            self._btn("HTTP :8080", lambda: terminal(
+            self._btn("HTTP 8080", lambda: terminal(
                 "cd /mnt/mudif-shared && python3 -m http.server 8080")),
-            self._btn("SSH :2222", lambda: terminal(
+            self._btn("SSH 2222", lambda: terminal(
                 "command -v sshd >/dev/null || (apt-get update && "
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server); "
                 "mkdir -p /run/sshd ~/.ssh; ssh-keygen -A; "
                 "/usr/sbin/sshd -p 2222 -o PermitRootLogin=yes; "
                 "echo SSH ready: ssh root@%s -p 2222" % ip), pill=False),
-            self._btn("SOCKS :1080", lambda: terminal(
+            self._btn("SOCKS 1080", lambda: terminal(
                 "command -v microsocks >/dev/null || (apt-get update && "
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y microsocks); "
                 "echo SOCKS5 %s:1080; microsocks -p 1080" % ip), pill=False)),
@@ -309,9 +593,8 @@ class Hub(Gtk.Window):
             self._btn("WireGuard", lambda: terminal(
                 "command -v wg >/dev/null || (apt-get update && "
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard-tools); "
-                "wg --version; echo 'استورد ملف .conf من مجلد المشاركة ثم: wg-quick up'"),
-                pill=False),
-            self._btn("ping / DNS", lambda: terminal(
+                "wg --version"), pill=False),
+            self._btn("ping DNS", lambda: terminal(
                 "cat /etc/resolv.conf; ping -c2 1.1.1.1; ping -c2 example.com"),
                 pill=False)), False, False, 0)
         return box
@@ -337,9 +620,9 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data); return
         items = "".join('<li><a href="/%s?k=%s">%s</a></li>' % (
             urllib.parse.quote(f), TOKEN, f) for f in sorted(os.listdir(ROOT)))
-        html = ("<meta charset=utf-8><h2>Mudif — مشاركة الملفات</h2><ul>%s</ul>"
+        html = ("<meta charset=utf-8><h2>Mudif</h2><ul>%s</ul>"
                 '<form method=POST enctype=multipart/form-data action="/?k=%s">'
-                '<input type=file name=f><button>رفع / Upload</button></form>'
+                '<input type=file name=f><button>Upload</button></form>'
                 % (items, TOKEN)).encode()
         self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html))); self.end_headers()

@@ -881,8 +881,8 @@ class Explorer(Gtk.Window):
                  "الأخيرة" if self.current == "recent:" else
                  "المنزل" if self.current == HOME else
                  os.path.basename(self.current.rstrip("/")) or self.current)
-        self._header.set_title("%s — %s" % (APP_NAME, title))
-        self.set_title("%s — %s" % (APP_NAME, title))
+        self._header.set_title("%s، %s" % (APP_NAME, title))
+        self.set_title("%s، %s" % (APP_NAME, title))
         self.search.set_placeholder_text(f"ابحث في: {title}")
         if hasattr(self, "tab_btns"):
             ctx = self.tab_btns["الكمبيوتر"]
@@ -1228,7 +1228,7 @@ class Explorer(Gtk.Window):
         try:
             st = os.stat(p)
             info = (f"النوع: {self._type_text(p)}\n"
-                    f"الحجم: {human(st.st_size) if not os.path.isdir(p) else '—'}\n"
+                    f"الحجم: {human(st.st_size) if not os.path.isdir(p) else '، '}\n"
                     f"التاريخ: {ltr(datetime.datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d %H:%M'))}\n"
                     f"المسار: {ltr(p)}")
         except OSError as e:
@@ -2349,7 +2349,7 @@ class Explorer(Gtk.Window):
 # ---------- Photo viewer (dark, like the owner's picture) ----------
 class PhotoViewer(Gtk.Window):
     def __init__(self, parent, path):
-        super().__init__(title="%s — %s" % (APP_NAME,
+        super().__init__(title="%s، %s" % (APP_NAME,
                                             os.path.basename(path)))
         self.set_default_size(1100, 700)
         self.path = path
@@ -2415,7 +2415,7 @@ class PhotoViewer(Gtk.Window):
 
     def _load(self):
         self.path = self.files[self.idx]
-        self.set_title("%s — %s" % (APP_NAME,
+        self.set_title("%s، %s" % (APP_NAME,
                                     os.path.basename(self.path)))
         self.title_lab.set_text(os.path.basename(self.path))
         self._render()
@@ -2561,7 +2561,7 @@ class PhotoViewer(Gtk.Window):
 # ---------- Media Player (video + audio, like the picture) ----------
 class MediaPlayer(Gtk.Window):
     def __init__(self, parent, path, audio_only=False):
-        super().__init__(title="%s — %s" % (
+        super().__init__(title="%s، %s" % (
             APP_NAME, os.path.basename(path)))
         self.set_default_size(1000, 620)
         self.path = path; self.audio_only = audio_only
@@ -2774,7 +2774,7 @@ class MediaPlayer(Gtk.Window):
         self.scale.set_range(0, max(1, self.duration))
         self.dur_lab.set_text(self._fmt(self.duration))
         self.title_lab.set_text(os.path.basename(self.path))
-        self.set_title("%s — %s" % (APP_NAME,
+        self.set_title("%s، %s" % (APP_NAME,
                                     os.path.basename(self.path)))
         self.subs = self._load_subs(self.path)
         self._cover()

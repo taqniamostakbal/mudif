@@ -2,7 +2,7 @@
 <resources>
     <dimen name="radius_pill">24dp</dimen>
     <dimen name="radius_card">16dp</dimen>
-    <dimen name="radius_button">12dp</dimen>
+    <dimen name="radius_button">999dp</dimen>
     <dimen name="nav_indicator_width">64dp</dimen>
     <dimen name="nav_indicator_height">44dp</dimen>
     <!-- p46 sidebar: expanded panel width, collapsed rail width, row

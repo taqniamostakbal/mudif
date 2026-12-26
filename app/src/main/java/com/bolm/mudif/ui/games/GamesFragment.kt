@@ -134,9 +134,29 @@ class GamesFragment : Fragment() {
         Thread {
             val arch0 = if (DebianSystem.isReady(appCtx)) ProgramStore.guestArch(appCtx) else ""
             val loaded = try {
+                // p294: good modern maintained games first, old
+                // titles removed from this tab entirely.
+                val modernFirst = listOf(
+                    "luanti", "mindustry", "openttd", "ddnet",
+                    "supertuxkart", "warzone2100", "0ad", "wesnoth",
+                    "hedgewars", "endless-sky", "supertux", "retroarch",
+                    "ppsspp", "dolphin", "flightgear", "widelands",
+                    "freeciv", "naev", "teeworlds", "xmoto"
+                )
+                val oldTitles = setOf(
+                    "2006scape", "openarena", "nexuiz", "redeclipse",
+                    "sauerbraten", "warmux", "glob2", "boswars",
+                    "lordsawar", "lgeneral", "konquest", "ksirk"
+                )
                 LiveCatalog.load(appCtx, arch0).filter { it.category == "games" }
-                    .sortedWith(compareByDescending<StoreProgram> { !it.tested.isNullOrBlank() }
-                        .thenBy { it.name.lowercase() })
+                    .filter { it.id.lowercase() !in oldTitles }
+                    .sortedWith(
+                        compareBy<StoreProgram> {
+                            val i = modernFirst.indexOf(it.id.lowercase())
+                            if (i < 0) modernFirst.size else i
+                        }.thenByDescending { !it.tested.isNullOrBlank() }
+                            .thenBy { it.name.lowercase() }
+                    )
             } catch (e: Exception) {
                 emptyList()
             }

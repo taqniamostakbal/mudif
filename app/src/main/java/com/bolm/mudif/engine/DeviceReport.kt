@@ -91,7 +91,7 @@ object DeviceReport {
 
     /**
      * Display: the PHYSICAL size (Display.getRealSize), not the
-     * app window size — resources.displayMetrics reports the
+     * app window size، resources.displayMetrics reports the
      * window (720x1184 here: the status + nav bars take 96 px),
      * while wm size / the panel report the physical 720x1280.
      * Density comes from the metrics (matches wm density).

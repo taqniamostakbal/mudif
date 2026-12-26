@@ -582,7 +582,7 @@ object RootfsManager {
      */
     /**
      * p284: re-run ensureDns for every rootfs that exists on disk
-     * (Alpine "rootfs", Debian "debian-rootfs" — the dir name
+     * (Alpine "rootfs", Debian "debian-rootfs"، the dir name
      * DebianSystem.debianRootfsDir uses), so a network change
      * mid-session (Wi-Fi <-> mobile data, new router DNS) reaches
      * the guest without waiting for the next proot invocation.
@@ -644,7 +644,7 @@ object RootfsManager {
             } catch (e: Exception) {
                 // Not a symlink is the normal case and does not
                 // throw; reaching here means the stub link may
-                // survive and swallow the write below — say so.
+                // survive and swallow the write below، say so.
                 Log.w("MudifDns", "resolv.conf symlink check/remove failed", e)
             }
             resolvConf.writeText(
@@ -668,7 +668,7 @@ object RootfsManager {
             props.dnsServers
                 // p284: a loopback (127.0.0.53-style stub, ::1) or
                 // unspecified (0.0.0.0 / ::) server resolves nothing
-                // inside proot — the guest has no such listener.
+                // inside proot، the guest has no such listener.
                 // Some networks/VPNs report exactly those; drop
                 // them so the public fallback takes their place.
                 .filter { !it.isLoopbackAddress && !it.isAnyLocalAddress }

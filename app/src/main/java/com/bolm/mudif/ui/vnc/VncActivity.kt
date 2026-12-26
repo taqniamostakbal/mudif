@@ -410,7 +410,7 @@ class VncActivity : MudifActivity() {
                         }
                         return@Thread
                     }
-                    // F8 half A: one or more external displays —
+                    // F8 half A: one or more external displays ، 
                     // the shared picker (one opens directly, more
                     // ask which one). Re-queries fresh inside.
                     showDisplayPicker()

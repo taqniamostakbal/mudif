@@ -1214,6 +1214,12 @@ class AgentFragment : Fragment() {
             // short-circuit on the still-running old server and the
             // fresh session would pin the old model.
             val restartOk = waitForBrainRestart(appContext)
+            // p294: local brain needs Ollama actually up before the
+            // turn. A static connected label proved nothing.
+            if (brainModel == BRAIN_LOCAL) {
+                val ollama = AgentServer.ensureOllamaStarted(appContext)
+                MudifLog.i("MudifAgent", "startTurn ensureOllamaStarted up=${ollama.up} reason=${ollama.reason}")
+            }
             val ensured = AgentServer.ensureStarted(appContext)
             MudifLog.i("MudifAgent", "startTurn ensureStarted up=${ensured.up} reason=${ensured.reason} brainModel=$brainModel")
             val act = activity

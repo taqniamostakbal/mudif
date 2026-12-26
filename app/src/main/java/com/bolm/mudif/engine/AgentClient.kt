@@ -841,7 +841,7 @@ object AgentClient {
             "ما تحذف والو، ما تسيفط حتى رسالة، ما تخلص والو، وما تأكد حتى هوية فبلاصة المستخدم حتى يوافق هو صراحة."
         val safetyEn =
             "Never delete anything, send any message, pay anything, or confirm any identity on the user's behalf without his explicit approval."
-        return when (replyLanguage) {
+        return "/no_think\nAnswer directly and briefly. Do not reason at length. " + when (replyLanguage) {
             "darija" -> "أنت مساعد مضيف، المساعد العربي داخل نظام مضيف على الهاتف. " +
                 "جاوب بالدارجة المغربية وباختصار. نفّذ المهام بالأدوات المتاحة، وقل الحقيقة فقط: " +
                 "إلا ما عرفتيش شي حاجة قول ما عرفتش، وما تخترعش نتيجة. " +

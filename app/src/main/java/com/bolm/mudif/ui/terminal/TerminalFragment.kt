@@ -416,19 +416,19 @@ class TerminalFragment : Fragment() {
                 }
                 lastCpuTotal = total; lastCpuIdle = idle
             }
-        } catch (_: Exception) { binding.statCpu.text = "—" }
+        } catch (_: Exception) { binding.statCpu.text = "، " }
         val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
-        binding.statBattery.text = if (pct >= 0) "$pct%" else "—"
+        binding.statBattery.text = if (pct >= 0) "$pct%" else "، "
         binding.barBattery.progress = pct.coerceAtLeast(0)
         val tempTenths = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         if (tempTenths != Int.MIN_VALUE) {
             val c = tempTenths / 10.0
             binding.statTemp.text = String.format(Locale.US, "%.0f°C", c)
             binding.barTemp.progress = (c * 100 / 60).toInt().coerceIn(0, 100)
-        } else binding.statTemp.text = "—"
+        } else binding.statTemp.text = "، "
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

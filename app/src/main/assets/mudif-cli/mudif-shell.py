@@ -163,6 +163,10 @@ window { background: #FFFFFF; background-image: none; }
   text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
 .bar { background: rgba(247,247,247,0.92); border: 1px solid rgba(0,0,0,0.08); border-radius: 18px; }
 .bar label { color: #1B1B1B; }
+.bar button.pill-home { background: #593BFE; background-image: none; color: #fff;
+  border: none; border-radius: 999px; padding: 6px 20px; font-weight: bold; }
+.bar button.pill-home:hover { background: #7B5CFF; }
+.bar button.pill-home label { color: #fff; font-size: 13px; font-weight: bold; }
 .bar button.search { background: #F3F3F3; background-image: none; color: #475569;
   border: 1px solid #E5E5E5; border-radius: 999px; padding: 3px 16px;
   box-shadow: none; min-height: 30px; }
@@ -1025,6 +1029,17 @@ class Shell:
         self.running_box.set_direction(Gtk.TextDirection.LTR)
         center.pack_start(self.running_box, False, False, 0)
         self._running_signature = None
+        pill = Gtk.Button(label="مضيف")
+        pill.set_relief(Gtk.ReliefStyle.NONE)
+        pill.get_style_context().add_class("pill-home")
+        pill.set_tooltip_text("لوحة مضيف")
+        pill.set_valign(Gtk.Align.CENTER)
+        pill.set_margin_top(7); pill.set_margin_bottom(7)
+        def pill_clicked():
+            import subprocess as _sp
+            _sp.Popen(["mudif-hub"])
+        self._press(pill, "pill-home", pill_clicked)
+        center.pack_start(pill, False, False, 0)
         search = Gtk.Button()
         search.get_style_context().add_class("search")
         sbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -2449,9 +2464,9 @@ class Shell:
 
     def _panel_language(self, lay):
         for code, label, layout in (
-                ("ENG", "Anglais (États-Unis) — Clavier Anglais", "us"),
-                ("FRA", "Français (France) — Clavier Français", "fr"),
-                ("ع", "Arabe (Maroc) — Clavier Arabe AZERTY", "ara,fr")):
+                ("ENG", "Anglais (États-Unis)، Clavier Anglais", "us"),
+                ("FRA", "Français (France)، Clavier Français", "fr"),
+                ("ع", "Arabe (Maroc)، Clavier Arabe AZERTY", "ara,fr")):
             def pick(layout=layout, code=code):
                 launch({"exec": "setxkbmap -layout %s 2>/dev/null; true"
                         % layout})
@@ -2973,7 +2988,7 @@ class DesktopMenu:
                          daemon=True).start()
         # p291: passive grab on button 1 gets BadAccess (the WM
         # already grabs it), so long-press is detected by polling
-        # the pointer button mask instead — no grab needed.
+        # the pointer button mask instead، no grab needed.
         threading.Thread(target=self._longpress_loop,
                          daemon=True).start()
 

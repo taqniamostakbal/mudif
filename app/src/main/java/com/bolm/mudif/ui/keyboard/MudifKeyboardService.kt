@@ -68,7 +68,7 @@ class MudifKeyboardService : InputMethodService(), MudifKeyboardView.Listener {
      *  (the log then shows the loop and the fix is reverted). */
     private var reshowBudget = 0
     /** Uptime (ms) of the last onWindowShown. The re-show only fires when
-     *  the hide came soon after a show (the H5 signature, ~500 ms) — NOT
+     *  the hide came soon after a show (the H5 signature, ~500 ms)، NOT
      *  when the user had the keyboard up a while and pressed BACK to hide
      *  it deliberately. */
     private var lastShownAtMs = 0L
@@ -95,11 +95,11 @@ class MudifKeyboardService : InputMethodService(), MudifKeyboardView.Listener {
      *  connection is live, the field is served) but no show is ever
      *  requested, and the framework only starts the input view when
      *  the window is already visible AND a show was requested
-     *  (InputMethodService.doStartInput) — so the keyboard never
+     *  (InputMethodService.doStartInput)، so the keyboard never
      *  appears. Attempt 1 (requestShowSelf from here) did not work:
      *  the system round-trip never sets mShowInputRequested for
      *  this client. Attempt 2 (showWindow(true) synchronously from
-     *  here) DID raise the keyboard — but only for one frame
+     *  here) DID raise the keyboard، but only for one frame
      *  (~0.1 s): showing the window inside onStartInput, i.e.
      *  inside the system's startInput binder transaction while the
      *  tap's focus is still settling, disrupts that transaction and
@@ -111,7 +111,7 @@ class MudifKeyboardService : InputMethodService(), MudifKeyboardView.Listener {
      *  input. Attempt 3 PROVED the !restarting gate is wrong for
      *  this field: the SearchActivity starts input on open
      *  (mInputStarted=true BEFORE any tap), so every tap is a
-     *  restart and the gate skipped the fix entirely — the
+     *  restart and the gate skipped the fix entirely، the
      *  keyboard still flashed (onStartInputView 34.909,
      *  onWindowShown 34.938) via the client's own show, and hid
      *  129 ms later (onFinishInputView finishingInput=false,
@@ -177,8 +177,8 @@ class MudifKeyboardService : InputMethodService(), MudifKeyboardView.Listener {
         Log.d(TAG, "onWindowHidden\n" + Log.getStackTraceString(Throwable()))
         // H6: the system hides this client's keyboard ~500 ms after each
         // show (explicit hideSoftInput; the show itself works). If that
-        // hide is a one-shot per tap/event, a delayed re-show — after the
-        // hide trigger has passed — sticks. If the system hides after
+        // hide is a one-shot per tap/event, a delayed re-show، after the
+        // hide trigger has passed، sticks. If the system hides after
         // every show, the budget below stops the flicker loop (the log
         // then shows it and this is reverted). Only when the hide came
         // soon after a show (H5 signature), never for a deliberate
@@ -201,7 +201,7 @@ class MudifKeyboardService : InputMethodService(), MudifKeyboardView.Listener {
     }
 
     /** PROBE (attempt 5): log every hideWindow call with its stack so the
-     *  hide caller is named — the keyboard is raised by the deferred show
+     *  hide caller is named، the keyboard is raised by the deferred show
      *  and hidden ~0.2 s later through onFinishInputView(finishingInput=
      *  false) with the input session still live, and the system logs
      *  nothing about it. Diagnostic only; the behaviour is attempt 4's. */

@@ -19,12 +19,12 @@ def lang():
 
 STR = {
  "ar": dict(share="مشاركة الملفات", kali="وضع كالي", exe="برامج ويندوز EXE",
-   lab="مختبر الشبكة", settings="الإعدادات", hub="مركز أوضاع مضيف",
+   lab="مختبر الشبكة", settings="الإعدادات", hub="مركز مضيف",
    start="تشغيل", stop="إيقاف", install="تثبيت", run="تشغيل في الطرفية",
    status="الحالة", open_folder="فتح المجلد المشترك", choose="اختيار ملف",
    installed="مثبت", missing="غير مثبت", refresh="تحديث"),
  "en": dict(share="File sharing", kali="Kali mode", exe="Windows EXE programs",
-   lab="Network lab", settings="Settings", hub="Mudif Modes Center",
+   lab="Network lab", settings="Settings", hub="Mudif Center",
    start="Start", stop="Stop", install="Install", run="Run in terminal",
    status="Status", open_folder="Open shared folder", choose="Choose file",
    installed="Installed", missing="Not installed", refresh="Refresh"),
@@ -86,20 +86,20 @@ window{background:%(win)s;color:%(text)s}
 label{color:%(text)s}
 .title{font-size:20px;font-weight:bold;color:%(text)s}
 .sub{color:%(sub)s;font-size:12px}
-.card{background:%(card)s;border:1px solid %(border)s;border-radius:14px;padding:14px}
+.card{background:%(card)s;border:1px solid %(border)s;border-radius:20px;padding:18px}
 .rowcard{background:%(row)s;border:none;border-radius:10px;padding:10px 14px}
 .side{background:%(side_bg)s;border-radius:0;padding:10px}
 .side button{background:transparent;border:none;box-shadow:none;color:%(text)s;
- border-radius:10px;padding:9px 12px}
+ border-radius:999px;padding:10px 14px}
 .side button:hover{background:%(accent_soft)s}
 .side button.active{background:%(accent)s;color:#fff;font-weight:bold}
 .side button.active label{color:#fff}
 button.pill{background:%(accent)s;color:#fff;border:none;
- border-radius:10px;padding:9px 26px;font-weight:bold;box-shadow:none}
+ border-radius:999px;padding:10px 26px;font-weight:bold;box-shadow:none}
 button.pill:hover{background:%(accent_hover)s}
 button.pill label{color:#fff}
 button.ghost{background:%(row)s;color:%(text)s;border:none;
- border-radius:10px;padding:9px 26px;box-shadow:none}
+ border-radius:999px;padding:10px 26px;box-shadow:none}
 button.ghost:hover{background:%(accent_soft)s}
 button.chip{background:%(row)s;color:%(text)s;border:none;border-radius:999px;
  padding:7px 16px;box-shadow:none}

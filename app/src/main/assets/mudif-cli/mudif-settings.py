@@ -70,7 +70,12 @@ class Settings(Gtk.Window):
 
     def __init__(self, start="accounts"):
         super().__init__(title=t("settings"))
-        self.set_default_size(1080, 680)
+        try:
+            from gi.repository import Gdk as _Gdk
+            _geo = _Gdk.Display.get_default().get_primary_monitor().get_geometry()
+            self.set_default_size(min(940, _geo.width - 24), min(580, _geo.height - 70))
+        except Exception:
+            self.set_default_size(940, 580)
         self.cfg = apply_css(Gtk)
         self.history = []
         root = Gtk.Box(spacing=0)
@@ -796,8 +801,8 @@ class Settings(Gtk.Window):
                 "apt-get remove %s" % entry.get_text().strip()),
             pill=False), False, False, 0)
         self._card(box, self._ar("إلغاء تثبيت برنامج", "Uninstall a program"),
-                   self._ar("اسم حزمة Debian — سيطلب تأكيدا في الطرفية",
-                            "Debian package name — terminal asks to confirm"),
+                   self._ar("اسم حزمة Debian، سيطلب تأكيدا في الطرفية",
+                            "Debian package name، terminal asks to confirm"),
                    row)
         return box
 
@@ -811,9 +816,9 @@ class Settings(Gtk.Window):
                                  "DEBIAN_FRONTEND=noninteractive "
                                  "apt-get upgrade -y")))
         self._card(box, self._ar("تحديث تطبيق مضيف", "Mudif app update"),
-                   self._ar("من صفحة الملف الشخصي في تطبيق أندرويد — "
+                   self._ar("من صفحة الملف الشخصي في تطبيق أندرويد، "
                             "المصدر الرسمي GitHub",
-                            "From the profile page in the Android app — "
+                            "From the profile page in the Android app، "
                             "official GitHub source"))
         return box
 
@@ -845,7 +850,7 @@ class Settings(Gtk.Window):
         name_row.pack_start(Gtk.Label(label="✎"), False, False, 0)
         box.pack_start(name_row, False, False, 4)
         arch = sh("uname -m")
-        rows = [(self._ar("اسم النظام:", "OS Name:"), "Mudif — مضيف"),
+        rows = [(self._ar("اسم النظام:", "OS Name:"), "Mudif، مضيف"),
                 (self._ar("الإصدار:", "Version:"), VERSION),
                 (self._ar("الطبعة:", "Edition:"),
                  self._ar("المجتمع", "Community")),
@@ -860,9 +865,9 @@ class Settings(Gtk.Window):
                  sh("df -h / | awk 'NR==2{print $4\" free / \"$2}'")),
                 ("Debian:", sh("cat /etc/debian_version 2>/dev/null"))]
         for label, value in rows:
-            box.pack_start(self._row(label, Gtk.Label(label=value or "—")),
+            box.pack_start(self._row(label, Gtk.Label(label=value or "، ")),
                            False, False, 0)
-        copy = Gtk.Label(label="Mudif  Copyright© 2026 Anas Boualem — "
+        copy = Gtk.Label(label="Mudif  Copyright© 2026 Anas Boualem، "
                                + self._ar("حاسوب لينكس عربي داخل هاتفك، بلا روت",
                                           "An Arabic Linux computer in your "
                                           "phone, no root"))

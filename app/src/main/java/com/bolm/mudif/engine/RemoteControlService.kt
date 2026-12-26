@@ -13,7 +13,7 @@ import java.net.ServerSocket
 import java.security.SecureRandom
 
 /**
- * F8 half B: web remote control — any device's browser on the same
+ * F8 half B: web remote control، any device's browser on the same
  * Wi-Fi sees and fully controls the Mudif desktop.
  *
  * Chain (p119 design, do not redesign): browser → websockify
@@ -148,7 +148,7 @@ object RemoteControlService {
         // guest PTY session alive (so sendCommand works). Do NOT
         // gate on GuestSession.booted: it means "this process
         // booted the desktop", so it is false after an app restart
-        // even though :6 is up and the viewer shows it — the
+        // even though :6 is up and the viewer shows it، the
         // service then refuses to start for a desktop that is
         // running (rig-proven 22 Nov). `alive` is the real
         // session signal.

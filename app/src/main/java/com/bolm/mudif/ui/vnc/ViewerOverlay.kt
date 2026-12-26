@@ -1207,7 +1207,7 @@ class ViewerOverlay(private val context: Context) {
             // dialog MUST be shown by the resumed VncActivity, not
             // from here: a dialog attached to this stopped activity
             // (the viewer is in front) exists as a window but never
-            // gains input focus — rig-proven 22 Nov, DPAD and BACK
+            // gains input focus، rig-proven 22 Nov, DPAD and BACK
             // both go to the viewer instead. So route there, like
             // the no-display case, and VncActivity shows the picker
             // directly (EXTRA_SHOW_DISPLAY_PICKER).

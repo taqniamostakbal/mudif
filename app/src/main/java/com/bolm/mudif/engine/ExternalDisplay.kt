@@ -16,7 +16,7 @@ import com.bolm.mudif.ui.settings.ViewerPrefs
  * DISPLAY_CATEGORY_PRESENTATION displays; the code path is the
  * same: the viewer opens on one via
  * X11Session.openViewerOnDisplay. The desktop itself (:6) never
- * moves — only the viewer activity changes display — so unplug
+ * moves، only the viewer activity changes display، so unplug
  * cannot kill the desktop.
  */
 object ExternalDisplay {

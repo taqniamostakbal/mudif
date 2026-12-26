@@ -73,8 +73,8 @@ class MudifApplication : Application(), ComponentCallbacks2 {
         // p284: registerDefaultNetworkCallback is API 24+ (minSdk
         // is 28). It fires onAvailable immediately when a network
         // is already up, which also covers process start. A failed
-        // registration only loses live refresh — ensureDns still
-        // runs on every proot invocation — but it is logged, never
+        // registration only loses live refresh، ensureDns still
+        // runs on every proot invocation، but it is logged, never
         // swallowed.
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
