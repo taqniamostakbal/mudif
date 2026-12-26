@@ -81,7 +81,11 @@ class Hub(Gtk.Window):
             b.connect("clicked", lambda _b, k=key: self._go(k))
             side.pack_start(b, False, False, 0)
             self.nav[key] = b
-        root.pack_start(side, False, False, 0)
+        side_scroll = Gtk.ScrolledWindow()
+        side_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        side_scroll.set_size_request(205, -1)
+        side_scroll.add(side)
+        root.pack_start(side_scroll, False, False, 0)
         root.pack_start(self.stack, True, True, 0)
         self._go("home")
         self.connect("destroy", Gtk.main_quit)

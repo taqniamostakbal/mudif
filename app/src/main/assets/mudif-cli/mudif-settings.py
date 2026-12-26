@@ -82,7 +82,7 @@ class Settings(Gtk.Window):
         self.add(root)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         side.get_style_context().add_class("side")
-        side.set_size_request(262, -1)
+        side.set_size_request(205, -1)
         head = Gtk.Box(spacing=6)
         logo = Gtk.Image.new_from_icon_name("preferences-system",
                                             Gtk.IconSize.LARGE_TOOLBAR)
@@ -128,7 +128,7 @@ class Settings(Gtk.Window):
         self.search.get_style_context().add_class("search")
         self.search.set_placeholder_text(
             "بحث" if lang() != "en" else "Search")
-        self.search.set_size_request(340, -1)
+        self.search.set_size_request(230, -1)
         self.search.connect("search-changed", self._on_search)
         top.pack_start(self.search, False, False, 0)
         top.pack_start(Gtk.Box(), True, True, 0)
